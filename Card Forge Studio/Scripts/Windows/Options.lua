@@ -99,8 +99,11 @@ function Options.create(dParent, tContext)
     dDialog:SetMinSize(wx.wxSize(720, 520));
     local oLayout = wx.wxBoxSizer(wx.wxVERTICAL);
     local oBody = wx.wxBoxSizer(wx.wxHORIZONTAL);
-    local tNames = {"General", "Windows", "Forge", "Grids", "Game", "Card Set", "Manual Editor"};
-    table.sort(tNames);
+    local tNames = {"General", "Windows", "Forge", "Grids", "Game", "Card Set", "Manual Editor", "Key Map"};
+    table.sort(tNames, function(sLeft, sRight)
+        if (sLeft == "General" or sRight == "General") then return sLeft == "General" and sRight ~= "General"; end
+        return sLeft < sRight;
+    end);
     local tPageIndices = {};
     for nIndex, sName in ipairs(tNames) do tPageIndices[sName] = nIndex; end
     local oCategories = wx.wxListBox(dDialog, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tNames);
@@ -203,7 +206,11 @@ function Options.create(dParent, tContext)
         oRow:Add(oPicker, 0);
         oTarget:Add(oRow, 0, wx.wxEXPAND + wx.wxALL, 12);
     end
-    local sHelp = "Guides mark a position on the card; centerlines mark its midpoint.\nThe Utility Overlay option shows or hides all lines.\n\nCtrl + Left click: place the horizontal guide.\nCtrl + Right click: place the vertical guide.\nCtrl + Middle click: place both guides.\nAdd Shift to these shortcuts to remove the matching guides.\n\nLeft click: copy x, y from the top-left corner.\nRight click (with or without Ctrl): copy negative x, y from the bottom-right corner.\nCtrl + Left click also copies the horizontal position from the top and bottom.\nCtrl + Middle click also copies x, y from the top-left corner.";
+    local sHelp = "Guides mark a position on the card; centerlines mark its midpoint.\nThe Utility Overlay option shows or hides all lines.\n\n";
+    for _, tBinding in ipairs(CFS.Keybinds.Entries("Forge Guides")) do
+        sHelp = sHelp..(tBinding.current == "" and "Unassigned" or tBinding.current)..": "..tBinding.label..".\n";
+    end
+    sHelp = sHelp.."\nEdit these bindings in Key Map > Forge Guides.\nLeft click copies coordinates from the top-left; right click copies negative coordinates from the bottom-right.";
     local oHelp = wx.wxStaticText(dGuides, wx.wxID_ANY, sHelp);
 
     oHelp:Wrap(450);
@@ -223,6 +230,81 @@ function Options.create(dParent, tContext)
     if (not tContext.state or not tContext.cardSet) then dPreview:Enable(false); end
     oForgeBook:AddPage(dPreview, "Preview");
     oPage:Add(oForgeBook, 1, wx.wxEXPAND);
+
+    -- Print profiles retain their per-card-set persistence; only the controls move.
+    local dPrint = wx.wxPanel(oForgeBook, wx.wxID_ANY);
+    local oPrintLayout = wx.wxBoxSizer(wx.wxVERTICAL);
+    local oPrintLists = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local tPrintCategories, tPrintErrors = require("PrintOverlays").load();
+    local tCategoryNames = {};
+    for _, tCategory in ipairs(tPrintCategories) do tCategoryNames[#tCategoryNames + 1] = tCategory.Name; end
+    local oPrintCategory = wx.wxListBox(dPrint, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tCategoryNames);
+    local oPrintProfile = wx.wxListBox(dPrint, wx.wxID_ANY);
+    local oPrintEnabled = wx.wxCheckBox(dPrint, wx.wxID_ANY, "Show Print Overlay");
+    local sPrintSection, sPrintProfile = nil, "";
+    if (tContext.cardSet and type(tContext.cardSet) ~= "boolean") then
+        sPrintSection = "PrintOverlay:"..tContext.cardSet.GetGameUUID()..":"..tContext.cardSet.GetUUID();
+        sPrintProfile = INIFile.GetValue(FS.AppCFG, sPrintSection, "Profile");
+        oPrintEnabled:SetValue(INIFile.GetValue(FS.AppCFG, sPrintSection, "Enabled") == "1");
+    end
+    for _, tColumn in ipairs({{"Category", oPrintCategory}, {"Print Profile", oPrintProfile}}) do
+        local oColumn = wx.wxBoxSizer(wx.wxVERTICAL);
+        oColumn:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, tColumn[1]), 0, wx.wxBOTTOM, 6);
+        oColumn:Add(tColumn[2], 1, wx.wxEXPAND);
+        oPrintLists:Add(oColumn, 1, wx.wxEXPAND + wx.wxALL, 6);
+    end
+    oPrintLayout:Add(oPrintEnabled, 0, wx.wxALL, 8);
+    oPrintLayout:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, "Toggle shortcut: "..CFS.Keybinds.Get("Forge", "PrintOverlay").." (edit in Key Map)"), 0, wx.wxLEFT + wx.wxBOTTOM, 8);
+    oPrintLayout:Add(oPrintLists, 1, wx.wxEXPAND);
+    local oPrintNote = wx.wxStaticText(dPrint, wx.wxID_ANY, sPrintSection and "Preview only. Profiles do not change exported artwork." or "Load a card set to select its print profile.");
+    oPrintLayout:Add(oPrintNote, 0, wx.wxALL, 8);
+    if (#tPrintErrors > 0) then oPrintNote:SetLabel(table.concat(tPrintErrors, "\n")); end
+    local function fSelectPrintCategory(nIndex)
+        oPrintProfile:Clear();
+        local tCategory = tPrintCategories[nIndex + 1];
+        for nProfile, tProfile in ipairs(tCategory and tCategory.Profiles or {}) do
+            oPrintProfile:Append(tProfile.Name);
+            if (tProfile.ID == sPrintProfile) then oPrintProfile:SetSelection(nProfile - 1); end
+        end
+    end
+    for nCategory, tCategory in ipairs(tPrintCategories) do
+        for _, tProfile in ipairs(tCategory.Profiles) do
+            if (tProfile.ID == sPrintProfile) then oPrintCategory:SetSelection(nCategory - 1); end
+        end
+    end
+    if (oPrintCategory:GetSelection() < 0 and #tPrintCategories > 0) then oPrintCategory:SetSelection(0); end
+    fSelectPrintCategory(oPrintCategory:GetSelection());
+    oPrintCategory:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function() fSelectPrintCategory(oPrintCategory:GetSelection()); end);
+    oPrintProfile:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function()
+        local tCategory = tPrintCategories[oPrintCategory:GetSelection() + 1];
+        local tProfile = tCategory and tCategory.Profiles[oPrintProfile:GetSelection() + 1];
+        if (tProfile) then sPrintProfile = tProfile.ID; end
+    end);
+    dPrint:SetSizer(oPrintLayout); dPrint:Enable(sPrintSection ~= nil);
+    oForgeBook:AddPage(dPrint, "Print Profile");
+    tControls.printCategory, tControls.printProfile, tControls.printEnabled = oPrintCategory, oPrintProfile, oPrintEnabled;
+
+    dPage, oPage = page("Key Map", "Application shortcuts by context. Edit current bindings using Ctrl, Alt, Shift and a key; leave blank to unassign. Apply saves overrides only.");
+    local oKeyBook = wx.wxNotebook(dPage, wx.wxID_ANY);
+    local tKeyControls = {};
+    for _, sContext in ipairs(CFS.Keybinds.Contexts()) do
+        local dKeys = wx.wxScrolledWindow(oKeyBook, wx.wxID_ANY);
+        local oRows = wx.wxFlexGridSizer(0, 4, 8, 10); oRows:AddGrowableCol(0, 1); oRows:AddGrowableCol(2, 1);
+        tKeyControls[sContext] = {};
+        for _, sHeading in ipairs({"Action", "Default", "Current", ""}) do oRows:Add(wx.wxStaticText(dKeys, wx.wxID_ANY, sHeading), 0, wx.wxALL, 4); end
+        for _, tBinding in ipairs(CFS.Keybinds.Entries(sContext)) do
+            local oCurrent = wx.wxTextCtrl(dKeys, wx.wxID_ANY, tBinding.current);
+            local oReset = wx.wxButton(dKeys, wx.wxID_ANY, "Reset");
+            tKeyControls[sContext][tBinding.id] = oCurrent;
+            oRows:Add(wx.wxStaticText(dKeys, wx.wxID_ANY, tBinding.label), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxALL, 4);
+            oRows:Add(wx.wxStaticText(dKeys, wx.wxID_ANY, tBinding.default == "" and "Unassigned" or tBinding.default), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxALL, 4);
+            oRows:Add(oCurrent, 1, wx.wxEXPAND + wx.wxALL, 4); oRows:Add(oReset, 0, wx.wxALL, 4);
+            oReset:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function() oCurrent:ChangeValue(CFS.Keybinds.Default(sContext, tBinding.id)); end);
+        end
+        dKeys:SetSizer(oRows); dKeys:SetScrollRate(0, 12); oKeyBook:AddPage(dKeys, sContext);
+    end
+    oPage:Add(oKeyBook, 1, wx.wxEXPAND + wx.wxALL, 4);
+    tControls.keybindings = tKeyControls;
 
     dPage, oPage = page("Grids", "Shared alternating row and index colors for Base Data and Final Data.");
     local tGridColors = GridStyle.get();
@@ -473,6 +555,13 @@ function Options.create(dParent, tContext)
     @vis private
     !]]
     local function apply()
+        local tKeyDraft = {};
+        for sContext, tBindings in pairs(tKeyControls) do
+            tKeyDraft[sContext] = {};
+            for sAction, oControl in pairs(tBindings) do tKeyDraft[sContext][sAction] = oControl:GetValue():match("^%s*(.-)%s*$"); end
+        end
+        CFS.Keybinds.Validate(tKeyDraft);
+
         for _, sKey in ipairs({"game", "card"}) do
             local tInfo = tControls[sKey];
             if (tInfo) then
@@ -508,6 +597,11 @@ function Options.create(dParent, tContext)
         end
 
         tModel.save();
+        CFS.Keybinds.Apply(tKeyDraft);
+        if (sPrintSection) then
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Profile", sPrintProfile);
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Enabled", oPrintEnabled:GetValue() and "1" or "0");
+        end
         local bAutomatic = tControls.csv:GetValue();
         INIFile.SetValue(FS.AppCFG, "Settings", "ExternalCSVChanges", bAutomatic and "automatic" or "prompt");
         INIFile.SetValue(FS.AppCFG, "Settings", "LoadLastGame", tControls.loadLastGame:GetValue() and "1" or "0");

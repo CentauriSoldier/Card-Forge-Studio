@@ -607,11 +607,11 @@ function Autocomplete.Attach(oCode, bRowProcessor)
         if (bHover) then dismiss(); end
         if (not dPanel:IsShown()) then oEvent:Skip(); return; end
         local nKey = oEvent:GetKeyCode();
-        if (nKey == wx.WXK_DOWN or nKey == wx.WXK_UP) then
-            local nSelection = oList:GetSelection() + (nKey == wx.WXK_DOWN and 1 or -1);
+        if (CFS.Keybinds.Matches("Autocomplete", "Next", oEvent) or CFS.Keybinds.Matches("Autocomplete", "Previous", oEvent)) then
+            local nSelection = oList:GetSelection() + (CFS.Keybinds.Matches("Autocomplete", "Next", oEvent) and 1 or -1);
             oList:SetSelection(math.max(0, math.min(nSelection, #tItems - 1))); help();
-        elseif (nKey == wx.WXK_RETURN or nKey == wx.WXK_TAB) then complete();
-        elseif (nKey == wx.WXK_ESCAPE) then dismiss();
+        elseif (CFS.Keybinds.Matches("Autocomplete", "Accept", oEvent) or CFS.Keybinds.Matches("Autocomplete", "AcceptAlternate", oEvent)) then complete();
+        elseif (CFS.Keybinds.Matches("Autocomplete", "Dismiss", oEvent)) then dismiss();
         else
             if (nKey == wx.WXK_LEFT or nKey == wx.WXK_RIGHT or nKey == wx.WXK_HOME or nKey == wx.WXK_END) then dismiss(); end
             oEvent:Skip();
@@ -629,8 +629,12 @@ function Autocomplete.Attach(oCode, bRowProcessor)
     oList:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, help);
     oList:Connect(wx.wxEVT_COMMAND_LISTBOX_DOUBLECLICKED, complete);
     oList:Connect(wx.wxEVT_KEY_DOWN, function(oEvent)
-        if (oEvent:GetKeyCode() == wx.WXK_RETURN or oEvent:GetKeyCode() == wx.WXK_TAB) then complete();
-        elseif (oEvent:GetKeyCode() == wx.WXK_ESCAPE) then dismiss(); oCode:SetFocus();
+        if (CFS.Keybinds.Matches("Autocomplete", "Next", oEvent) or CFS.Keybinds.Matches("Autocomplete", "Previous", oEvent)) then
+            local nDirection = CFS.Keybinds.Matches("Autocomplete", "Next", oEvent) and 1 or -1;
+            oList:SetSelection(math.max(0, math.min(oList:GetSelection() + nDirection, #tItems - 1))); help();
+        elseif (CFS.Keybinds.Matches("Autocomplete", "Accept", oEvent) or CFS.Keybinds.Matches("Autocomplete", "AcceptAlternate", oEvent)) then complete();
+        elseif (CFS.Keybinds.Matches("Autocomplete", "Dismiss", oEvent)) then dismiss(); oCode:SetFocus();
+        elseif (oEvent:GetKeyCode() == wx.WXK_UP or oEvent:GetKeyCode() == wx.WXK_DOWN) then return;
         else oEvent:Skip(); end
     end);
     dPanel:Connect(oTimer:GetId(), wx.wxEVT_TIMER, function()

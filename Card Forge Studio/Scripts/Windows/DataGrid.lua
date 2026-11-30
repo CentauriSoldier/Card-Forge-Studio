@@ -550,11 +550,10 @@ function DataGrid.create(tSession, bFinal)
     end
     oSave:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(fSaveData));
     if (not bFinal) then
-        local nSaveCommand = wx.wxNewId();
-        dFrame:Connect(nSaveCommand, wx.wxEVT_COMMAND_MENU_SELECTED, protect(fSaveData));
-        dFrame:SetAcceleratorTable(wx.wxAcceleratorTable({
-            wx.wxAcceleratorEntry(wx.wxACCEL_CTRL, string.byte("S"), nSaveCommand),
-        }));
+        dFrame:Connect(wx.wxEVT_CHAR_HOOK, protect(function(oEvent)
+            if (CFS.Keybinds.Matches("Data Grid", "Save", oEvent)) then fSaveData();
+            else oEvent:Skip(); end
+        end));
     end
     dFrame:Connect(wx.wxEVT_CLOSE_WINDOW, function(oEvent)
         if (oEvent:CanVeto()) then dFrame:Hide(); oEvent:Veto();

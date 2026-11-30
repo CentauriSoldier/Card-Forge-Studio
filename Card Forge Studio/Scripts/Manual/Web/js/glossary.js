@@ -77,7 +77,7 @@
 		if (popup.contains(event.relatedTarget)) { focused = null; return; }
 		if (event.target === focused || popup.contains(event.target)) { focused = null; hide(); }
 	});
-	document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
+	document.addEventListener('keydown', event => { if (window.CFSKeybinds ? window.CFSKeybinds.matches('Manual Help', 'Dismiss', event) : event.key === 'Escape') hide(); });
 	document.addEventListener('scroll', event => { if (!popup.contains(event.target)) hide(); }, true);
 	window.addEventListener('resize', hide);
 })();

@@ -481,7 +481,7 @@ function Wiki.create(dParent, pRoot, tOptions)
         INIFile.SetValue(FS.AppCFG, "Wiki", "CodeLanguage", oLanguage:GetStringSelection());
     end));
     button(oParagraphs, "Code", function() requirePage(); Document.code(oEditor, oLanguage:GetStringSelection()); oHighlightTimer:StartOnce(1); end);
-    button(oParagraphs, "Exit Code", function() requirePage(); Document.exitCode(oEditor); end):SetToolTip("Continue outside the code block (Ctrl+Enter)");
+    button(oParagraphs, "Exit Code", function() requirePage(); Document.exitCode(oEditor); end):SetToolTip("Continue outside the code block (see Options > Key Map > Wiki)");
     local oZoom = wx.wxChoice(tGroupParents[oPreferences], wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, {"50%", "75%", "100%", "125%", "150%", "175%", "200%"});
     local tZoom = {50, 75, 100, 125, 150, 175, 200};
     local nZoom = tonumber(INIFile.GetValue(FS.AppCFG, "Wiki", "Zoom")) or 100;
@@ -540,15 +540,21 @@ function Wiki.create(dParent, pRoot, tOptions)
         end
     end));
     oEditor:Connect(wx.wxEVT_KEY_DOWN, function(oEvent)
-        if (oEvent:ControlDown() and not oEvent:AltDown()) then
-            if (oEvent:GetKeyCode() == wx.WXK_RETURN and nPage and Document.exitCode(oEditor)) then return; end
-            local sAction = ({[66] = "Bold", [73] = "Italic", [85] = "Underline", [83] = "Save", [90] = "Undo", [89] = "Redo"})[oEvent:GetKeyCode()];
-            if (sAction and (nPage or sAction == "Save")) then tActions[sAction](); return; end
+        local fMatch = function(sAction) return CFS.Keybinds.Matches("Wiki", sAction, oEvent); end;
+        if (nPage and fMatch("ExitCode") and Document.exitCode(oEditor)) then return; end
+        for _, sAction in ipairs({"Bold", "Italic", "Underline", "Save", "Undo", "Redo"}) do
+            if (fMatch(sAction) and (nPage or sAction == "Save")) then tActions[sAction](); return; end
         end
-        if (nPage and not oEvent:ControlDown() and not oEvent:AltDown()) then
-            if (oEvent:GetKeyCode() == wx.WXK_RETURN and not oEvent:ShiftDown() and Document.listEnter(oEditor)) then return; end
-            if (oEvent:GetKeyCode() == wx.WXK_TAB and Document.listIndent(oEditor, oEvent:ShiftDown())) then return; end
+        if (nPage) then
+            for _, sAction in ipairs({"Cut", "Copy", "Paste", "SelectAll"}) do
+                if (fMatch(sAction)) then oEditor[sAction](oEditor); return; end
+            end
+            if (fMatch("ListEnter") and Document.listEnter(oEditor)) then return; end
+            if (fMatch("Indent") and Document.listIndent(oEditor, false)) then return; end
+            if (fMatch("Unindent") and Document.listIndent(oEditor, true)) then return; end
         end
+        -- Stop the rich-text control's baked-in editing aliases after reassignment.
+        if (oEvent:ControlDown() and not oEvent:AltDown() and ("BCIUVXAZY"):find(string.char(math.min(255, math.max(0, oEvent:GetKeyCode()))), 1, true)) then return; end
         oEvent:Skip();
     end);
     dFrame:Connect(oHighlightTimer:GetId(), wx.wxEVT_TIMER, protect(function()

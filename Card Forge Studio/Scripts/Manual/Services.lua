@@ -198,7 +198,7 @@ function Services.create(tContext)
 		local sError;
 		if (sAction == "draft-state") then tService.dirty = tRequest.dirty == true; return {ok = true}; end
 		if (sAction == "editor-options") then
-			return {ok = true, lineNumbers = INIFile.GetValue(FS.AppCFG, "ManualEditor", "LineNumbers") == "1"};
+			return {ok = true, keybindings = CFS.Keybinds.Snapshot(), lineNumbers = INIFile.GetValue(FS.AppCFG, "ManualEditor", "LineNumbers") == "1"};
 		end
 		if (sAction == "snapshot") then return {ok = true, snapshot = tService.snapshot()}; end
 		if (sAction == "full-preview") then

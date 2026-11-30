@@ -87,7 +87,10 @@
 		readingOptions = true;
 		try {
 			const result = await api.request({action: 'editor-options'});
-			if (!optionsRevision) applyEditorOptions(result);
+			if (!optionsRevision) {
+                applyEditorOptions(result);
+                document.dispatchEvent(new CustomEvent('manual-editor-options', {detail: {...result, revision: 0}}));
+            }
 		} catch (error) {
 			document.getElementById('admin-notice').textContent = error.message;
 		} finally { readingOptions = false; }

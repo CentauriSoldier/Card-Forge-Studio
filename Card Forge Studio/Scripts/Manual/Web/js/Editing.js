@@ -11,10 +11,12 @@
         paste: '<rect x="7" y="3" width="10" height="4" rx="1"/><path d="M7 5H4v16h16V5h-3M8 11h8M8 15h8"/>',
         all: '<rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="2 3"/><path d="M7 8h10M7 12h10M7 16h10"/>'
     };
-    for (const [id, title, shortcut] of [['undo', 'Undo', 'Ctrl+Z'], ['redo', 'Redo', 'Ctrl+Y or Ctrl+Shift+Z'], ['cut', 'Cut', 'Ctrl+X'], ['copy', 'Copy', 'Ctrl+C'], ['paste', 'Paste', 'Ctrl+V'], ['all', 'Select all', 'Ctrl+A']]) {
+    for (const [id, title, action] of [['undo', 'Undo', 'Undo'], ['redo', 'Redo', 'Redo'], ['cut', 'Cut', 'Cut'], ['copy', 'Copy', 'Copy'], ['paste', 'Paste', 'Paste'], ['all', 'Select all', 'SelectAll']]) {
+        const shortcut = window.CFSKeybinds.get('Manual Editor', action) || 'Unassigned';
         const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-sm btn-outline-light markdown-control'; button.setAttribute('aria-label', title); button.title = title + ' (' + shortcut + ')';
         button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + icons[id] + '</svg>';
         button.dataset.editCommand = id; toolbar.append(button); buttons[id] = button;
+        document.addEventListener('manual-editor-options', () => { button.title = title + ' (' + (window.CFSKeybinds.get('Manual Editor', action) || 'Unassigned') + ')'; });
     }
     document.addEventListener('DOMContentLoaded', () => queueMicrotask(() => {
         const tools = document.querySelector('.markdown-tools');
@@ -104,8 +106,9 @@
         }
     });
     panel.addEventListener('keydown', event => {
-        if (event.key === 'Escape') { event.preventDefault(); panel.hidden = true; editor.focus(); }
-        if (event.key === 'Enter') { event.preventDefault(); find(event.shiftKey); }
+        if (window.CFSKeybinds.matches('Find Bar', 'Close', event)) { event.preventDefault(); panel.hidden = true; editor.focus(); }
+        if (window.CFSKeybinds.matches('Find Bar', 'Next', event)) { event.preventDefault(); find(false); }
+        if (window.CFSKeybinds.matches('Find Bar', 'Previous', event)) { event.preventDefault(); find(true); }
     });
     toolbar.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });
     toolbar.addEventListener('click', async event => {
@@ -125,24 +128,32 @@
                     replace('', start, end);
                 }
             }
-        } catch (error) { showNotice('Clipboard action unavailable: ' + error.message + ' Use Ctrl+X, Ctrl+C, or Ctrl+V in the editor.', true); editor.focus(); }
+        } catch (error) { showNotice('Clipboard action unavailable: ' + error.message + ' Check the clipboard shortcuts in Options > Key Map.', true); editor.focus(); }
     });
     editor.addEventListener('beforeinput', event => {
         if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') { event.preventDefault(); travel(event.inputType === 'historyUndo' ? -1 : 1); }
         else before();
     });
     editor.addEventListener('keydown', event => {
-        if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-        const key = event.key.toLowerCase();
-        if (key === 'z' || key === 'y') { event.preventDefault(); travel(key === 'y' || event.shiftKey ? 1 : -1); }
+        const match = action => window.CFSKeybinds.matches('Manual Editor', action, event);
+        if (match('Undo')) { event.preventDefault(); travel(-1); return; }
+        if (match('Redo') || match('RedoAlternate')) { event.preventDefault(); travel(1); return; }
+        for (const [action, command] of Object.entries({Cut: 'cut', Copy: 'copy', Paste: 'paste', SelectAll: 'all'})) {
+            if (match(action)) {
+                // Preserve browser-native clipboard access for standard chords.
+                const native = {Cut: 'x', Copy: 'c', Paste: 'v', SelectAll: 'a'}[action];
+                if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === native) return;
+                event.preventDefault(); toolbar.querySelector('[data-edit-command="' + command + '"]').click(); return;
+            }
+        }
+        // Do not leave reassigned browser editing shortcuts active as hidden aliases.
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && ['x', 'c', 'v', 'a', 'z', 'y'].includes(event.key.toLowerCase())) event.preventDefault();
     });
-    // Capture shortcuts regardless of which editor control currently has focus.
     document.addEventListener('keydown', event => {
-        if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-        const key = event.key.toLowerCase();
-        if (key !== 'f' && key !== 'h') return;
+        const replace = window.CFSKeybinds.matches('Manual Editor', 'Replace', event);
+        if (!replace && !window.CFSKeybinds.matches('Manual Editor', 'Find', event)) return;
         event.preventDefault(); event.stopImmediatePropagation();
-        openFind(); if (key === 'h') replaceField.focus();
+        openFind(); if (replace) replaceField.focus();
     }, true);
     window.CFSManualEditing = {before, record, reset}; reset();
 })();

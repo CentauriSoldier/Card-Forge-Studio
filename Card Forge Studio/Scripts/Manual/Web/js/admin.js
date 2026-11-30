@@ -1,4 +1,32 @@
 'use strict';
+
+// Lua owns defaults and persistence. JavaScript only consumes immutable snapshots.
+(() => {
+    const freeze = value => {
+        if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
+        return value;
+    };
+    let bindings = freeze(window.CFSManual.snapshot().keybindings || {});
+    const chord = event => {
+        const names = {ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', ' ': 'Space'};
+        let key = names[event.key] || event.key;
+        if (event.shiftKey && event.code) {
+            const punctuation = {Equal: '=', Minus: '-', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']'};
+            if (punctuation[event.code]) key = punctuation[event.code];
+            else if (/^Digit[0-9]$/.test(event.code)) key = event.code.slice(-1);
+        }
+        if (key?.length === 1) key = key.toUpperCase();
+        return ((event.ctrlKey || event.metaKey) ? 'Ctrl+' : '') + (event.altKey ? 'Alt+' : '') + (event.shiftKey ? 'Shift+' : '') + key;
+    };
+    Object.defineProperty(window, 'CFSKeybinds', {value: Object.freeze({
+        get: (context, action) => bindings[context]?.[action] || '',
+        matches: (context, action, event) => !event.isComposing && !!bindings[context]?.[action] && bindings[context][action] === chord(event)
+    })});
+    document.addEventListener('manual-editor-options', event => {
+        if (event.detail.keybindings) bindings = freeze(event.detail.keybindings);
+    });
+})();
+
 const adminApp = document.getElementById('admin-app');
 const editor = document.getElementById('markdown-editor');
 const notice = document.getElementById('admin-notice');
@@ -17,7 +45,7 @@ function updateSaveState() {
 	saveButton.disabled = savingContent || !dirty || missing;
 	saveButton.classList.toggle('btn-warning', dirty);
 	saveButton.classList.toggle('btn-outline-light', !dirty);
-	saveButton.title = savingContent ? 'Saving content…' : missing ? 'No saved source file' : dirty ? 'Save content (Ctrl+S)' : 'No unsaved content changes';
+	saveButton.title = savingContent ? 'Saving content…' : missing ? 'No saved source file' : dirty ? 'Save content (' + (window.CFSKeybinds.get('Manual Editor', 'Save') || 'Unassigned') + ')' : 'No unsaved content changes';
 	saveButton.setAttribute('aria-label', saveButton.title);
 }
 
@@ -76,19 +104,15 @@ async function save() {
 
 editor.addEventListener('input', changed);
 editor.addEventListener('keydown', event => {
-	if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing) {
-		const key = event.key.toLowerCase();
-		const action = event.shiftKey ? (key === 'x' ? 'strike' : null) : ({b: 'bold', i: 'italic', u: 'underline'})[key];
-		if (action) {
-			event.preventDefault();
-			if (!event.repeat) document.querySelector('[data-wrap-markdown="' + action + '"]').click();
-			return;
-		}
-	}
-	if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-		event.preventDefault();
-		save();
-	}
+    const match = action => window.CFSKeybinds.matches('Manual Editor', action, event);
+    for (const [action, wrap] of Object.entries({Bold: 'bold', Italic: 'italic', Underline: 'underline', Strike: 'strike'})) {
+        if (match(action)) {
+            event.preventDefault();
+            if (!event.repeat) document.querySelector('[data-wrap-markdown="' + wrap + '"]').click();
+            return;
+        }
+    }
+    if (match('Save')) { event.preventDefault(); save(); }
 });
 document.getElementById('save-content').addEventListener('click', save);
 document.getElementById('preview-content').addEventListener('click', preview);
@@ -515,7 +539,7 @@ async function saveGlossaryDocument() {
 }
 document.getElementById('save-glossary-document').addEventListener('click', saveGlossaryDocument);
 glossaryDocument.addEventListener('keydown', event => {
-	if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveGlossaryDocument(); }
+	if (window.CFSKeybinds.matches('Manual Glossary', 'Save', event)) { event.preventDefault(); saveGlossaryDocument(); }
 });
 document.getElementById('glossary-apply-style').addEventListener('click', () => {
 	let start = glossaryDocument.selectionStart; let end = glossaryDocument.selectionEnd;

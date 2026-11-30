@@ -93,6 +93,7 @@ function Adapter.create(dParent, pManual, tOptions)
 		local hPage;
 		sTemplate = assert(hTemplate:read("a"));
 		assert(hTemplate:close());
+		tSnapshot.keybindings = CFS.Keybinds.Snapshot();
 		tSnapshot.selected = sSelected;
 		tSnapshot.context.bridgeReplyURL = fileURL(pPage..".reply.js");
 		nPageRevision = nPageRevision + 1;
@@ -275,7 +276,7 @@ function Adapter.create(dParent, pManual, tOptions)
 	function tWindow.applyOptions()
 		if (bClosed) then return; end
 		nOptionsRevision = nOptionsRevision + 1;
-		local tSettings = {revision = nOptionsRevision,
+		local tSettings = {revision = nOptionsRevision, keybindings = CFS.Keybinds.Snapshot(),
 			lineNumbers = INIFile.GetValue(FS.AppCFG, "ManualEditor", "LineNumbers") == "1",
             appearanceCSS = require("Manual.Appearance").css(pManual, ".manual-appearance", fileURL(pManual):gsub("/$", "").."/Images/", tAppearanceDraft)};
 		sOptionsScript = "\nif ((window.cfsManualOptionsRevision || 0) < "..nOptionsRevision..") { window.cfsManualOptionsRevision = "..nOptionsRevision.."; document.dispatchEvent(new CustomEvent('manual-editor-options', {detail:"..JSON.encode(tSettings).."})); }";

@@ -60,6 +60,7 @@ function EditorSettings.themes()
     return _tThemes;
 end
 
+local _tBindingActions = {findKey = "Find", duplicateLineKey = "DuplicateLine", moveLineUpKey = "MoveLineUp", moveLineDownKey = "MoveLineDown"};
 local _tBindings = {
     {key = "findKey", modifiers = "findModifiers", label = "Find"},
     {key = "duplicateLineKey", modifiers = "duplicateLineModifiers", label = "Duplicate line"},
@@ -67,37 +68,7 @@ local _tBindings = {
     {key = "moveLineDownKey", modifiers = "moveLineDownModifiers", label = "Move line down"},
 };
 
---[[!
-@fqxn CFS.Windows.EditorSettings.Private.Functions.validBinding
-@desc Checks supported key combinations while preserving existing Save and standard editing shortcuts.
-@param number nKey Key code, or zero for an unassigned binding.
-@param number nModifiers Ctrl, Shift, and Alt flags.
-@ret boolean bValid Whether the combination is supported and unreserved.
-@vis private
-!]]
-local function validBinding(nKey, nModifiers)
-    if (nKey == 0) then return nModifiers == 0; end
-    local bFunction = nKey >= wx.WXK_F1 and nKey <= wx.WXK_F12;
-    local bCharacter = nKey >= 65 and nKey <= 90 or nKey >= 48 and nKey <= 57;
-    local bArrow = nKey == wx.WXK_UP or nKey == wx.WXK_DOWN;
-    if (not bFunction and not bCharacter and not bArrow) then return false; end
-    if (not bFunction and (nModifiers & (wx.wxMOD_CONTROL | wx.wxMOD_ALT)) == 0) then return false; end
-    -- Preserve Save, clipboard, select-all, undo/redo, and the native close shortcut.
-    if (bCharacter and nModifiers == wx.wxMOD_CONTROL and ("ACSVXYZ"):find(string.char(nKey), 1, true)) then return false; end
-    if (nKey == 90 and nModifiers == (wx.wxMOD_CONTROL | wx.wxMOD_SHIFT)) then return false; end
-    if (nKey == wx.WXK_F4 and nModifiers == wx.wxMOD_ALT) then return false; end
-    return true;
-end
-
 local _tDefinitions = {
-    findKey = {setting = "FindKey", default = string.byte("F"), min = 0, max = wx.WXK_F12},
-    findModifiers = {setting = "FindModifiers", default = wx.wxMOD_CONTROL, min = 0, max = 7},
-    duplicateLineKey = {setting = "DuplicateLineKey", default = string.byte("D"), min = 0, max = wx.WXK_F12},
-    duplicateLineModifiers = {setting = "DuplicateLineModifiers", default = wx.wxMOD_CONTROL | wx.wxMOD_SHIFT, min = 0, max = 7},
-    moveLineUpKey = {setting = "MoveLineUpKey", default = wx.WXK_UP, min = 0, max = wx.WXK_F12},
-    moveLineUpModifiers = {setting = "MoveLineUpModifiers", default = wx.wxMOD_CONTROL | wx.wxMOD_SHIFT, min = 0, max = 7},
-    moveLineDownKey = {setting = "MoveLineDownKey", default = wx.WXK_DOWN, min = 0, max = wx.WXK_F12},
-    moveLineDownModifiers = {setting = "MoveLineDownModifiers", default = wx.wxMOD_CONTROL | wx.wxMOD_SHIFT, min = 0, max = 7},
     autocompleteUseEditorFontSize = {setting = "AutocompleteUseEditorFontSize", default = true},
     referenceUseEditorFontSize = {setting = "ReferenceUseEditorFontSize", default = true},
     referenceListFontSize = {setting = "ReferenceListFontSize", default = 11, min = 8, max = 24},
@@ -165,26 +136,6 @@ local function current()
         end
         _tCurrent[sKey] = vValue;
     end
-    for _, tBinding in ipairs(_tBindings) do
-        if (not validBinding(_tCurrent[tBinding.key], _tCurrent[tBinding.modifiers])) then
-            _tCurrent[tBinding.key] = _tDefinitions[tBinding.key].default;
-            _tCurrent[tBinding.modifiers] = _tDefinitions[tBinding.modifiers].default;
-        end
-    end
-    local tSeen, bConflict = {}, false;
-    for _, tBinding in ipairs(_tBindings) do
-        if (_tCurrent[tBinding.key] ~= 0) then
-            local sChord = _tCurrent[tBinding.key]..":".._tCurrent[tBinding.modifiers];
-            bConflict = bConflict or tSeen[sChord] == true;
-            tSeen[sChord] = true;
-        end
-    end
-    if (bConflict) then
-        for _, tBinding in ipairs(_tBindings) do
-            _tCurrent[tBinding.key] = _tDefinitions[tBinding.key].default;
-            _tCurrent[tBinding.modifiers] = _tDefinitions[tBinding.modifiers].default;
-        end
-    end
     return _tCurrent;
 end
 --[[!
@@ -195,6 +146,9 @@ end
 function EditorSettings.get()
     local tCopy = {};
     for sKey, vValue in pairs(current()) do tCopy[sKey] = vValue; end
+    for _, tBinding in ipairs(_tBindings) do
+        tCopy[tBinding.key], tCopy[tBinding.modifiers] = CFS.Keybinds.Decode(CFS.Keybinds.Get("Script Editor", _tBindingActions[tBinding.key]));
+    end
     return tCopy;
 end
 --[[!
@@ -218,14 +172,7 @@ end
 @ret string sText Human-readable shortcut.
 !]]
 function EditorSettings.bindingText(nKey, nModifiers)
-    if (nKey == 0) then return "Unassigned"; end
-    local tParts = {};
-    if ((nModifiers & wx.wxMOD_CONTROL) ~= 0) then tParts[#tParts + 1] = "Ctrl"; end
-    if ((nModifiers & wx.wxMOD_ALT) ~= 0) then tParts[#tParts + 1] = "Alt"; end
-    if ((nModifiers & wx.wxMOD_SHIFT) ~= 0) then tParts[#tParts + 1] = "Shift"; end
-    local tArrows = {[wx.WXK_UP] = "Up", [wx.WXK_DOWN] = "Down"};
-    tParts[#tParts + 1] = tArrows[nKey] or (nKey >= wx.WXK_F1 and nKey <= wx.WXK_F12 and ("F"..tostring(math.floor(nKey - wx.WXK_F1 + 1))) or string.char(nKey));
-    return table.concat(tParts, "+");
+    return nKey == 0 and "Unassigned" or CFS.Keybinds.Chord(nKey, nModifiers);
 end
 
 --[[!
@@ -400,6 +347,21 @@ end
 !]]
 function EditorSettings.setMany(tValues)
     current();
+    local tSettings, tKeyDraft = {}, {};
+    local tCurrent = EditorSettings.get();
+    local tBindingFields = {};
+    for _, tBinding in ipairs(_tBindings) do
+        tBindingFields[tBinding.key], tBindingFields[tBinding.modifiers] = true, true;
+        if (tValues[tBinding.key] ~= nil or tValues[tBinding.modifiers] ~= nil) then
+            local nKey = tValues[tBinding.key] or tCurrent[tBinding.key];
+            local nModifiers = tValues[tBinding.modifiers] or tCurrent[tBinding.modifiers];
+            tKeyDraft[_tBindingActions[tBinding.key]] = nKey == 0 and "" or CFS.Keybinds.Chord(nKey, nModifiers);
+        end
+    end
+    for sKey, vValue in pairs(tValues) do if (not tBindingFields[sKey]) then tSettings[sKey] = vValue; end end
+    tValues = tSettings;
+    CFS.Keybinds.Validate({["Script Editor"] = tKeyDraft});
+
     for sKey, vValue in pairs(tValues) do
         local bValid = false;
         if (sKey == "theme") then bValid = type(vValue) == "number" and vValue == math.floor(vValue) and _tThemes[vValue + 1] ~= nil;
@@ -416,19 +378,7 @@ function EditorSettings.setMany(tValues)
         end
         assert(bValid, "Invalid editor option: "..tostring(sKey));
     end
-    local tCombined = EditorSettings.get();
-    for sKey, vValue in pairs(tValues) do tCombined[sKey] = vValue; end
-    for _, tBinding in ipairs(_tBindings) do
-        assert(validBinding(tCombined[tBinding.key], tCombined[tBinding.modifiers]), "Invalid or reserved shortcut for "..tBinding.label..". Use Ctrl/Alt with a letter, digit, Up/Down arrow, or F1-F12.");
-    end
-    local tSeen = {};
-    for _, tBinding in ipairs(_tBindings) do
-        if (tCombined[tBinding.key] ~= 0) then
-            local sChord = tCombined[tBinding.key]..":"..tCombined[tBinding.modifiers];
-            assert(not tSeen[sChord], "Editor commands cannot use the same shortcut.");
-            tSeen[sChord] = true;
-        end
-    end
+    CFS.Keybinds.Apply({["Script Editor"] = tKeyDraft});
     for sKey, vValue in pairs(tValues) do
         local sSetting, sValue;
         if (sKey == "theme") then sSetting, sValue = "Theme", _tThemes[vValue + 1].name;
@@ -572,7 +522,7 @@ function EditorSettings.findBar(dParent, fGetCode)
     oQuery:SetMinSize(wx.wxSize(40, -1)); oQuery:SetHint("Find...");
     local oFindLabel = wx.wxStaticText(dBar, wx.wxID_ANY, "Find:");
     oCase:SetToolTip("Case-sensitive search"); oWhole:SetToolTip("Match whole words");
-    oPrevious:SetToolTip("Previous match (Shift+Enter)"); oNext:SetToolTip("Next match (Enter)");
+    oPrevious:SetToolTip("Previous match"); oNext:SetToolTip("Next match");
     local oMore = wx.wxButton(dBar, wx.wxID_ANY, "...", wx.wxDefaultPosition, wx.wxSize(26, -1));
     oMore:SetToolTip("Search options");
     oLayout:Add(oFindLabel, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 6);
@@ -627,11 +577,11 @@ function EditorSettings.findBar(dParent, fGetCode)
         oQuery:SetFocus(); oQuery:SelectAll();
     end
     oQuery:Connect(wx.wxEVT_TEXT, function() oStatus:SetLabel(""); layout(); end);
-    oQuery:Connect(wx.wxEVT_COMMAND_TEXT_ENTER, function() search(false); end);
     oQuery:Connect(wx.wxEVT_KEY_DOWN, function(oEvent)
-        if (oEvent:GetKeyCode() == wx.WXK_RETURN and oEvent:ShiftDown()) then
+        if (CFS.Keybinds.Matches("Find Bar", "Next", oEvent)) then search(false);
+        elseif (CFS.Keybinds.Matches("Find Bar", "Previous", oEvent)) then
             search(true);
-        elseif (oEvent:GetKeyCode() == wx.WXK_ESCAPE) then
+        elseif (CFS.Keybinds.Matches("Find Bar", "Close", oEvent)) then
             local oCode = fGetCode(); if (oCode) then oCode:SetFocus(); end
         else oEvent:Skip(); end
     end);
@@ -703,24 +653,27 @@ function EditorSettings.configure(oCode, sKind, fFind)
         end
         oEvent:Skip();
     end);
+    local tEditActions = {Cut = "Cut", Copy = "Copy", Paste = "Paste", SelectAll = "SelectAll", Undo = "Undo", Redo = "Redo", RedoAlternate = "Redo"};
+    -- Remove Scintilla's built-in editing aliases. The service owns active bindings.
+    for sKey in ("ACVXYZ"):gmatch(".") do oCode:CmdKeyClear(sKey:byte(), wxstc.wxSTC_KEYMOD_CTRL); end
+    oCode:CmdKeyClear(string.byte("Z"), wxstc.wxSTC_KEYMOD_CTRL | wxstc.wxSTC_KEYMOD_SHIFT);
     oCode:Connect(wx.wxEVT_KEY_DOWN, function(oEvent)
-        local tState = current();
-        local nModifiers = oEvent:GetModifiers() & (wx.wxMOD_CONTROL | wx.wxMOD_SHIFT | wx.wxMOD_ALT);
-        local nKey = oEvent:GetKeyCode();
-        if (tState.findKey ~= 0 and nKey == tState.findKey and nModifiers == tState.findModifiers and fFind) then
-            clearMatches(); fFind();
-        elseif (tState.duplicateLineKey ~= 0 and nKey == tState.duplicateLineKey and nModifiers == tState.duplicateLineModifiers) then
-            clearMatches(); oCode:LineDuplicate();
-        elseif (tState.moveLineUpKey ~= 0 and nKey == tState.moveLineUpKey and nModifiers == tState.moveLineUpModifiers) then
-            clearMatches(); oCode:MoveSelectedLinesUp();
-        elseif (tState.moveLineDownKey ~= 0 and nKey == tState.moveLineDownKey and nModifiers == tState.moveLineDownModifiers) then
-            clearMatches(); oCode:MoveSelectedLinesDown();
-        else oEvent:Skip(); end
+        local fMatch = function(sAction) return CFS.Keybinds.Matches("Script Editor", sAction, oEvent); end;
+        if (fMatch("Find") and fFind) then clearMatches(); fFind();
+        elseif (fMatch("DuplicateLine")) then clearMatches(); oCode:LineDuplicate();
+        elseif (fMatch("MoveLineUp")) then clearMatches(); oCode:MoveSelectedLinesUp();
+        elseif (fMatch("MoveLineDown")) then clearMatches(); oCode:MoveSelectedLinesDown();
+        else
+            for sAction, sMethod in pairs(tEditActions) do
+                if (fMatch(sAction)) then oCode[sMethod](oCode); return; end
+            end
+            oEvent:Skip();
+        end
     end);
     --Mouse events expose individual modifier states, not wxKeyEvent.GetModifiers.
     local nWheelRemainder = 0;
     oCode:Connect(wx.wxEVT_MOUSEWHEEL, function(oEvent)
-        if (oEvent:ControlDown() or not oEvent:ShiftDown() or oEvent:AltDown()
+        if (CFS.Keybinds.MouseChord("Wheel", oEvent) ~= CFS.Keybinds.Get("Editor Mouse", "HorizontalScroll")
             or oEvent:GetWheelAxis() ~= wx.wxMOUSE_WHEEL_VERTICAL) then
             nWheelRemainder = 0;
             oEvent:Skip();

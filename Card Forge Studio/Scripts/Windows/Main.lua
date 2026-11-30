@@ -124,23 +124,12 @@ function Main.create(tOptions)
     oControls:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT + wx.wxRIGHT, 8);
     local oGuides = wx.wxButton(dPanel, wx.wxID_ANY, "Options");
     oControls:Add(oGuides, 0, wx.wxALL, 4);
-    local oPrintControls = wx.wxBoxSizer(wx.wxHORIZONTAL);
-    local oPrintToggle = wx.wxToggleButton(dPanel, wx.wxID_ANY, "Print Overlay");
-    local oPrintCategory = wx.wxChoice(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(100, -1));
-    local oPrintProfile = wx.wxChoice(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(100, -1));
-    local oPrintStatus = wx.wxStaticText(dPanel, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxST_NO_AUTORESIZE);
+    local bPrintOverlay = false;
+    local sPrintStatus = "";
+    local sMainStatus = "Welcome";
     local tPrintCategories, tPrintErrors = PrintOverlays.load();
     local tPrintProfile;
     local sPrintSection, sMissingPrintProfile;
-    oPrintCategory:Append("Category"); oPrintCategory:SetSelection(0);
-    oPrintProfile:Append("Overlay"); oPrintProfile:SetSelection(0);
-    for _, tCategory in ipairs(tPrintCategories) do oPrintCategory:Append(tCategory.Name); end
-    oPrintCategory:SetToolTip("Select a category folder, then an overlay file.");
-    oPrintProfile:SetToolTip("Select the printer's exact card format. Matching image sizes can have different cuts.");
-    oPrintToggle:SetToolTip("Preview only. Red: bleed and cut. Amber: outside safe area. Blue: safe boundary.");
-    oPrintControls:Add(oPrintToggle, 0, wx.wxALL, 4);
-    oPrintControls:Add(oPrintCategory, 1, wx.wxALL, 4);
-    oPrintControls:Add(oPrintProfile, 1, wx.wxALL, 4);
     local dCoordinates = wx.wxPanel(dPanel, wx.wxID_ANY);
     local oCoordinateLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oCoordinates = wx.wxStaticText(dCoordinates, wx.wxID_ANY, "-, -", wx.wxDefaultPosition, wx.wxSize(96, -1), wx.wxALIGN_RIGHT + wx.wxST_NO_AUTORESIZE);
@@ -169,15 +158,24 @@ function Main.create(tOptions)
     dCoordinates:Hide();
 
     oLayout:Add(oControls, 0, wx.wxEXPAND);
-    oLayout:Add(oPrintControls, 0, wx.wxEXPAND);
-    oLayout:Add(oPrintStatus, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 4);
     oLayout:Add(dCanvas, 1, wx.wxEXPAND);
     dPanel:SetSizer(oLayout);
     oControls:ShowItems(false);
-    oPrintControls:ShowItems(false); oPrintStatus:Hide();
     dCanvas:SetBackgroundStyle(wx.wxBG_STYLE_PAINT);
     dFrame:CreateStatusBar(3);
-    dFrame:SetStatusText("Welcome", 0);
+    dFrame:SetStatusWidths({-1, 120, 120});
+    --[[!
+    @fqxn CFS.Windows.Main.Private.Functions.fSetMainStatus
+    @desc Keeps print-preview information beside the current status message while a card set is displayed.
+    @param string sMessage Main status text.
+    @vis private
+    !]]
+    local function fSetMainStatus(sMessage)
+        sMainStatus = sMessage;
+        local sOverlay = bDataLoaded and sPage == "Editor" and sPrintStatus ~= "" and " | "..sPrintStatus or "";
+        dFrame:SetStatusText(sMainStatus..sOverlay, 0);
+    end
+    fSetMainStatus("Welcome");
     dFrame:SetMinClientSize(wx.wxSize(360, 240));
 
     --[[!
@@ -215,47 +213,38 @@ function Main.create(tOptions)
     @vis private
     !]]
     local function refreshPrintOverlay()
-        local sStatus = "Select category, then overlay.";
+        local sStatus = "Select a print profile in Options > Forge.";
         if (sMissingPrintProfile) then
             sStatus = "Saved overlay unavailable; select another.";
         elseif (tPrintProfile) then
             if (not PrintOverlays.matches(tPrintProfile, nCardWidth, nCardHeight)) then
                 sStatus = string.format("Size mismatch: %dx%d; needs %dx%d", nCardWidth, nCardHeight, tPrintProfile.Image.Width, tPrintProfile.Image.Height);
             else
-                sStatus = oPrintToggle:GetValue() and "Red: bleed/cut. Amber: margin. Blue: safe." or "Print overlay off.";
+                sStatus = bPrintOverlay and "Red: bleed/cut. Amber: margin. Blue: safe." or "Print overlay off.";
             end
         end
-        oPrintStatus:SetLabel(sStatus);
-        oPrintStatus:SetToolTip(sMissingPrintProfile or sStatus);
+        sPrintStatus = sStatus;
+        fSetMainStatus(sMainStatus);
         dCanvas:Refresh(false);
     end
 
     local function savePrintOverlay()
         if (sPrintSection) then
             INIFile.SetValue(FS.AppCFG, sPrintSection, "Profile", tPrintProfile and tPrintProfile.ID or "");
-            INIFile.SetValue(FS.AppCFG, sPrintSection, "Enabled", oPrintToggle:GetValue() and "1" or "0");
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Enabled", bPrintOverlay and "1" or "0");
         end
         refreshPrintOverlay();
-    end
-
-    local function selectPrintCategory(nCategory)
-        oPrintCategory:SetSelection(nCategory);
-        oPrintProfile:Clear(); oPrintProfile:Append("Overlay"); oPrintProfile:SetSelection(0);
-        tPrintProfile, sMissingPrintProfile = nil, nil;
-        local tCategory = tPrintCategories[nCategory];
-        for _, tProfile in ipairs(tCategory and tCategory.Profiles or {}) do oPrintProfile:Append(tProfile.Name); end
-        oPrintProfile:Enable(tCategory ~= nil and #tCategory.Profiles > 0);
     end
 
     local function restorePrintOverlay(oCardSet)
         sPrintSection = "PrintOverlay:"..oCardSet.GetGameUUID()..":"..oCardSet.GetUUID();
         local sProfile = INIFile.GetValue(FS.AppCFG, sPrintSection, "Profile");
-        selectPrintCategory(0);
-        oPrintToggle:SetValue(INIFile.GetValue(FS.AppCFG, sPrintSection, "Enabled") == "1");
-        for nCategory, tCategory in ipairs(tPrintCategories) do
-            for nProfile, tProfile in ipairs(tCategory.Profiles) do
+        tPrintProfile, sMissingPrintProfile = nil, nil;
+        bPrintOverlay = INIFile.GetValue(FS.AppCFG, sPrintSection, "Enabled") == "1";
+        for _, tCategory in ipairs(tPrintCategories) do
+            for _, tProfile in ipairs(tCategory.Profiles) do
                 if (tProfile.ID == sProfile) then
-                    selectPrintCategory(nCategory); oPrintProfile:SetSelection(nProfile); tPrintProfile = tProfile;
+                    tPrintProfile = tProfile;
                 end
             end
         end
@@ -263,16 +252,6 @@ function Main.create(tOptions)
         refreshPrintOverlay();
     end
 
-    oPrintToggle:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, protect(savePrintOverlay));
-    oPrintCategory:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, protect(function()
-        selectPrintCategory(oPrintCategory:GetSelection()); savePrintOverlay();
-    end));
-    oPrintProfile:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, protect(function()
-        local tCategory = tPrintCategories[oPrintCategory:GetSelection()];
-        tPrintProfile = tCategory and tCategory.Profiles[oPrintProfile:GetSelection()] or nil;
-        sMissingPrintProfile = nil; savePrintOverlay();
-    end));
-    selectPrintCategory(0);
     if (#tPrintErrors > 0) then reportError(table.concat(tPrintErrors, "\n")); end
 
     oGuides:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
@@ -285,6 +264,7 @@ function Main.create(tOptions)
             @vis private
             !]]
             changed = function()
+                if (bDataLoaded) then restorePrintOverlay(ProcSys.GetActiveCardSet()); end
                 if (Forge) then Forge.RequestCardRedraw(); end
                 dCanvas:Refresh(false);
             end,
@@ -339,7 +319,7 @@ function Main.create(tOptions)
 
         if (oScaled) then
             oDC:DrawBitmap(oScaled, tView.x, tView.y, true);
-            if (oPrintToggle:GetValue() and PrintOverlays.matches(tPrintProfile, nCardWidth, nCardHeight)) then
+            if (bPrintOverlay and PrintOverlays.matches(tPrintProfile, nCardWidth, nCardHeight)) then
                 Forge.DrawOverlay(oDC, tPrintProfile, tView, nCardWidth, nCardHeight);
             end
         end
@@ -401,26 +381,20 @@ function Main.create(tOptions)
     @param any bShift Shift.
     @vis private
     !]]
-    local function applyClick(sButton, nX, nY, bControl, bShift)
+    local function applyClick(sButton, nX, nY, bControl, bShift, bAlt)
         local sText = sButton == "right" and (nX - nCardWidth)..", "..(nY - nCardHeight) or nX..", "..nY;
-
-        if (bControl) then
-            if (sButton == "left" or sButton == "middle") then
-                tState.horizontalGuide = not bShift and nY or nil;
-            end
-
-            if (sButton == "right" or sButton == "middle") then
-                tState.verticalGuide = not bShift and nX or nil;
-            end
-
-            if (not bShift and sButton == "left") then
-                sText = nY..", "..(nY - nCardHeight);
-
+        local sChord = (bControl and "Ctrl+" or "")..(bAlt and "Alt+" or "")..(bShift and "Shift+" or "")
+            ..({left = "MouseLeft", right = "MouseRight", middle = "MouseMiddle"})[sButton];
+        for _, sAction in ipairs({"Horizontal", "Vertical", "Both", "ClearHorizontal", "ClearVertical", "ClearBoth"}) do
+            if (sChord == CFS.Keybinds.Get("Forge Guides", sAction)) then
+                local bClear = sAction:sub(1, 5) == "Clear";
+                if (sAction:find("Horizontal", 1, true) or sAction:find("Both", 1, true)) then tState.horizontalGuide = not bClear and nY or nil; end
+                if (sAction:find("Vertical", 1, true) or sAction:find("Both", 1, true)) then tState.verticalGuide = not bClear and nX or nil; end
+                if (sAction == "Horizontal") then sText = nY..", "..(nY - nCardHeight); end
+                break;
             end
         end
-
         dCanvas:Refresh(false);
-
         return sText;
     end
 
@@ -469,7 +443,7 @@ function Main.create(tOptions)
             local nX, nY = cardPosition(oEvent);
 
             if (nX) then
-                local sCoordinates = applyClick(sWhichButton, nX, nY, oEvent:ControlDown(), oEvent:ShiftDown());
+                local sCoordinates = applyClick(sWhichButton, nX, nY, oEvent:ControlDown(), oEvent:ShiftDown(), oEvent:AltDown());
                 copyText(sCoordinates);
                 Log.Debug("Canvas "..sWhichButton.." click: "..sCoordinates);
             end
@@ -497,13 +471,20 @@ function Main.create(tOptions)
     dCanvas:Connect(wx.wxEVT_KEY_DOWN, protect(function(oEvent)
         local nKey = oEvent:GetKeyCode();
 
-        if (nKey == wx.WXK_LEFT) then
+        if (CFS.Keybinds.Matches("Forge", "Front", oEvent)) then
             selectFace("front");
-        elseif (nKey == wx.WXK_RIGHT) then
+        elseif (CFS.Keybinds.Matches("Forge", "Back", oEvent)) then
             selectFace("back");
         else
             oEvent:Skip();
         end
+    end));
+
+    dFrame:Connect(wx.wxEVT_CHAR_HOOK, protect(function(oEvent)
+        if (bDataLoaded and CFS.Keybinds.Matches("Forge", "PrintOverlay", oEvent)) then
+            bPrintOverlay = not bPrintOverlay;
+            savePrintOverlay();
+        else oEvent:Skip(); end
     end));
 
     local oMenuBar = wx.wxMenuBar();
@@ -616,7 +597,7 @@ function Main.create(tOptions)
     !]]
     local function saveCardSet()
         tDataSession.save();
-        dFrame:SetStatusText("Card set saved.", 0);
+        fSetMainStatus("Card set saved.");
     end
 
     --[[!
@@ -662,7 +643,7 @@ function Main.create(tOptions)
         tDataSession.setData({}, {}, {}, {});
         showPage("Welcome");
         dFrame:SetTitle(APP_NAME.." - "..oGame.GetName());
-        dFrame:SetStatusText("Game created: "..oGame.GetName(), 0);
+        fSetMainStatus("Game created: "..oGame.GetName());
     end
 
 
@@ -705,7 +686,7 @@ function Main.create(tOptions)
             tDataSession.setData({}, {}, {}, {});
             showPage("Welcome");
             dFrame:SetTitle(APP_NAME.." - "..oGame.GetName());
-            dFrame:SetStatusText("Game loaded: "..oGame.GetName(), 0);
+            fSetMainStatus("Game loaded: "..oGame.GetName());
             fRestoreLastCardSet(oGame);
         end
     end
@@ -721,7 +702,7 @@ function Main.create(tOptions)
         if (not bDiscardChecked and not allowDiscard()) then return; end
         if (dSourceWindow and not dSourceWindow.close()) then return; end
         local tData = ProcSys.LoadCardSet(oCardSet, function(nRow, nTotal)
-            dFrame:SetStatusText("Processing row "..nRow.." of "..nTotal, 0);
+            fSetMainStatus("Processing row "..nRow.." of "..nTotal);
             dFrame:GetStatusBar():Update();
         end);
         nCardWidth, nCardHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
@@ -731,7 +712,7 @@ function Main.create(tOptions)
         sActiveCardSetName = oCardSet.GetName();
         tDataSession.refresh();
         showPage("Editor");
-        dFrame:SetStatusText("Card set: "..oCardSet.GetName().." - "..#tData.base.." rows", 0);
+        fSetMainStatus("Card set: "..oCardSet.GetName().." - "..#tData.base.." rows");
         dBaseWindow = dBaseWindow or dBaseData.create(tDataSession);
         dFinalWindow = dFinalWindow or dFinalData.create(tDataSession);
         if (WindowState.isOpen("BaseData") ~= false) then dBaseWindow.show(); end
@@ -767,7 +748,7 @@ function Main.create(tOptions)
         nCardWidth, nCardHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
         Forge.SetFace(tState.face);
         refreshPrintOverlay();
-        dFrame:SetStatusText("Card set: "..oCardSet.GetName().." - "..#tDataSession.base.." rows", 0);
+        fSetMainStatus("Card set: "..oCardSet.GetName().." - "..#tDataSession.base.." rows");
     end
 
     --[[!
@@ -840,6 +821,7 @@ function Main.create(tOptions)
             !]]
             changed = function(bAutomatic)
                 if (dManualWindow) then dManualWindow.applyOptions(); end
+                if (bDataLoaded) then restorePrintOverlay(ProcSys.GetActiveCardSet()); end
                 if (Forge) then Forge.RequestCardRedraw(); end
                 bAutomaticCSV = bAutomatic;
 
@@ -868,7 +850,7 @@ function Main.create(tOptions)
         if (dBaseWindow) then dBaseWindow.frame:Hide(); end
         if (dFinalWindow) then dFinalWindow.frame:Hide(); end
         showPage("Welcome");
-        dFrame:SetStatusText("No card set loaded.", 0);
+        fSetMainStatus("No card set loaded.");
         return true;
     end
 
@@ -893,7 +875,7 @@ function Main.create(tOptions)
         if (dFinalWindow) then dFinalWindow.frame:Hide(); end
         showPage("Welcome");
         dFrame:SetTitle(APP_NAME);
-        dFrame:SetStatusText("No game loaded.", 0);
+        fSetMainStatus("No game loaded.");
     end
 
     --[[!
@@ -1106,6 +1088,7 @@ function Main.create(tOptions)
             changed = function(bAutomatic, sName)
                 if (dManualWindow) then dManualWindow.applyOptions(); end
                 bAutomaticCSV = bAutomatic;
+                if (bDataLoaded) then restorePrintOverlay(ProcSys.GetActiveCardSet()); end
                 if (Forge) then Forge.RequestCardRedraw(); end
                 if (oGame and sName) then oGame.RefreshInfo(); dFrame:SetTitle(APP_NAME.." - "..oGame.GetName()); end
                 dCanvas:Refresh(false);
@@ -1206,7 +1189,6 @@ function Main.create(tOptions)
         assert(sName == "Welcome" or sName == "Editor", "Unknown Main page.");
         sPage = sName;
         oControls:ShowItems(sPage == "Editor");
-        oPrintControls:ShowItems(sPage == "Editor"); oPrintStatus:Show(sPage == "Editor");
         dCoordinates:Show(sPage == "Editor"); positionCoordinates();
         oWelcomeLinks:ShowItems(sPage == "Welcome");
 
@@ -1242,7 +1224,7 @@ function Main.create(tOptions)
         --]]
 
         oCoordinates:SetLabel("-, -");
-        dFrame:SetStatusText(sPage, 0);
+        fSetMainStatus(sPage);
         dFrame:SetStatusText("", 1);
         dFrame:SetStatusText("", 2);
         dPanel:Layout();
@@ -1333,7 +1315,7 @@ function Main.create(tOptions)
 
         CFS.Game.Activate(oLastGame);
         dFrame:SetTitle(APP_NAME.." - "..oLastGame.GetName());
-        dFrame:SetStatusText("Game loaded: "..oLastGame.GetName(), 0);
+        fSetMainStatus("Game loaded: "..oLastGame.GetName());
         fRestoreLastCardSet(oLastGame);
     end
 

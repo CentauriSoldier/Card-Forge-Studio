@@ -133,11 +133,9 @@ function CodeEditor.create(dParent, sEncoded, sTitle, fSave)
     oApply:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, fSaveCommand);
     dDialog:Connect(wx.wxID_CANCEL, wx.wxEVT_COMMAND_BUTTON_CLICKED, fClose);
     dDialog:Connect(wx.wxID_SAVE, wx.wxEVT_COMMAND_MENU_SELECTED, fSaveCommand);
-    dDialog:SetAcceleratorTable(wx.wxAcceleratorTable({
-        wx.wxAcceleratorEntry(wx.wxACCEL_CTRL, string.byte("S"), wx.wxID_SAVE),
-    }));
     dDialog:Connect(wx.wxEVT_CHAR_HOOK, function(oEvent)
-        if (oEvent:GetKeyCode() == wx.WXK_ESCAPE) then fClose();
+        if (CFS.Keybinds.Matches("Script Editor", "Save", oEvent)) then fSaveCommand();
+        elseif (CFS.Keybinds.Matches("Code Cell", "Close", oEvent)) then fClose();
         else oEvent:Skip(); end
     end);
 

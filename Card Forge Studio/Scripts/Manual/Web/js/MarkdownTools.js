@@ -22,10 +22,10 @@
             ['Multiple blocks in one file', 'Close one block with <!-- /quicksheet --> before starting another.\nOrdinary section markers and headings do not end a quicksheet.\nMarkers inside fenced code examples are literal text.']
         ] : [
             ['Headings 1–6', '# Heading\n## Heading\n### Heading\n#### Heading\n##### Heading\n###### Heading'],
-            ['Bold — Ctrl+B', '**bold text**'], ['Italic — Ctrl+I', '*italic text*'],
-            ['Underline — Ctrl+U', '<u>underlined text</u>'],
-            ['Bold italic', '***bold italic text***'], ['Strikethrough — Ctrl+Shift+X', '~~deleted text~~'],
-            ['Formatting shortcuts', 'Ctrl+B: Bold\nCtrl+I: Italic\nCtrl+U: Underline\nCtrl+Shift+X: Strikethrough\nUse Command instead of Ctrl on Mac.'],
+            ['Bold', '**bold text**'], ['Italic', '*italic text*'],
+            ['Underline', '<u>underlined text</u>'],
+            ['Bold italic', '***bold italic text***'], ['Strikethrough', '~~deleted text~~'],
+            ['Formatting shortcuts', 'See Studio Options > Key Map > Manual Editor for current formatting shortcuts. Use Command instead of Ctrl on Mac.'],
             ['Bulleted list', '- First item\n- Second item'],
             ['Numbered list', '1. First item\n2. Second item'],
             ['Nested list', '- First item\n  - Nested item'],
@@ -100,7 +100,7 @@
             panel.addEventListener('focusout', hideHelp);
         });
         document.addEventListener('keydown', event => {
-            if (event.key === 'Escape') { clearTimeout(hideTimer); popup.hide(); }
+            if (window.CFSKeybinds?.matches('Manual Help', 'Dismiss', event)) { clearTimeout(hideTimer); popup.hide(); }
         });
     }
     const actions = [
@@ -149,8 +149,12 @@
             const button = tools.querySelector('[data-wrap-markdown="' + action + '"], [data-manual-markdown="' + action + '"]');
             if (!button) continue;
             button.title = label + '\n' + syntax;
-            const shortcut = {bold: 'Ctrl+B', italic: 'Ctrl+I', underline: 'Ctrl+U', strike: 'Ctrl+Shift+X'}[action];
-            if (shortcut) button.title += '\n' + shortcut + ' (Command on Mac)';
+            const binding = {bold: 'Bold', italic: 'Italic', underline: 'Underline', strike: 'Strike'}[action];
+            const updateShortcut = () => {
+                button.title = label + '\n' + syntax;
+                if (binding) button.title += '\n' + (window.CFSKeybinds.get('Manual Editor', binding) || 'Unassigned') + ' (Command on Mac)';
+            };
+            updateShortcut(); document.addEventListener('manual-editor-options', updateShortcut);
             button.setAttribute('aria-label', label);
             button.classList.add('markdown-control');
             if (letter) {

@@ -43,8 +43,8 @@ features. Deferred; no preset implementation is authorized by this note.
 - Cover invalid presets, inheritance, isolated draft application, manual edits,
   save/discard, import/export and preview parity. User handles visual verification.
 ]]
--- Preview shortcuts are intentionally editable here, alongside numeric-control policy.
-local _tKeyBindings = {PreviewActualSize = string.byte("=")};
+-- Preview shortcuts live in the shared Keybinds class.
+-- Preview bindings are owned by CFS.Keybinds (Style Editor context).
 -- Percentages, angle ranges and normalized strengths get pots plus exact value fields.
 -- Pixel distances, counts, font sizes and seeds get spinners with their existing limits.
 local _tPotFields = {
@@ -952,7 +952,11 @@ local function gradientEditor(dParent, Controls, oTheme, track, protect, fChange
                 if (nFrom and nTo and nFrom ~= nTo) then operation("move", nFrom, nTo); end
             end));
             oHandle.on("captureLost", cancelDrag);
-            oHandle.on("keyDown", function(_, tEvent) if (tEvent.KeyCode == wx.WXK_ESCAPE) then cancelDrag(); end end);
+            oHandle.on("keyDown", function(_, tEvent)
+                local nModifiers = (tEvent.Control and wx.wxMOD_CONTROL or 0)
+                    | (tEvent.Alt and wx.wxMOD_ALT or 0) | (tEvent.Shift and wx.wxMOD_SHIFT or 0);
+                if (CFS.Keybinds.Chord(tEvent.KeyCode, nModifiers) == CFS.Keybinds.Get("Style Editor", "CancelDrag")) then cancelDrag(); end
+            end);
         end
         dRows:Layout(); dRows:FitInside();
     end
@@ -1370,8 +1374,7 @@ function StyleEditor.create(dParent, pFile, tOptions)
     oLayout:Add(oZoomRow, 0, wx.wxLEFT + wx.wxRIGHT + wx.wxTOP, 12);
     dFrame:Connect(wx.wxEVT_CHAR_HOOK, function(oEvent)
         local oFocus = wx.wxWindow.FindFocus();
-        if (oEvent:GetKeyCode() == _tKeyBindings.PreviewActualSize and not oEvent:ControlDown()
-            and not oEvent:AltDown() and not (oFocus and tTyping[oFocus:GetId()])) then
+        if (CFS.Keybinds.Matches("Style Editor", "ActualSize", oEvent) and not (oFocus and tTyping[oFocus:GetId()])) then
             setZoom(1);
         else oEvent:Skip(); end
     end);

@@ -165,8 +165,9 @@ function Common.Show(dParent, tGames, tOptions)
     dDialog:Connect(wx.wxEVT_CHAR_HOOK, function(oEvent)
         local nKey = oEvent:GetKeyCode();
 
-        if ((nKey == wx.WXK_UP or nKey == wx.WXK_DOWN) and nSelected) then
-            select(math.max(1, math.min(#tCards, nSelected + (nKey == wx.WXK_UP and -1 or 1))));
+        local bPrevious = CFS.Keybinds.Matches("Loaders", "Previous", oEvent);
+        if ((bPrevious or CFS.Keybinds.Matches("Loaders", "Next", oEvent)) and nSelected) then
+            select(math.max(1, math.min(#tCards, nSelected + (bPrevious and -1 or 1))));
             dList:Scroll(0, math.floor(tCards[nSelected].panel:GetPosition():GetY() / 10));
         else
             oEvent:Skip();
