@@ -6,8 +6,10 @@
 	const path = 'Config/editor-settings.json';
 	const palette = document.querySelector('.tag-grid');
 	const favorites = document.getElementById('favorite-tags');
+	const favoriteZone = favorites.closest('.favorite-tools');
 	const status = document.getElementById('favorite-status');
 	let draft = api.config(path);
+	let paletteCSS = api.snapshot().files['Styles/font-styles.css']?.text || '';
 	let saving = false;
 	let revision = 0;
 	let drag = null;
@@ -113,6 +115,34 @@
 		}
 		originals.forEach(button => { button.draggable = true; });
 	}
+	document.addEventListener('manual-sources-updated', () => {
+		if (saving || drag || api.hasSettingsDrafts()) return;
+		const nextDraft = api.config(path);
+		const favoritesChanged = draft.favorites.length !== nextDraft.favorites.length || draft.favorites.some((name, index) => name !== nextDraft.favorites[index]);
+		draft = nextDraft;
+		const names = api.styles();
+		const originals = [...palette.querySelectorAll('[data-wrap-style]')];
+		const namesChanged = originals.length !== names.length || originals.some((button, index) => button.dataset.wrapStyle !== names[index]);
+		const nextCSS = api.snapshot().files['Styles/font-styles.css']?.text || '';
+		const stylesChanged = paletteCSS !== nextCSS;
+		const select = document.getElementById('glossary-document-style');
+		const selected = select.value;
+		if (namesChanged) {
+			palette.replaceChildren(); select.replaceChildren();
+			for (const name of names) {
+				const button = document.createElement('button'), label = document.createElement('span');
+				button.type = 'button'; button.className = 'btn btn-sm btn-outline-secondary'; button.dataset.wrapStyle = name;
+				label.className = 'font-' + name.toLowerCase(); label.dataset.inline = ''; label.textContent = name; button.append(label); palette.append(button);
+				const option = document.createElement('option'); option.value = name; option.textContent = name; select.append(option);
+			}
+			if ([...select.options].some(option => option.value === selected)) select.value = selected;
+		}
+		if (namesChanged || stylesChanged) updateStylePreviewBackgrounds();
+		if (namesChanged || stylesChanged || favoritesChanged) display();
+		if (namesChanged) document.getElementById('tag-search').dispatchEvent(new Event('input'));
+		paletteCSS = nextCSS;
+		lineMetrics = ''; queueLineNumbers();
+	});
 
 	/** Serializes changed references and retains unsaved data if a native save fails. */
 	async function persist() {
@@ -147,11 +177,12 @@
 	document.addEventListener('dragstart', event => {
 		const button = event.target.closest('[data-wrap-style]');
 		if (!button || !button.closest('.tag-grid, #favorite-tags')) return;
+		if (selectionKey() !== activeSelection) captureEditorSelection();
 		drag = {name: button.dataset.wrapStyle, favorite: favorites.contains(button)};
 		event.dataTransfer.setData('text/plain', drag.name);
 		event.dataTransfer.effectAllowed = 'copyMove';
 	});
-	for (const zone of [palette, favorites]) {
+	for (const zone of [palette, favoriteZone]) {
 		zone.addEventListener('dragover', event => {
 			if (!drag || zone === palette && !drag.favorite) return;
 			event.preventDefault();
@@ -167,7 +198,7 @@
 			drag = null;
 		});
 	}
-	document.addEventListener('dragend', () => { drag = null; palette.classList.remove('is-drop-target'); favorites.classList.remove('is-drop-target'); });
+	document.addEventListener('dragend', () => { drag = null; palette.classList.remove('is-drop-target'); favoriteZone.classList.remove('is-drop-target'); });
 
 	/** Inserts one editor change through the original input/preview/dirty handlers. */
 	function insert(text) {

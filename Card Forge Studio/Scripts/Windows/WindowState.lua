@@ -144,7 +144,7 @@ function WindowState.bind(dWindow, sName, pFile)
 
     --[[!
     @fqxn CFS.Windows.WindowState.Private.Functions.save
-    @desc Persists permitted geometry and visibility, skipping minimized windows and preserving normal geometry while maximized.
+    @desc Persists permitted geometry, display and visibility, skipping minimized windows and preserving normal geometry while maximized.
     @vis private
     !]]
     local function save()
@@ -153,6 +153,14 @@ function WindowState.bind(dWindow, sName, pFile)
         local oConfig = wx.wxFileConfig("", "", pFile, "", wx.wxCONFIG_USE_LOCAL_FILE);
         oConfig:DisableAutoSave();
         oConfig:SetExpandEnvVars(false);
+        if (tOptions.savePosition) then
+            local nDisplay = wx.wxDisplay.GetFromWindow(dWindow);
+            if (nDisplay ~= wx.wxNOT_FOUND) then
+                local oDisplay = wx.wxDisplay(nDisplay);
+                oConfig:Write(sPrefix.."Display", oDisplay:GetName());
+                oDisplay:delete();
+            end
+        end
         if (not dWindow:IsMaximized()) then
             local oPosition = dWindow:GetPosition();
             local oSize     = dWindow:GetSize();
@@ -188,7 +196,29 @@ function WindowState.bind(dWindow, sName, pFile)
             dWindow:Centre();
         end
     end
-    if (tOptions.saveSize and readNumber("Maximized") == 1) then dWindow:Maximize(true); end
+    if (tOptions.saveSize and readNumber("Maximized") == 1) then
+        -- A maximized window can move to another display without updating its normal bounds.
+        -- Place it on that display before maximizing; disconnected displays fall back to primary.
+        local bFound, sDisplay = oConfig:Read(sPrefix.."Display", "");
+        if (tOptions.savePosition and bFound and sDisplay ~= "") then
+            local nDisplay = 0;
+            for nIndex = 0, wx.wxDisplay.GetCount() - 1 do
+                local oDisplay = wx.wxDisplay(nIndex);
+                local bMatches = oDisplay:GetName() == sDisplay;
+                oDisplay:delete();
+                if (bMatches) then nDisplay = nIndex; break; end
+            end
+            if (wx.wxDisplay.GetFromWindow(dWindow) ~= nDisplay) then
+                local oDisplay = wx.wxDisplay(nDisplay);
+                local oArea    = oDisplay:GetClientArea();
+                local oSize    = dWindow:GetSize();
+                dWindow:Move(oArea:GetX() + math.max(0, math.floor((oArea:GetWidth() - oSize:GetWidth()) / 2)),
+                             oArea:GetY() + math.max(0, math.floor((oArea:GetHeight() - oSize:GetHeight()) / 2)));
+                oDisplay:delete();
+            end
+        end
+        dWindow:Maximize(true);
+    end
     oConfig:delete();
 
     --[[!

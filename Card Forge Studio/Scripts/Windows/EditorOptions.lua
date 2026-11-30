@@ -191,6 +191,7 @@ function EditorOptions.create(dParent)
     enableReferenceFonts();
     oBlock = block("Saving");
     check(oBlock, "autoCloseCodeColumnEditor", "Auto close code column editor on save");
+    check(oBlock, "keepDeletedFiles", "Keep deleted files open for recovery (off discards their tabs and unsaved text)");
     check(oBlock, "trimTrailing", "Remove trailing spaces and tabs on Save");
     check(oBlock, "finalNewline", "Ensure a final newline on Save");
     for _, dPage in ipairs(tPages) do dPage:Layout(); dPage:FitInside(); end

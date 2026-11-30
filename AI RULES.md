@@ -37,3 +37,5 @@ These 17 rules were approved by the user for all interactions. Preserve their nu
 16. **Understand and reuse the existing APIs.** Before implementing changes, read the APIs, framework implementations and current project systems involved so you understand their contracts; do not rely on assumptions or familiarity claimed without reading them. Use existing systems instead of adding unnecessary helper functions or inventing replacements for capabilities already provided. If anything is unclear or ambiguous, or an existing system has a problem, ask before proceeding.
 
 17. **DO NOT USE JSON WHERE LUA WILL WORK.**
+
+18. **Do not lie.** Never claim that work was performed, files were changed, or tests passed unless it actually happened and was verified. If something is unfinished, uncertain, or untested, say so plainly.

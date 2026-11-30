@@ -25,7 +25,7 @@
 local ProcSys = {};
 
 -- Dependencies.
-local LiveFileRepo  = CFS.LiveFileRepo;
+local LiveFolderRepo = CFS.LiveFolderRepo;
 local wx            = require("wx");
 
 -- Active game and card-set objects.
@@ -47,18 +47,18 @@ local _nSelectedRow;
 
 -- Live-file processing state.
 local _bLiveBusy    = false;
-local _oLiveFiles   = LiveFileRepo();
+local _oLiveFolders = LiveFolderRepo();
 local _tLiveChanges = {};
 
 
 --[[!
 @fqxn CFS.Modules.ProcSys.Private.Functions.captureWatchFiles
-@desc Rebuilds the active game and card-set watch list and starts its LiveFileRepo timers.
+@desc Rebuilds active game and card-set folder watches and their managed file timers.
 @note Watcher callbacks queue changes by category; OnTimer applies those changes separately.
 !]]
 local function captureWatchFiles()
     -- Stop the previous watch list before registering the new game and card-set files.
-    _oLiveFiles.Reset();
+    _oLiveFolders.Reset();
     _tLiveChanges = {};
 
     local tFiles = {
@@ -78,49 +78,64 @@ local function captureWatchFiles()
 
     end
 
-    -- Include Lua scripts recursively so edits to ENV and CFG helpers trigger a reload.
-    --[[!
-    @fqxn CFS.Modules.ProcSys.Private.Functions.scripts
-    @desc Collects Lua source records from a native directory.
-    @param any pFolder Folder.
-    @vis private
-    !]]
-    local function scripts(pFolder)
-        local oFolder = wx.wxDir(pFolder);
-
-        if (oFolder:IsOpened()) then
-            local bFound, sName = oFolder:GetFirst("*.lua", wx.wxDIR_FILES);
-
-            while (bFound) do
-                tFiles[pFolder.."/"..sName] = "Environment";
-                bFound, sName = oFolder:GetNext();
-            end
-
-            local bDirectory, sDirectory = oFolder:GetFirst("", wx.wxDIR_DIRS);
-
-            while (bDirectory) do
-                scripts(pFolder.."/"..sDirectory);
-                bDirectory, sDirectory = oFolder:GetNext();
+    -- Fixed source files are filtered within their parent folders. A missing file
+    -- remains eligible for registration when it is created again.
+    local tFolders = {};
+    local function pathKey(pPath)
+        local sKey = io.normalizepath(pPath):gsub("\\", "/");
+        return package.config:sub(1, 1) == "\\" and sKey:lower() or sKey;
+    end
+    for pFile, sCategory in pairs(tFiles) do
+        local sKey = pathKey(pFile);
+        local pFolder = io.normalizepath(pFile):gsub("\\", "/"):match("^(.*)/[^/]+$");
+        local sFolderKey = pathKey(pFolder);
+        tFolders[sFolderKey] = tFolders[sFolderKey] or {Path = pFolder, Files = {}};
+        tFolders[sFolderKey].Files[sKey:match("([^/]+)$")] = sCategory;
+    end
+    local function membership(tFolder, tAdded, tRemoved, fCategory)
+        for _, tEntry in ipairs(tRemoved) do
+            if (not tEntry.IsDirectory) then
+                local sCategory = fCategory(tEntry.Path);
+                if (sCategory) then
+                    _tLiveChanges[sCategory] = "";
+                    CFS.Log.Warning("Watched source removed: "..tEntry.Path);
+                end
             end
         end
-        oFolder:delete();
+        for _, tEntry in ipairs(tAdded) do
+            if (not tEntry.IsDirectory) then
+                local sCategory = fCategory(tEntry.Path);
+                if (sCategory) then
+                    local hFile, sError = io.open(tEntry.Path, "rb");
+                    if (hFile) then
+                        local sText, sReadError = hFile:read("a");
+                        hFile:close();
+                        if (sText) then _tLiveChanges[sCategory] = sText;
+                        else CFS.Log.Error(sReadError); end
+                    else CFS.Log.Error(sError); end
+                end
+            end
+        end
+    end
+    for sID, tFolder in pairs(tFolders) do
+        local tCategories = tFolder.Files;
+        local function category(pFile) return tCategories[pathKey(pFile):match("([^/]+)$")]; end
+        _oLiveFolders.Add(sID, tFolder.Path, PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL, {
+            IncludeDirectories = false,
+            Filter = function(pFile) return category(pFile) ~= nil; end,
+            WatchFiles = true,
+            OnFileChanged = function(tFile, sOldText, sNewText) _tLiveChanges[category(tFile.Path)] = sNewText; end,
+        }, function(tState, tAdded, tRemoved) membership(tState, tAdded, tRemoved, category); end);
     end
 
-    scripts((FS.GetResourceRoot().."/Scripts"));
-
-    -- File timers only queue changes; the application timer performs the actual update.
-    local nID = 0;
-
-    for pFile, sKind in pairs(tFiles) do
-        nID             = nID + 1;
-        local sCategory = sKind;
-
-        _oLiveFiles.Add(tostring(nID), pFile, PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL, function(tFile, sOldText, sNewText)
-            _tLiveChanges[sCategory] = sNewText;
-        end);
-    end
-
-    _oLiveFiles.StartAll();
+    -- Reconcile the full helper tree, including folders created after startup.
+    _oLiveFolders.Add("game-scripts", FS.GetResourceRoot().."/Scripts", PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL, {
+        Recursive = true, IncludeDirectories = false, Pattern = "*.lua", WatchFiles = true,
+        OnFileChanged = function(tFile, sOldText, sNewText) _tLiveChanges.Environment = sNewText; end,
+    }, function(tState, tAdded, tRemoved)
+        membership(tState, tAdded, tRemoved, function() return "Environment"; end);
+    end);
+    _oLiveFolders.StartAll();
 end
 
 
@@ -866,7 +881,7 @@ end
 @desc Stops file monitoring and clears queued changes.
 !]]
 function ProcSys.Shutdown()
-    _oLiveFiles.Reset();
+    _oLiveFolders.Reset();
     _tLiveChanges = {};
 end
 

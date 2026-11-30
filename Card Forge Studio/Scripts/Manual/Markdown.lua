@@ -24,7 +24,35 @@ end
 !]]
 function Markdown.render(sSource, tOptions)
 	local tOptions		= tOptions or {};
-	local tReferences	= {};
+    if (not tOptions.containerContent and (sSource:find("<Container", 1, true) or sSource:find("</Container>", 1, true))) then
+        local Containers = require("Manual.Containers");
+        local tTree = Containers.parse(sSource);
+        local tNested = {};
+        for sKey, vValue in pairs(tOptions) do tNested[sKey] = vValue; end
+        tNested.containerContent = true;
+        tNested.references = {};
+        local sFence;
+        for sLine in (sSource.."\n"):gmatch("([^\n]*)\n") do
+            local sRun = sLine:match("^ ? ? ?(```+)") or sLine:match("^ ? ? ?(~~~+)");
+            if (sFence) then
+                if (sRun and sRun:sub(1, 1) == sFence:sub(1, 1) and #sRun >= #sFence and sLine:match("^%s*[`~]+%s*$")) then sFence = nil; end
+            elseif (sRun) then sFence = sRun;
+            else
+                local sKey, sURL, sTitle = sLine:match('^ ? ? ?%[([^%]]+)%]:%s*<?([^%s>]+)>?%s*"?(.-)"?%s*$');
+                if (sKey) then tNested.references[sKey:lower():gsub("%s+", " ")] = {url = sURL, title = sTitle ~= "" and sTitle or nil}; end
+            end
+        end
+        local function render(tNode)
+            local tHTML = {};
+            for _, vChild in ipairs(tNode.children) do
+                if (type(vChild) == "string") then tNested.inContainer = tNode.attributes ~= nil; tHTML[#tHTML + 1] = Markdown.render(vChild, tNested);
+                else tHTML[#tHTML + 1] = Containers.open(vChild.attributes)..render(vChild).."</div>"; end
+            end
+            return table.concat(tHTML, "\n");
+        end
+        return render(tTree);
+    end
+	local tReferences	= tOptions.references or {};
 	local fInline;
 	local fBlocks;
 	local fCells;
@@ -74,6 +102,10 @@ function Markdown.render(sSource, tOptions)
 	@vis private
 	!]]
 	local function fURL(sURL, bImage)
+        if (bImage and sURL:match("^PATH_")) then
+            assert(tOptions.imageContext, "Image shorthand needs a game-bound manual.");
+            return require("Manual.ImagePaths").resolve(tOptions.imageContext, sURL);
+        end
 		local sScheme = sURL:match("^([%a][%w+.-]*):");
 		if (sURL:find("[%z\1-\32]") or sURL:find("\\", 1, true)) then return nil; end
 		if (sScheme and not ({http = true, https = true, mailto = not bImage, ftp = true})[sScheme:lower()]) then return nil; end
@@ -122,11 +154,16 @@ function Markdown.render(sSource, tOptions)
 					nClose = nEnd + 1;
 				end
 			elseif (sChar == "<") then
+				local sDisplay, sTarget, nCustomEnd = sRest:match('^<[Gg] text="([^"\r\n]*)">(.-)</[Gg]>()');
 				local sAnchor	= sRest:match('^<a id="([A-Za-z][A-Za-z0-9_-]*)"></a>');
 				local sPrefix, sName = sRest:match("^<(:?)([A-Za-z_][A-Za-z0-9_-]*)>");
-				if (sAnchor) then
+				if (sDisplay) then
+					local tEntry = not bInLink and tOptions.glossary and tOptions.glossary[sTarget:match("^%s*(.-)%s*$"):lower()];
+					local sLabel = Markdown.escape(sDisplay);
+					sToken, nUsed = tEntry and fGlossaryLink(tEntry, sLabel) or sLabel, nCustomEnd - 1;
+				elseif (sAnchor) then
 					sToken, nUsed = '<a class="manual-anchor" id="'..sAnchor..'"></a>', #sAnchor + 13;
-				elseif (sName and (tStyles[sName:lower()] or (sPrefix == "" and (sName:lower() == "g" or sName:lower() == "sup")))) then
+				elseif (sName and (tStyles[sName:lower()] or (sPrefix == "" and (sName:lower() == "g" or sName:lower() == "gx" or sName:lower() == "sup" or sName:lower() == "u")))) then
 					local nLevel, nScan = 1, #sName + #sPrefix + 3;
 					while (nLevel > 0) do
 						local nStart, nEnd, sSlash, sOtherPrefix, sOther = sRest:find("<(/?)(:?)([A-Za-z_][A-Za-z0-9_-]*)>", nScan);
@@ -135,10 +172,10 @@ function Markdown.render(sSource, tOptions)
 							nLevel = nLevel + (sSlash == "/" and -1 or 1);
 							if (nLevel == 0) then
 								local sTag = sName:lower();
-								local bBuiltin = sPrefix == "" and (sTag == "sup" or sTag == "g");
+								local bBuiltin = sPrefix == "" and (sTag == "sup" or sTag == "u" or sTag == "g" or sTag == "gx");
 								local sKey = not bBuiltin and type(tStyles[sTag]) == "string" and tStyles[sTag] or sTag;
-								local sInside	= fInline(sRest:sub(#sName + #sPrefix + 3, nStart - 1), nDepth + 1, bInLink, bNoAuto or (bBuiltin and sTag == "g") or sKey == "keyword");
-								local sStyled	= bBuiltin and sTag == "sup" and "<sup>"..sInside.."</sup>" or bBuiltin and sTag == "g" and sInside or '<span class="font-'..sKey..'" data-font-style="'..sKey..'" data-inline>'..sInside..'</span>';
+								local sInside	= fInline(sRest:sub(#sName + #sPrefix + 3, nStart - 1), nDepth + 1, bInLink, bNoAuto or (bBuiltin and (sTag == "g" or sTag == "gx")) or sKey == "keyword");
+								local sStyled	= bBuiltin and (sTag == "sup" or sTag == "u") and "<"..sTag..">"..sInside.."</"..sTag..">" or bBuiltin and (sTag == "g" or sTag == "gx") and sInside or '<span class="font-'..sKey..'" data-font-style="'..sKey..'" data-inline>'..sInside..'</span>';
 								local sPlain	= sInside:gsub("<[^>]*>", ""):gsub("&amp;", "&"):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&#39;", "'"):gsub("&quot;", '"');
 								local tEntry	= not bInLink and tOptions.glossary and ((bBuiltin and sTag == "g") or (not bBuiltin and sKey == "keyword")) and tOptions.glossary[sPlain:lower()];
 								if (tEntry and not sInside:find("data-glossary-title", 1, true)) then
@@ -175,9 +212,23 @@ function Markdown.render(sSource, tOptions)
 					local nEnd = nClose;
 					if (sAfter:sub(1, 1) == "(") then
 						local sDestination = sAfter:match("^(%b())");
+                        if (sAfter:match("^%(%s*<?PATH_")) then
+                            local nBalance, bQuoted = 1, false;
+                            sDestination = nil;
+                            for nAt = 2, #sAfter do
+                                local sAt = sAfter:sub(nAt, nAt);
+                                if (sAt == '"') then bQuoted = not bQuoted;
+                                elseif (not bQuoted and sAt == "(") then nBalance = nBalance + 1;
+                                elseif (not bQuoted and sAt == ")") then
+                                    nBalance = nBalance - 1;
+                                    if (nBalance == 0) then sDestination = sAfter:sub(1, nAt); break; end
+                                end
+                            end
+                        end
 						if (sDestination) then
 							local sValue = sDestination:sub(2, -2):match("^%s*(.-)%s*$");
-							sURL, sTitle = sValue:match('^(.-)%s+"(.*)"$');
+							if (sValue:match("^<?PATH_")) then sURL = sValue;
+                            else sURL, sTitle = sValue:match('^(.-)%s+"(.*)"$'); end
 							if (not sURL) then sURL, sTitle = sValue:match("^(.-)%s+'(.*)'$"); end
 							sURL = (sURL or sValue):gsub("^<(.*)>$", "%1"):gsub("\\(%p)", "%1");
 							nEnd = nClose + #sDestination;
@@ -192,7 +243,7 @@ function Markdown.render(sSource, tOptions)
 						local sTitleAttribute = sTitle and ' title="'..Markdown.escape(sTitle)..'"' or "";
 						if (bImage) then
 							local sAlt = fInline(sLabel, nDepth + 1, true):gsub("<[^>]*>", "");
-							sToken = '<img src="'..Markdown.escape(sURL)..'" alt="'..sAlt..'" class="img-fluid source-figure" loading="'..(tOptions.pdf and "eager" or "lazy")..'"'..sTitleAttribute..'>';
+							sToken = '<img src="'..Markdown.escape(sURL)..'" alt="'..sAlt..'" class="img-fluid source-figure"'..(tOptions.inContainer and ' style="display:block;width:100%;height:auto;max-height:none;margin:0;border:0;box-sizing:border-box"' or '')..' loading="'..(tOptions.pdf and "eager" or "lazy")..'"'..sTitleAttribute..'>';
 						else sToken = '<a href="'..Markdown.escape(sURL)..'"'..sTitleAttribute..'>'..fInline(sLabel, nDepth + 1, true)..'</a>'; end
 						nUsed = nEnd;
 					end

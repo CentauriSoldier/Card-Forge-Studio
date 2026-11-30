@@ -1,0 +1,249 @@
+--[[!
+@fqxn CFS.Classes.LiveFolderRepo
+@desc Polls folder membership and optionally owns a LiveFileRepo for each registered folder. Initial contents form a baseline; later additions and removals are reported in sorted path order. Missing roots are empty snapshots, allowing removal and recreation without restarting. Unreadable scans retain the previous snapshot.
+!]]
+namespace CFS
+{
+    class LiveFolderRepo
+    {
+        private static wx = require("wx");
+        private Folders = {};
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Private.Functions.Scan
+        @desc Takes a filtered snapshot using LuaEx native listings, which resolve directory links and prevent recursion cycles.
+        !]]
+        private Scan(tFolder)
+        {
+            local tEntries = {};
+            local bDirectory, sReason, nCode = io.isdir(tFolder.Path);
+            if (not bDirectory) then
+                local bMissing = nCode == 2 or nCode == 20 or (package.config:sub(1, 1) == "\\" and (nCode == 3 or nCode == 267));
+                assert(not sReason or bMissing, sReason);
+                return tEntries;
+            end
+            local tFiles, sError = io.listfiles(tFolder.Path, tFolder.Recursive);
+            assert(tFiles, sError);
+            for _, pFile in ipairs(tFiles) do
+                local sName = pFile:gsub("\\", "/"):match("([^/]+)$");
+                local sPattern = tFolder.Pattern;
+                if (package.config:sub(1, 1) == "\\") then sName = sName:lower(); sPattern = sPattern:lower(); end
+                if (LiveFolderRepo.wx.wxMatchWild(sPattern, sName, true) and (not tFolder.Filter or tFolder.Filter(pFile))) then
+                    tEntries[pFile] = {Path = pFile, IsDirectory = false};
+                end
+            end
+            if (tFolder.IncludeDirectories) then
+                local tDirectories, sDirectoryError = io.listdirs(tFolder.Path, tFolder.Recursive);
+                assert(tDirectories, sDirectoryError);
+                for _, pChild in ipairs(tDirectories) do tEntries[pChild] = {Path = pChild, IsDirectory = true}; end
+            end
+            return tEntries;
+        }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.LiveFolderRepo
+        @desc Creates an empty repository. Registration and monitoring are separate operations.
+        !]]
+        public LiveFolderRepo() {}
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.Add
+        @desc Registers a folder and captures its initial contents without starting timers. Options: Recursive (false), IncludeDirectories (true), Pattern ("*"), Filter (file-path predicate), WatchFiles (false), OnFileChanged (LiveFileRepo callback), OnError (folder snapshot and error). The membership callback receives a folder snapshot, added entries and removed entries. Entries contain Path and IsDirectory. Initial contents are not reported as additions.
+        @param string vID Case-insensitive folder ID.
+        @param string pFolder Absolute folder path; may not exist yet.
+        @param number nInterval Polling interval in milliseconds.
+        @param table tOptions Optional configuration.
+        @param function fCallback Optional membership callback.
+        @ret table Folder snapshot.
+        !]]
+        public Add(vID, pFolder, nInterval, tOptions, fCallback)
+        {
+            type.assert.string(vID, "%S", "LiveFolderRepo.Add: ID must be a non-blank string.");
+            type.assert.string(pFolder, "%S", "LiveFolderRepo.Add: Folder must be a non-blank string.");
+            assert(rawtype(nInterval) == "number" and nInterval >= 1 and nInterval % 1 == 0, "Folder polling interval must be a positive integer.");
+            assert(tOptions == nil or rawtype(tOptions) == "table", "Folder options must be a table.");
+            assert(fCallback == nil or rawtype(fCallback) == "function", "Folder callback must be a function.");
+            tOptions = tOptions or {};
+            for _, sName in ipairs({"Recursive", "IncludeDirectories", "WatchFiles"}) do
+                assert(tOptions[sName] == nil or rawtype(tOptions[sName]) == "boolean", sName.." must be boolean.");
+            end
+            for _, sName in ipairs({"Filter", "OnFileChanged", "OnError"}) do
+                assert(tOptions[sName] == nil or rawtype(tOptions[sName]) == "function", sName.." must be a function.");
+            end
+            assert(tOptions.Pattern == nil or (rawtype(tOptions.Pattern) == "string" and tOptions.Pattern ~= ""), "Folder pattern must be non-empty text.");
+            local sID = vID:upper();
+            assert(not this.Folders[sID], "Folder ID already registered: "..sID);
+            local tFolder = {
+                ID = sID, Path = io.normalizepath(pFolder), Interval = nInterval,
+                Recursive = tOptions.Recursive == true, IncludeDirectories = tOptions.IncludeDirectories ~= false,
+                Pattern = tOptions.Pattern or "*", Filter = tOptions.Filter, Callback = fCallback,
+                OnFileChanged = tOptions.OnFileChanged, OnError = tOptions.OnError,
+                Files = tOptions.WatchFiles and CFS.LiveFileRepo() or false,
+                Watched = {}, Entries = {}, Initialized = false, IsActive = false, Busy = false,
+            };
+            this.Folders[sID] = tFolder;
+            this.Poll(sID);
+            return this.Get(sID);
+        }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.Poll
+        @desc Reconciles one folder immediately, including managed file registrations. Failed scans retain the last successful membership snapshot and report LastError. Returns success and an optional error.
+        !]]
+        public Poll(vID)
+        {
+            local sID = vID:upper();
+            local tFolder = assert(this.Folders[sID], "Unknown folder ID: "..sID);
+            if (tFolder.Busy) then return false, "Folder scan already in progress."; end
+            tFolder.Busy = true;
+            local bOK, sError = pcall(function()
+                local tEntries = this.Scan(tFolder);
+                local tAdded, tRemoved = {}, {};
+                for pPath, tEntry in pairs(tEntries) do
+                    if (not tFolder.Entries[pPath] or tFolder.Entries[pPath].IsDirectory ~= tEntry.IsDirectory) then
+                        tAdded[#tAdded + 1] = {Path = pPath, IsDirectory = tEntry.IsDirectory};
+                    end
+                end
+                for pPath, tEntry in pairs(tFolder.Entries) do
+                    if (not tEntries[pPath] or tEntries[pPath].IsDirectory ~= tEntry.IsDirectory) then
+                        tRemoved[#tRemoved + 1] = {Path = pPath, IsDirectory = tEntry.IsDirectory};
+                    end
+                end
+                local function order(a, b) return a.Path < b.Path; end
+                table.sort(tAdded, order); table.sort(tRemoved, order);
+                if (tFolder.Files) then
+                    for pPath in pairs(tFolder.Watched) do
+                        if (not tEntries[pPath] or tEntries[pPath].IsDirectory) then
+                            tFolder.Files.Remove(pPath); tFolder.Watched[pPath] = nil;
+                        end
+                    end
+                    for pPath, tEntry in pairs(tEntries) do
+                        if (not tEntry.IsDirectory and not tFolder.Watched[pPath]) then
+                            tFolder.Files.Add(pPath, pPath, tFolder.Interval, tFolder.OnFileChanged);
+                            tFolder.Watched[pPath] = true;
+                            if (tFolder.IsActive) then tFolder.Files.Start(pPath); end
+                        end
+                    end
+                end
+                local bNotify = tFolder.Initialized and (#tAdded > 0 or #tRemoved > 0);
+                tFolder.Entries = tEntries; tFolder.Initialized = true;
+                if (bNotify and tFolder.Callback) then tFolder.Callback(this.Get(sID), tAdded, tRemoved); end
+            end);
+            tFolder.Busy = false;
+            if (not bOK) then
+                local bNewError = tFolder.LastError ~= tostring(sError);
+                tFolder.LastError = tostring(sError);
+                if (bNewError) then
+                    if (tFolder.OnError) then
+                        local bReported, sReportError = pcall(tFolder.OnError, this.Get(sID), tFolder.LastError);
+                        if (not bReported and Log) then Log.Error(sReportError); end
+                    elseif (Log) then Log.Error(tFolder.LastError); end
+                end
+            else tFolder.LastError = nil; end
+            return bOK, sError;
+        }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.Get
+        @desc Returns an independent snapshot of a folder's state and sorted entries.
+        !]]
+        public Get(vID)
+        {
+            local tFolder = assert(this.Folders[vID:upper()], "Unknown folder ID: "..vID);
+            local tEntries = {};
+            for pPath, tEntry in pairs(tFolder.Entries) do tEntries[#tEntries + 1] = {Path = pPath, IsDirectory = tEntry.IsDirectory}; end
+            table.sort(tEntries, function(a, b) return a.Path < b.Path; end);
+            return {ID = tFolder.ID, Path = tFolder.Path, IsActive = tFolder.IsActive, LastError = tFolder.LastError, Entries = tEntries};
+        }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.GetFileRepo
+        @desc Returns the owned LiveFileRepo, or false when content monitoring is disabled. Registration lifecycle remains owned by this folder repository.
+        !]]
+        public GetFileRepo(vID) { return assert(this.Folders[vID:upper()], "Unknown folder ID: "..vID).Files; }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.GetIDs
+        @desc Returns registered folder IDs in sorted order.
+        !]]
+        public GetIDs()
+        {
+            local tIDs = {};
+            for sID in pairs(this.Folders) do tIDs[#tIDs + 1] = sID; end
+            table.sort(tIDs); return tIDs;
+        }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.Start
+        @desc Refreshes a folder and starts its membership timer and optional content watchers.
+        !]]
+        public Start(vID)
+        {
+            local sID = vID:upper();
+            local tFolder = assert(this.Folders[sID], "Unknown folder ID: "..sID);
+            if (tFolder.IsActive) then return; end
+            this.Poll(sID);
+            tFolder.Owner = LiveFolderRepo.wx.wxEvtHandler();
+            tFolder.TimerID = LiveFolderRepo.wx.wxNewId();
+            tFolder.Timer = LiveFolderRepo.wx.wxTimer(tFolder.Owner, tFolder.TimerID);
+            tFolder.Owner:Connect(tFolder.TimerID, LiveFolderRepo.wx.wxEVT_TIMER, function() this.Poll(sID); end);
+            if (not tFolder.Timer:Start(tFolder.Interval)) then
+                tFolder.Owner:Disconnect(tFolder.TimerID, LiveFolderRepo.wx.wxEVT_TIMER);
+                tFolder.Timer:delete(); tFolder.Owner:delete();
+                tFolder.Timer = nil; tFolder.Owner = nil;
+                error("Cannot start folder timer: "..tFolder.Path);
+            end
+            tFolder.IsActive = true;
+            if (tFolder.Files) then tFolder.Files.StartAll(); end
+        }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.Stop
+        @desc Stops a folder's membership timer and owned content timers while retaining registrations.
+        !]]
+        public Stop(vID)
+        {
+            local tFolder = assert(this.Folders[vID:upper()], "Unknown folder ID: "..vID);
+            if (tFolder.Files) then tFolder.Files.StopAll(); end
+            if (tFolder.Timer) then
+                tFolder.Timer:Stop();
+                tFolder.Owner:Disconnect(tFolder.TimerID, LiveFolderRepo.wx.wxEVT_TIMER);
+                tFolder.Timer:delete(); tFolder.Owner:delete();
+                tFolder.Timer = nil; tFolder.Owner = nil;
+            end
+            tFolder.IsActive = false;
+        }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.Remove
+        @desc Stops and removes one folder, releasing all owned file registrations.
+        !]]
+        public Remove(vID)
+        {
+            local sID = vID:upper();
+            local tFolder = this.Folders[sID];
+            if (not tFolder) then return false; end
+            this.Stop(sID);
+            if (tFolder.Files) then tFolder.Files.Reset(); end
+            this.Folders[sID] = nil; return true;
+        }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.StartAll
+        @desc Starts every registered folder and its optional content watchers.
+        !]]
+        public StartAll() { for _, sID in ipairs(this.GetIDs()) do this.Start(sID); end }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.StopAll
+        @desc Pauses every registered folder and its optional content watchers.
+        !]]
+        public StopAll() { for _, sID in ipairs(this.GetIDs()) do this.Stop(sID); end }
+
+        --[[!
+        @fqxn CFS.Classes.LiveFolderRepo.Methods.Reset
+        @desc Releases all folder timers, snapshots and owned file registrations.
+        !]]
+        public Reset() { for _, sID in ipairs(this.GetIDs()) do this.Remove(sID); end; return true; }
+    }
+}

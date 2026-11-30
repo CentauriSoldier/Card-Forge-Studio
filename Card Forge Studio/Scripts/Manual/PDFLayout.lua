@@ -196,6 +196,8 @@ function PDFLayout.build(tData, tSettings, tOptions)
     local fTable;
     local fWalk;
     local fLink;
+    local fContainer;
+    local tContainerFrame;
 
     tOptions = tOptions or {};
     assert(tPDF.units == "in", "PDF layout dimensions must use inches.");
@@ -318,6 +320,7 @@ function PDFLayout.build(tData, tSettings, tOptions)
         if (sTag == "strong") then tNext.bold = true;
         elseif (sTag == "em") then tNext.italic = true;
         elseif (sTag == "s") then tNext.strike = true;
+        elseif (sTag == "u") then tNext.underline = true;
         elseif (sTag == "code") then tNext.code = true;
         elseif (sTag == "a" and tNode.attributes.href) then
             tNext.link, tNext.underline = fLink(tNode.attributes.href), true;
@@ -427,6 +430,7 @@ function PDFLayout.build(tData, tSettings, tOptions)
         return tLines;
     end;
     fNewPage = function()
+        assert(not tContainerFrame, "Container content cannot create a PDF page break.");
         fCheckpoint();
         nPage = nPage + 1;
         assert(nPage <= (tOptions.maxPages or 10000), "PDF exceeds the configured page limit.");
@@ -441,6 +445,7 @@ function PDFLayout.build(tData, tSettings, tOptions)
         if (tOptions.onProgress) then tOptions.onProgress("paginating", "Paginating page "..nPage, nPage); end
     end;
     fEnsure = function(nRequired)
+        if (tContainerFrame) then return; end
         if (not tCurrent) then fNewPage(); end
         assert(nRequired <= nHeight - nTop - nBottom + 0.001, "A PDF layout item is taller than the content area.");
         if (nY + nRequired > nHeight - nBottom + 0.001) then fNewPage(); end
@@ -475,18 +480,21 @@ function PDFLayout.build(tData, tSettings, tOptions)
         tPendingAnchors = {};
     end;
     fImageData = function(sSource, nAvailable, nMaxHeight)
-        local sRelative = assert(sSource:match("^content%-images/(.+)$"), "PDF images must be saved in the manual Images folder: "..sSource);
+        local pReferenced = require("Manual.ImagePaths").source(tData.context, sSource);
+        local sRelative = sSource:match("^content%-images/(.+)$");
+        assert(sRelative or pReferenced, "Unresolved PDF image: "..sSource);
+        sRelative = sRelative or sSource;
         local tImage;
         local nDisplayWidth, nDisplayHeight;
         local nScale;
 
         sRelative = sRelative:gsub("%%(%x%x)", function(sHex) return string.char(tonumber(sHex, 16)); end);
         assert(not sRelative:find("[%z\1-\31\\]") and not sRelative:match("^/") and not ("/"..sRelative.."/"):find("/../", 1, true), "Invalid PDF image path.");
-        if (not tImageCache[sRelative]) then tImageCache[sRelative] = oDocument.addImage(tData.context.manualRoot.."/Images/"..sRelative); end
+        if (not tImageCache[sRelative]) then tImageCache[sRelative] = oDocument.addImage(pReferenced or tData.context.manualRoot.."/Images/"..sRelative); end
         tImage = tImageCache[sRelative];
         nDisplayWidth = tImage.width * 72 / (tOptions.imageDPI or 96);
         nDisplayHeight = tImage.height * 72 / (tOptions.imageDPI or 96);
-        nScale = math.min(1, nAvailable / nDisplayWidth, (nMaxHeight or nHeight - nTop - nBottom) / nDisplayHeight);
+        nScale = math.min(tContainerFrame and math.huge or 1, nAvailable / nDisplayWidth, (nMaxHeight or nHeight - nTop - nBottom) / nDisplayHeight);
         return tImage, nDisplayWidth * nScale, nDisplayHeight * nScale;
     end;
     fImage = function(sSource, nIndent, nAvailable, tStyle)
@@ -686,6 +694,67 @@ function PDFLayout.build(tData, tSettings, tOptions)
         nY = math.min(nHeight - nBottom, nY + (tOptions.paragraphSpacing or tBase.size * 0.6));
     end;
 
+    -- Measure each container in a local coordinate system, then place its operations
+    -- as one unit. Nested containers never change the surrounding page flow.
+    fContainer = function(tNode, tStyle, nIndent, nAvailable)
+        local tAttributes = tNode.attributes;
+        local tParent = tContainerFrame;
+        local function dimension(sKey, nBase, nDefault)
+            local sValue = tAttributes["data-container-"..sKey];
+            if (not sValue) then return nDefault; end
+            if (sValue:sub(-1) == "%") then
+                assert(nBase, "Container percentage needs an explicit parent dimension.");
+                return assert(tonumber(sValue:sub(1, -2))) * nBase / 100;
+            end
+            return assert(tonumber(sValue)) * 0.75;
+        end
+        local nBoxWidth = dimension("width", nAvailable, nAvailable);
+        local nBoxHeight = dimension("height", tParent and tParent.height, nil);
+        local bPositioned = tAttributes["data-container-x"] or tAttributes["data-container-y"];
+        local nX = dimension("x", tParent and tParent.width, 0);
+        local nOffsetY = dimension("y", tParent and tParent.height, 0);
+        local sAlign = tAttributes["data-container-align"];
+        assert(nBoxWidth > 0, "Container has no usable width.");
+        if (not bPositioned) then nX = sAlign == "center" and (nAvailable - nBoxWidth) / 2 or sAlign == "right" and nAvailable - nBoxWidth or 0; end
+        local tSaved = {current = tCurrent, y = nY, height = nHeight, top = nTop, bottom = nBottom,
+            pending = tPendingAnchors, marker = tPendingMarker};
+        local tKnown = {};
+        for sID in pairs(tDestinations) do tKnown[sID] = true; end
+        local tLocal = {operations = {}, left = 0};
+        tContainerFrame = {width = nBoxWidth, height = nBoxHeight};
+        tCurrent, nY, nHeight, nTop, nBottom = tLocal, 0, 1000000000, 0, 0;
+        tPendingAnchors, tPendingMarker = {}, nil;
+        for _, tChild in ipairs(tNode.children) do fWalk(tChild, tStyle, 0, nBoxWidth); end
+        local nNatural = nY;
+        local nExtent = nBoxHeight or nNatural;
+        for _, tOperation in ipairs(tLocal.operations) do
+            nExtent = math.max(nExtent, (tOperation.top or tOperation.y or 0) + (tOperation.height or 0));
+        end
+        tCurrent, nY, nHeight, nTop, nBottom = tSaved.current, tSaved.y, tSaved.height, tSaved.top, tSaved.bottom;
+        tPendingAnchors, tPendingMarker, tContainerFrame = tSaved.pending, tSaved.marker, tParent;
+        if (not tParent) then
+            assert(nBoxWidth <= nAvailable + 0.001, "Container is wider than the PDF content area.");
+            for _, tOperation in ipairs(tLocal.operations) do
+                local nRight = tOperation.x + (tOperation.width or (tOperation.piece and tOperation.piece.width) or 0);
+                assert(nX + tOperation.x >= -0.001 and nX + nRight <= nAvailable + 0.001, "Container content extends beyond the PDF content width.");
+            end
+            fEnsure(nExtent);
+        end
+        local nOriginY = bPositioned and nOffsetY or nY;
+        local nOriginX = tCurrent.left + nIndent + nX;
+        for _, tOperation in ipairs(tLocal.operations) do
+            tOperation.x, tOperation.y = tOperation.x + nOriginX, tOperation.y + nOriginY;
+            if (tOperation.top) then tOperation.top = tOperation.top + nOriginY; end
+            tCurrent.operations[#tCurrent.operations + 1] = tOperation;
+        end
+        for sID, tDestination in pairs(tDestinations) do
+            if (not tKnown[sID]) then
+                tDestination.x, tDestination.y, tDestination.page = tDestination.x + nOriginX, tDestination.y + nOriginY, nPage;
+            end
+        end
+        if (not bPositioned) then nY = nOriginY + (nBoxHeight or nNatural); end
+    end;
+
     -- Block walking preserves the renderer's canonical cover/contents/quicksheets.
     fWalk = function(tNode, tStyle, nIndent, nAvailable)
         local sTag = tNode.tag;
@@ -710,7 +779,8 @@ function PDFLayout.build(tData, tSettings, tOptions)
             fEnsure(tBase.size * 4);
             fAnchor(tNode.attributes.id, nIndent);
         end
-        if (nHeading) then
+        if (hasClass(tNode, "manual-container")) then fContainer(tNode, tStyle, nIndent, nAvailable);
+        elseif (nHeading) then
             local tHeading = copy(tStyle);
             local tSizes = tOptions.headingSizes or {24, 20, 16, 14, 12, 11};
 

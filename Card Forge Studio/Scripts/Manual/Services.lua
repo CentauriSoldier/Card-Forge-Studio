@@ -5,6 +5,7 @@
 
 local wx		= require("wx");
 local Documents	= require("Manual.Documents");
+local Glossary	= require("Manual.Glossary");
 local Services	= {};
 
 --[[!
@@ -17,13 +18,65 @@ function Services.create(tContext)
 	local tService	= {context = tContext};
 	local tVersions	= {};
 	local nVersion	= 0;
+	local oFolders;
+	local tImageStamps = {};
+	tService.revision = 1;
 	local tFixed	= {
 		["Content/_ORDER_.txt"] = true,
-		["Config/glossary-alternatives.json"] = true,
-		["Config/glossary-settings.json"] = true,
 		["Config/editor-settings.json"] = true,
 		["Styles/font-styles.css"] = true,
 	};
+
+	-- Watch only inputs used by this game-bound editor. Paths originate in
+	-- Main's FS.Game binding; exports and application assets are not monitored.
+	function tService.watch()
+		assert(not oFolders, "Manual source monitoring is already active.");
+		oFolders = CFS.LiveFolderRepo();
+		local function changed() tService.revision = tService.revision + 1; end
+		local function add(sID, pRoot, bRecursive, fFilter)
+			oFolders.Add(sID, pRoot, PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL, {
+				Recursive = bRecursive, IncludeDirectories = false, Filter = fFilter,
+				WatchFiles = sID ~= "images", OnFileChanged = changed,
+				OnError = function(_, sError) CFS.Log.Error(sError); end,
+			}, changed);
+		end
+		local function name(pFile) return pFile:gsub("\\", "/"):match("([^/]+)$"):lower(); end
+		local bOK, sError = pcall(function()
+			add("content", tContext.manualRoot.."/Content", false, function(pFile)
+				local sName = name(pFile); return sName:match("%.md$") ~= nil or sName == "_order_.txt";
+			end);
+			add("config", tContext.manualRoot.."/Config", false, function(pFile)
+				return ({["editor-settings.json"] = true, ["appearance.lua"] = true})[name(pFile)] == true;
+			end);
+			add("styles", tContext.manualRoot, true, function(pFile) return name(pFile):match("%.css$") ~= nil; end);
+			add("images", tContext.manualRoot.."/Images", true, nil);
+			add("game-styles", tContext.gameRoot, false, function(pFile) return name(pFile) == "styles.ini"; end);
+			add("game-config", tContext.gameRoot.."/Scripts", false, function(pFile) return name(pFile) == "cfg.lua"; end);
+			oFolders.StartAll();
+		end);
+		if (not bOK) then oFolders.Reset(); oFolders = nil; error(sError, 0); end
+	end
+	-- Match Forge's image invalidation policy without reading and hashing large
+	-- artwork on every text-watcher tick. Membership remains repository-owned.
+	function tService.pollAssets()
+		if (not oFolders) then return; end
+		local tNext, bChanged = {}, false;
+		for _, tEntry in ipairs(oFolders.Get("images").Entries) do
+			local oFile = wx.wxFileName(tEntry.Path);
+			local oTime = oFile:GetModificationTime();
+			local sStamp = oTime:IsValid() and (tostring(oTime:GetTicks())..":"..tostring(oTime:GetMillisecond())..":"..oFile:GetSize():ToString()) or "missing";
+			oTime:delete(); oFile:delete();
+			tNext[tEntry.Path] = sStamp;
+			if (tImageStamps[tEntry.Path] ~= sStamp) then bChanged = true; end
+		end
+		for pFile in pairs(tImageStamps) do if (not tNext[pFile]) then bChanged = true; end end
+		tImageStamps = tNext;
+		if (bChanged) then tService.revision = tService.revision + 1; end
+	end
+	function tService.close()
+		if (oFolders) then oFolders.Reset(); oFolders = nil; end
+		tImageStamps = {};
+	end
 
 	--[[!
 	@fqxn CFS.Manual.Services.Private.Functions.fPath
@@ -97,8 +150,28 @@ function Services.create(tContext)
 		for sRelative in pairs(tFixed) do
 			if (wx.wxFileExists(fPath(sRelative))) then tFiles[sRelative] = fRead(sRelative); end
 		end
-        local sAppearance = require("Manual.Appearance").css(tContext.manualRoot, ".manual-appearance", tContext.manualURL:gsub("/$", "").."/Images/", nil, tService.fontCSS);
-        local tSnapshot = {appearanceCSS = sAppearance, context = tContext, files = tFiles, fontCurrent = tService.fontSignature ~= nil, fontWarnings = tService.fontWarnings or {}};
+        local sAppearance = require("Manual.Appearance").css(tContext.manualRoot, ".manual-appearance", tContext.manualURL:gsub("/$", "").."/Images/", tService.appearanceDraft, tService.fontCSS);
+        local bCatalog, tCatalog = pcall(require("Manual.ImagePaths").catalog, tContext);
+        local tSnapshot = {imageCatalog = bCatalog and tCatalog or nil, imagePathError = not bCatalog and tostring(tCatalog) or "", appearanceCSS = sAppearance, context = tContext, files = tFiles, fontCurrent = tService.fontSignature ~= nil, fontWarnings = tService.fontWarnings or {}};
+		local sGlossary;
+		for _, sName in ipairs(tNames) do
+			if (Glossary.isSource(sName, tFiles["Content/"..sName].text)) then
+				if (sGlossary) then tSnapshot.glossaryError = "More than one glossary file was found: "..sGlossary.." and "..sName; break; end
+				sGlossary = sName;
+			end
+		end
+		local tRecord = sGlossary and tFiles["Content/"..sGlossary];
+		local bParsed, tGlossary = pcall(Glossary.state, tRecord and tRecord.text or "", sGlossary or "glossary.md", tRecord and tRecord.version or "");
+		if (not bParsed) then
+			tSnapshot.glossaryError = tostring(tGlossary);
+			tGlossary = Glossary.state("", sGlossary or "glossary.md", tRecord and tRecord.version or "");
+		end
+		tGlossary.missing = not tRecord;
+		tSnapshot.glossary = tGlossary;
+		tSnapshot.glossaryDefaults = Glossary.defaults();
+		tSnapshot.glossaryTemplate = Glossary.template();
+		-- An empty string explicitly clears a prior parse error in delta snapshots.
+		tSnapshot.glossaryError = tSnapshot.glossaryError or "";
         if (bDelta) then
             tSnapshot.context = nil; tSnapshot.removed = {};
             for sName in pairs(tPrevious) do
@@ -128,6 +201,73 @@ function Services.create(tContext)
 			return {ok = true, lineNumbers = INIFile.GetValue(FS.AppCFG, "ManualEditor", "LineNumbers") == "1"};
 		end
 		if (sAction == "snapshot") then return {ok = true, snapshot = tService.snapshot()}; end
+		if (sAction == "full-preview") then
+			local tNames, sOrder = Documents.order(tContext.manualRoot);
+			local tSnapshot = tService.snapshot();
+			assert(tSnapshot.glossaryError == "", tSnapshot.glossaryError);
+			assert(tSnapshot.files["Content/_ORDER_.txt"].text == sOrder, "Document order changed while preparing Full Preview. Try again.");
+			local tData = {context = {gameName = tContext.gameName, gameRoot = tContext.gameRoot, manualRoot = tContext.manualRoot}, chapters = {}, gameCSS = tSnapshot.files["Styles/font-styles.css"] and tSnapshot.files["Styles/font-styles.css"].text or ""};
+			local tIncluded = {};
+			for _, sName in ipairs(tNames) do
+				local tRecord = tSnapshot.files["Content/"..sName];
+				assert(tRecord, "The manual file list changed while preparing Full Preview. Try again.");
+				tData.chapters[#tData.chapters + 1] = {name = sName, text = tRecord.text};
+				tIncluded["Content/"..sName] = true;
+			end
+			for sPath in pairs(tSnapshot.files) do
+				assert(not sPath:match("^Content/.*%.[mM][dD]$") or tIncluded[sPath], "The manual file list changed while preparing Full Preview. Try again.");
+			end
+			local sHTML = require("Manual.Document").build(tData, "web", {});
+			return {ok = true, html = sHTML, imageCatalog = tData.context.imageCatalog, appearanceCSS = tSnapshot.appearanceCSS, fontCSS = tData.gameCSS};
+		end
+		if (sAction == "glossary-parse") then
+			assert(type(tRequest.content) == "string" and #tRequest.content <= 4000000, "Invalid glossary contents.");
+			return {ok = true, glossary = Glossary.state(tRequest.content, "glossary.md", "")};
+		end
+		if (sAction == "glossary-edit") then
+			local tSnapshot = tService.snapshot();
+			assert(tSnapshot.glossaryError == "", tSnapshot.glossaryError);
+			local tState = tSnapshot.glossary;
+			assert(not tState.missing, "Create glossary.md before editing glossary entries.");
+			assert(tRequest.version == tState.version, "The glossary changed. Your draft is preserved; reload before saving.");
+			local sPath = "Content/"..tState.document.file;
+			local tParts = Glossary.parse(tSnapshot.files[sPath].text);
+			local sSelected = tRequest.entry;
+			local sOperation = tRequest.operation;
+			if (sOperation == "glossary-delay-save") then
+				tParts.settings = Glossary.settings(tRequest); tParts.settingsStart = 1;
+			elseif (sOperation == "glossary-save") then
+				assert(tParts.entries[sSelected], "Choose an existing entry.");
+				local tAliases = {};
+				for sLine in (tRequest.alternatives.."\n"):gmatch("([^\n]*)\n") do
+					local sAlias = sLine:match("^%s*(.-)%s*$"); if (sAlias ~= "") then tAliases[#tAliases + 1] = sAlias; end
+				end
+				tParts.alternatives[sSelected] = tAliases;
+			elseif (sOperation == "glossary-delete") then
+				assert(tParts.entries[sSelected], "Choose an existing entry.");
+				tParts.entries[sSelected] = nil; tParts.alternatives[sSelected] = nil;
+			elseif (sOperation == "glossary-content-save") then
+				local sTitle = tostring(tRequest.title or ""):match("^%s*(.-)%s*$");
+				assert(sTitle ~= "" and not sTitle:find("[<>%z\1-\31\127]"), "Enter a plain-text entry name.");
+				local tPrevious = tParts.entries[sSelected];
+				assert(sSelected == "" or tPrevious, "Choose an existing entry.");
+				local sNext = Glossary.id(sTitle);
+				assert(not tParts.entries[sNext] or sNext == sSelected, "An entry already uses that name.");
+				local tAliases = tParts.alternatives[sSelected] or {};
+				if (tPrevious and tPrevious.title ~= sTitle) then tAliases[#tAliases + 1] = tPrevious.title; end
+				tParts.entries[sSelected] = nil; tParts.alternatives[sSelected] = nil;
+				tParts.entries[sNext] = {id = sNext, title = sTitle, markdown = tRequest.content};
+				tParts.alternatives[sNext] = tAliases; sSelected = sNext;
+			else error("Unknown glossary edit operation."); end
+			local sText = Glossary.compose(tParts);
+			local tResult = tService.request({action = "write-batch", files = {{path = sPath, text = sText, version = tRequest.version}}});
+			tResult.glossary = tResult.delta.glossary; tResult.entry_id = sSelected;
+			tResult.version = tResult.glossary.version; tResult.source_content = sText; tResult.message = "Glossary saved.";
+			return tResult;
+		end
+		if (sAction == "live-snapshot") then
+			return {ok = true, snapshot = tService.snapshot(), revision = tService.revision};
+		end
 		if (sAction == "documents") then
 			local sRelative	= "Content/"..Documents.filename(tRequest.name);
 			local tOld		= tVersions[sRelative];
@@ -145,6 +285,7 @@ function Services.create(tContext)
 			assert(not tWrites[tFile.path], "The same file was supplied twice.");
 			assert(type(tFile.text) == "string" and #tFile.text <= 4000000, "Invalid manual file contents.");
 			assert(tOld and tOld.version == tFile.version and Documents.read(pFile) == tOld.text, "A manual file changed outside this editor. Your draft is preserved; reload before saving.");
+			if (Glossary.isSource(tFile.path:match("([^/]+)$"), tFile.text)) then Glossary.parse(tFile.text); end
 			tWrites[tFile.path] = {path = pFile, old = tOld.text, text = tFile.text};
 		end
 

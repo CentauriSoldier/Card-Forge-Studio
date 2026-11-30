@@ -170,7 +170,6 @@ local _tManualFolders = {
 
 local _tManualFiles = {
 	"Content/intro.md", "Content/glossary.md", "Content/_ORDER_.txt",
-	"Config/glossary-alternatives.json", "Config/glossary-settings.json",
 	"Config/editor-settings.json", "Config/export-settings.json",
 	"Styles/font-styles.css",
 };

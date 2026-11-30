@@ -154,6 +154,16 @@ function Exporter.run(tContext, sKind, vDocument, tSettings, bPreview)
             assert(wx.wxCopyFile(_Scripts.."/Manual/Web/js/"..sName, pStage.."/js/"..sName, false), "Cannot copy Web reader script: "..sName);
         end
         copy(tContext.manualRoot.."/Images", pStage.."/content-images", tContext.onProgress, fCheck);
+        for sTarget, pSource in pairs(tContext.imageFiles or {}) do
+            fCheck();
+            local pFolder = pStage;
+            for sPart in sTarget:match("^(.*)/[^/]+$"):gmatch("[^/]+") do
+                assert(sPart ~= "." and sPart ~= ".." and not sPart:find("[\\:]"), "Invalid packaged image target.");
+                pFolder = pFolder.."/"..sPart;
+                assert(wx.wxDirExists(pFolder) or wx.wxMkdir(pFolder), "Cannot create referenced image folder.");
+            end
+            assert(wx.wxCopyFile(pSource, pStage.."/"..sTarget, false), "Cannot package referenced image: "..pSource);
+        end
         assert(wx.wxMkdir(pStage.."/fonts"), "Cannot create export font folder.");
         for _, tFont in ipairs(tContext.webFonts or {}) do
             if (tContext.onProgress) then tContext.onProgress("assets", "Packaging font: "..tFont.source); end
@@ -242,7 +252,7 @@ function Exporter.preflight(tData, tIssues)
         end
         sPath = table.concat(tParts, '/');
         if (tGenerated[sPath]) then return; end
-        local pSource = tSources[sPath];
+        local pSource = tSources[sPath] or (tContext.imageFiles and tContext.imageFiles[sPath]);
         if (sPath:sub(1, 15) == 'content-images/') then pSource = tContext.manualRoot..'/Images/'..sPath:sub(16);
         elseif (sPath:sub(1, 18) == 'images/components/') then pSource = _Scripts..'/Manual/Web/'..sPath; end
         if (not pSource or not wx.wxFileExists(pSource)) then

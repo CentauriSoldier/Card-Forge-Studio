@@ -49,6 +49,7 @@ local dLog = require("Windows.Log");
 local Log = CFS.Log;
 local Welcome = require("Windows.Main.Welcome");
 local DataSession = require("Windows.DataSession");
+local PrintOverlays = require("PrintOverlays");
 local dBaseData = require("Windows.BaseData");
 local dFinalData = require("Windows.FinalData");
 
@@ -123,6 +124,23 @@ function Main.create(tOptions)
     oControls:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT + wx.wxRIGHT, 8);
     local oGuides = wx.wxButton(dPanel, wx.wxID_ANY, "Options");
     oControls:Add(oGuides, 0, wx.wxALL, 4);
+    local oPrintControls = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local oPrintToggle = wx.wxToggleButton(dPanel, wx.wxID_ANY, "Print Overlay");
+    local oPrintCategory = wx.wxChoice(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(100, -1));
+    local oPrintProfile = wx.wxChoice(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(100, -1));
+    local oPrintStatus = wx.wxStaticText(dPanel, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxST_NO_AUTORESIZE);
+    local tPrintCategories, tPrintErrors = PrintOverlays.load();
+    local tPrintProfile;
+    local sPrintSection, sMissingPrintProfile;
+    oPrintCategory:Append("Category"); oPrintCategory:SetSelection(0);
+    oPrintProfile:Append("Overlay"); oPrintProfile:SetSelection(0);
+    for _, tCategory in ipairs(tPrintCategories) do oPrintCategory:Append(tCategory.Name); end
+    oPrintCategory:SetToolTip("Select a category folder, then an overlay file.");
+    oPrintProfile:SetToolTip("Select the printer's exact card format. Matching image sizes can have different cuts.");
+    oPrintToggle:SetToolTip("Preview only. Red: bleed and cut. Amber: outside safe area. Blue: safe boundary.");
+    oPrintControls:Add(oPrintToggle, 0, wx.wxALL, 4);
+    oPrintControls:Add(oPrintCategory, 1, wx.wxALL, 4);
+    oPrintControls:Add(oPrintProfile, 1, wx.wxALL, 4);
     local dCoordinates = wx.wxPanel(dPanel, wx.wxID_ANY);
     local oCoordinateLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oCoordinates = wx.wxStaticText(dCoordinates, wx.wxID_ANY, "-, -", wx.wxDefaultPosition, wx.wxSize(96, -1), wx.wxALIGN_RIGHT + wx.wxST_NO_AUTORESIZE);
@@ -151,9 +169,12 @@ function Main.create(tOptions)
     dCoordinates:Hide();
 
     oLayout:Add(oControls, 0, wx.wxEXPAND);
+    oLayout:Add(oPrintControls, 0, wx.wxEXPAND);
+    oLayout:Add(oPrintStatus, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 4);
     oLayout:Add(dCanvas, 1, wx.wxEXPAND);
     dPanel:SetSizer(oLayout);
     oControls:ShowItems(false);
+    oPrintControls:ShowItems(false); oPrintStatus:Hide();
     dCanvas:SetBackgroundStyle(wx.wxBG_STYLE_PAINT);
     dFrame:CreateStatusBar(3);
     dFrame:SetStatusText("Welcome", 0);
@@ -187,6 +208,72 @@ function Main.create(tOptions)
             end
         end;
     end
+
+    --[[!
+    @fqxn CFS.Windows.Main.Private.Functions.refreshPrintOverlay
+    @desc Updates print-preview compatibility and repaints without reprocessing card artwork.
+    @vis private
+    !]]
+    local function refreshPrintOverlay()
+        local sStatus = "Select category, then overlay.";
+        if (sMissingPrintProfile) then
+            sStatus = "Saved overlay unavailable; select another.";
+        elseif (tPrintProfile) then
+            if (not PrintOverlays.matches(tPrintProfile, nCardWidth, nCardHeight)) then
+                sStatus = string.format("Size mismatch: %dx%d; needs %dx%d", nCardWidth, nCardHeight, tPrintProfile.Image.Width, tPrintProfile.Image.Height);
+            else
+                sStatus = oPrintToggle:GetValue() and "Red: bleed/cut. Amber: margin. Blue: safe." or "Print overlay off.";
+            end
+        end
+        oPrintStatus:SetLabel(sStatus);
+        oPrintStatus:SetToolTip(sMissingPrintProfile or sStatus);
+        dCanvas:Refresh(false);
+    end
+
+    local function savePrintOverlay()
+        if (sPrintSection) then
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Profile", tPrintProfile and tPrintProfile.ID or "");
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Enabled", oPrintToggle:GetValue() and "1" or "0");
+        end
+        refreshPrintOverlay();
+    end
+
+    local function selectPrintCategory(nCategory)
+        oPrintCategory:SetSelection(nCategory);
+        oPrintProfile:Clear(); oPrintProfile:Append("Overlay"); oPrintProfile:SetSelection(0);
+        tPrintProfile, sMissingPrintProfile = nil, nil;
+        local tCategory = tPrintCategories[nCategory];
+        for _, tProfile in ipairs(tCategory and tCategory.Profiles or {}) do oPrintProfile:Append(tProfile.Name); end
+        oPrintProfile:Enable(tCategory ~= nil and #tCategory.Profiles > 0);
+    end
+
+    local function restorePrintOverlay(oCardSet)
+        sPrintSection = "PrintOverlay:"..oCardSet.GetGameUUID()..":"..oCardSet.GetUUID();
+        local sProfile = INIFile.GetValue(FS.AppCFG, sPrintSection, "Profile");
+        selectPrintCategory(0);
+        oPrintToggle:SetValue(INIFile.GetValue(FS.AppCFG, sPrintSection, "Enabled") == "1");
+        for nCategory, tCategory in ipairs(tPrintCategories) do
+            for nProfile, tProfile in ipairs(tCategory.Profiles) do
+                if (tProfile.ID == sProfile) then
+                    selectPrintCategory(nCategory); oPrintProfile:SetSelection(nProfile); tPrintProfile = tProfile;
+                end
+            end
+        end
+        if (sProfile ~= "" and not tPrintProfile) then sMissingPrintProfile = sProfile; end
+        refreshPrintOverlay();
+    end
+
+    oPrintToggle:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, protect(savePrintOverlay));
+    oPrintCategory:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, protect(function()
+        selectPrintCategory(oPrintCategory:GetSelection()); savePrintOverlay();
+    end));
+    oPrintProfile:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, protect(function()
+        local tCategory = tPrintCategories[oPrintCategory:GetSelection()];
+        tPrintProfile = tCategory and tCategory.Profiles[oPrintProfile:GetSelection()] or nil;
+        sMissingPrintProfile = nil; savePrintOverlay();
+    end));
+    selectPrintCategory(0);
+    if (#tPrintErrors > 0) then reportError(table.concat(tPrintErrors, "\n")); end
 
     oGuides:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
         require("Windows.Options").show(dFrame, {
@@ -252,6 +339,9 @@ function Main.create(tOptions)
 
         if (oScaled) then
             oDC:DrawBitmap(oScaled, tView.x, tView.y, true);
+            if (oPrintToggle:GetValue() and PrintOverlays.matches(tPrintProfile, nCardWidth, nCardHeight)) then
+                Forge.DrawOverlay(oDC, tPrintProfile, tView, nCardWidth, nCardHeight);
+            end
         end
 
         if (tState.overlay) then
@@ -636,6 +726,7 @@ function Main.create(tOptions)
         end);
         nCardWidth, nCardHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
         tState.face = "front";
+        restorePrintOverlay(oCardSet);
         bDataLoaded = true;
         sActiveCardSetName = oCardSet.GetName();
         tDataSession.refresh();
@@ -675,6 +766,7 @@ function Main.create(tOptions)
         tDataSession.refresh();
         nCardWidth, nCardHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
         Forge.SetFace(tState.face);
+        refreshPrintOverlay();
         dFrame:SetStatusText("Card set: "..oCardSet.GetName().." - "..#tDataSession.base.." rows", 0);
     end
 
@@ -881,22 +973,6 @@ function Main.create(tOptions)
         {"Load", selectGame},
         {"Browse", function() browse(FS.Game.Root); end},
         {false},
-        {"Info...", function() info("Game"); end},
-        {false},
-        {"Wiki", function()
-        assert(CFS.Game.GetActive(), "Load a game first.");
-        if (dWikiWindow) then dWikiWindow.show(); return; end
-        dWikiWindow = require("Windows.Wiki").create(dFrame, FS.Game.Wiki, {
-            gameRoot = FS.Game.Root,
-            --[[!
-            @fqxn CFS.Windows.Main.Private.Functions.onClose3
-            @desc Clears the closed auxiliary-window reference so it can be created again.
-            @vis private
-            !]]
-            onClose = function() dWikiWindow = nil; end,
-        });
-    end},
-        {false},
         {"Style Editor", function()
         assert(CFS.Game.GetActive(), "Load a game first.");
         if (dStyleWindow) then dStyleWindow.show(); return; end
@@ -927,6 +1003,7 @@ function Main.create(tOptions)
 		@desc Opens one Manual Editor host for the active game, or raises its existing window. Content and export roots come from the prepared game filesystem.
 		@vis private
 		!]]
+		{false},
 		{"Manual Editor", function()
 			local oGame = assert(CFS.Game.GetActive(), "Load a game first.");
 			if (dManualWindow) then dManualWindow.show(); return; end
@@ -950,6 +1027,23 @@ function Main.create(tOptions)
 			});
 		end},
 		{"Manual Export", function() openManualExport(); end},
+		{false},
+        {"Info...", function() info("Game"); end},
+        {false},
+        {"Wiki", function()
+        assert(CFS.Game.GetActive(), "Load a game first.");
+        if (dWikiWindow) then dWikiWindow.show(); return; end
+        dWikiWindow = require("Windows.Wiki").create(dFrame, FS.Game.Wiki, {
+            gameRoot = FS.Game.Root,
+            --[[!
+            @fqxn CFS.Windows.Main.Private.Functions.onClose3
+            @desc Clears the closed auxiliary-window reference so it can be created again.
+            @vis private
+            !]]
+            onClose = function() dWikiWindow = nil; end,
+        });
+    end},
+        {false},
         {"Mechanics Viewer"},
         {false},
         {"Docs", function()
@@ -1112,6 +1206,7 @@ function Main.create(tOptions)
         assert(sName == "Welcome" or sName == "Editor", "Unknown Main page.");
         sPage = sName;
         oControls:ShowItems(sPage == "Editor");
+        oPrintControls:ShowItems(sPage == "Editor"); oPrintStatus:Show(sPage == "Editor");
         dCoordinates:Show(sPage == "Editor"); positionCoordinates();
         oWelcomeLinks:ShowItems(sPage == "Welcome");
 

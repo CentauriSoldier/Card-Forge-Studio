@@ -312,6 +312,37 @@ namespace CFS
         }
 
         --[[!
+        @fqxn CFS.Classes.LiveFileRepo.Methods.Remove
+        @desc Stops and removes one registered file and invalidates its existing view. Other registrations are unchanged.
+        @param string vID Case-insensitive file ID.
+        @ret boolean Removed.
+        !]]
+        public Remove(vID)
+        {
+            type.assert.string(vID, "%S", "LiveFileRepo.Remove: ID must be a non-blank string.");
+            local sID = vID:upper();
+            local pri = this;
+            local tLiveFile = pri.LiveFilesByID[sID];
+            if (not tLiveFile) then return false; end
+
+            LiveFileRepo.GlobalTimer.Stop(tLiveFile.TimerID);
+            local tDecoy = pri.DecoysByID[sID];
+            pri.LiveFilesByTimerID[tLiveFile.TimerID] = nil;
+            pri.LiveFilesByID[sID] = nil;
+            pri.DecoysByID[sID] = nil;
+            pri.LiveFiles[tDecoy] = nil;
+            tLiveFile.IsActive = false;
+            tLiveFile.Callback = LiveFileRepo.sink;
+            tLiveFile.Text = "";
+            setmetatable(tDecoy, {
+                __type = "LiveFile",
+                __index = function() error("LiveFile is no longer valid.", 2); end,
+                __newindex = function() error("LiveFile is no longer valid.", 2); end,
+            });
+            return true;
+        }
+
+        --[[!
                 @fqxn CFS.Classes.LiveFileRepo.Methods.Reset
                 @pulsarlua function LiveFileRepo.Reset
                 @desc Stops all timers, invalidates existing file views, and clears repository records.

@@ -2,13 +2,24 @@
 const adminApp = document.getElementById('admin-app');
 const editor = document.getElementById('markdown-editor');
 const notice = document.getElementById('admin-notice');
-const saveStatus = document.getElementById('save-status');
+const saveButton = document.getElementById('save-content');
+let savingContent = false;
 let version = adminApp.dataset.version;
 let dirty = false;
 let savedContent = editor.value;
 let glossaryDirty = false;
 let previewTimer;
 let previewController;
+let pendingActions = 0;
+
+function updateSaveState() {
+	const missing = !window.CFSManual.snapshot().files['Content/' + adminApp.dataset.file];
+	saveButton.disabled = savingContent || !dirty || missing;
+	saveButton.classList.toggle('btn-warning', dirty);
+	saveButton.classList.toggle('btn-outline-light', !dirty);
+	saveButton.title = savingContent ? 'Saving content…' : missing ? 'No saved source file' : dirty ? 'Save content (Ctrl+S)' : 'No unsaved content changes';
+	saveButton.setAttribute('aria-label', saveButton.title);
+}
 
 function showNotice(message, error = false) {
 	notice.textContent = message;
@@ -17,7 +28,10 @@ function showNotice(message, error = false) {
 
 async function post(action, values = {}, signal) {
 	if (signal?.aborted) throw new DOMException('Request aborted.', 'AbortError');
-	const result = await window.CFSManual.action(action, values);
+	let result;
+	pendingActions++;
+	try { result = await window.CFSManual.action(action, values); }
+	finally { pendingActions--; }
 	if (signal?.aborted) throw new DOMException('Request aborted.', 'AbortError');
 	return result;
 }
@@ -25,7 +39,7 @@ async function post(action, values = {}, signal) {
 function changed(event) {
 	window.CFSManualEditing?.record(event?.type === 'input');
 	dirty = editor.value !== savedContent;
-	saveStatus.textContent = dirty ? 'Unsaved changes' : 'Saved';
+	updateSaveState();
 	clearTimeout(previewTimer);
 	previewTimer = setTimeout(preview, 650);
 }
@@ -34,7 +48,7 @@ async function preview() {
 	previewController?.abort();
 	previewController = new AbortController();
 	try {
-		const result = await post('preview', { content: editor.value }, previewController.signal);
+		const result = await post('preview', { content: editor.value, file: adminApp.dataset.file }, previewController.signal);
 		document.getElementById('markdown-preview').innerHTML = result.html;
 	} catch (error) {
 		if (error.name !== 'AbortError') showNotice(error.message, true);
@@ -42,25 +56,35 @@ async function preview() {
 }
 
 async function save() {
-	const button = document.getElementById('save-content');
-	button.disabled = true;
+	updateSaveState();
+	if (saveButton.disabled) return;
+	savingContent = true; updateSaveState();
 	const submitted = editor.value;
 	try {
 		const result = await post('save', { file: adminApp.dataset.file, content: submitted, version });
 		version = result.version;
 		savedContent = submitted;
 		dirty = editor.value !== savedContent;
-		saveStatus.textContent = dirty ? 'Unsaved changes' : 'Saved';
+		updateSaveState();
 		showNotice(result.message);
 	} catch (error) {
 		showNotice(error.message, true);
 	} finally {
-		button.disabled = false;
+		savingContent = false; updateSaveState();
 	}
 }
 
 editor.addEventListener('input', changed);
 editor.addEventListener('keydown', event => {
+	if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing) {
+		const key = event.key.toLowerCase();
+		const action = event.shiftKey ? (key === 'x' ? 'strike' : null) : ({b: 'bold', i: 'italic', u: 'underline'})[key];
+		if (action) {
+			event.preventDefault();
+			if (!event.repeat) document.querySelector('[data-wrap-markdown="' + action + '"]').click();
+			return;
+		}
+	}
 	if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
 		event.preventDefault();
 		save();
@@ -72,12 +96,6 @@ window.addEventListener('beforeunload', event => {
 	if (dirty || glossaryDirty || window.CFSManual.hasSettingsDrafts()) { event.preventDefault(); event.returnValue = ''; }
 });
 document.getElementById('content-file').addEventListener('change', event => {
-	if ((dirty || glossaryDirty) && !confirm('Leave this file without saving your changes?')) {
-		event.target.value = adminApp.dataset.file;
-		return;
-	}
-	dirty = false;
-	glossaryDirty = false;
 	window.CFSManual.open(event.target.value);
 });
 // Adjacent-file navigation uses the dropdown's existing unsaved-change handling.
@@ -191,17 +209,21 @@ new ResizeObserver(drawEditorSelections).observe(editor);
 
 // Delegation keeps saved favorite references on the same selection/wrapping path.
 document.addEventListener('mousedown', event => {
-	if (event.target.closest('[data-wrap-style], [data-wrap-markdown]')) event.preventDefault();
+	const button = event.target.closest('[data-wrap-style], [data-wrap-markdown]');
+	if (!button) return;
+	if (button.draggable && button.closest('.tag-grid, #favorite-tags')) {
+		if (selectionKey() !== activeSelection) captureEditorSelection();
+	} else event.preventDefault();
 });
 document.addEventListener('click', event => {
 		const button = event.target.closest('[data-wrap-style], [data-wrap-markdown]');
 		if (!button) return;
 		if (selectionKey() !== activeSelection) captureEditorSelection();
 		const style = button.dataset.wrapStyle;
-		const delimiters = {bold: ['**', '**'], italic: ['*', '*'], code: ['`', '`'], strike: ['~~', '~~'], heading: ['## ', ''], bullet: ['- ', ''], quote: ['> ', '']};
+		const delimiters = {bold: ['**', '**'], italic: ['*', '*'], underline: ['<u>', '</u>'], code: ['`', '`'], strike: ['~~', '~~'], heading: ['## ', ''], bullet: ['- ', ''], quote: ['> ', '']};
 		const pair = delimiters[button.dataset.wrapMarkdown];
 		if (!style && !pair) return;
-		const prefix = !button.hasAttribute('data-glossary-tag') && ['sup', 'g'].includes(style?.toLowerCase()) ? ':' : '';
+		const prefix = !button.hasAttribute('data-glossary-tag') && ['sup', 'g', 'u'].includes(style?.toLowerCase()) ? ':' : '';
 		const open = style ? '<' + prefix + style + '>' : pair[0];
 		const close = style ? '</' + prefix + style + '>' : pair[1];
 		const ranges = mergeEditorSelections(editorSelections.map(range => {
@@ -348,6 +370,7 @@ const glossaryForm = document.getElementById('glossary-form');
 const glossaryEntry = document.getElementById('glossary-entry');
 const glossaryAlternatives = document.getElementById('glossary-alternatives');
 const glossaryDelay = document.getElementById('glossary-delay');
+const glossarySeparator = document.getElementById('glossary-separator');
 const glossaryAutoLink = document.getElementById('glossary-auto-link');
 const glossarySaveStatus = document.getElementById('glossary-save-status');
 const glossaryDocument = document.getElementById('glossary-document');
@@ -358,6 +381,8 @@ let glossaryDocumentVersion = '';
 let glossaryDocumentBaseline = '';
 let glossaryTitleBaseline = '';
 let glossaryDelaySaving = false;
+let glossarySeparatorBaseline = glossaryState.alias_separator;
+glossarySeparator.value = glossarySeparatorBaseline;
 let glossaryDelayBaseline = String(glossaryState.hover_delay_ms);
 let glossaryAutoLinkBaseline = glossaryState.auto_link_terms === true;
 glossaryDelay.value = glossaryDelayBaseline;
@@ -367,6 +392,13 @@ let glossaryPreviewController;
 let glossaryHasPreview = false;
 let glossarySelected = null;
 let glossaryBaseline = '';
+function applyGlossarySource(result) {
+	glossaryDocumentVersion = result.version;
+	if (adminApp.dataset.file === result.glossary.document.file && !dirty) {
+		editor.value = result.source_content; savedContent = editor.value; version = result.version;
+		captureEditorSelection(); window.CFSManualEditing?.reset(); updateSaveState();
+	}
+}
 function glossaryFingerprint() {
 	return JSON.stringify([glossaryAlternatives.value]);
 }
@@ -374,7 +406,7 @@ function updateGlossaryDirty() {
 	glossaryDirty = glossaryFingerprint() !== glossaryBaseline || glossaryDocument.value !== glossaryDocumentBaseline || glossaryTitle.value !== glossaryTitleBaseline || glossaryDelayChanged();
 	document.getElementById('save-glossary-delay').disabled = glossaryDelaySaving || !glossaryDelayChanged();
 }
-function glossaryDelayChanged() { return glossaryDelay.value === '' || Number(glossaryDelay.value) !== Number(glossaryDelayBaseline) || glossaryAutoLink.checked !== glossaryAutoLinkBaseline; }
+function glossaryDelayChanged() { return glossarySeparator.value !== glossarySeparatorBaseline || glossaryDelay.value === '' || Number(glossaryDelay.value) !== Number(glossaryDelayBaseline) || glossaryAutoLink.checked !== glossaryAutoLinkBaseline; }
 function loadGlossaryEntry(id, preserveContent = false) {
 	glossarySelected = id;
 	glossaryEntry.value = id || '';
@@ -414,6 +446,7 @@ glossaryForm.addEventListener('input', event => {
 glossaryForm.addEventListener('submit', async event => {
 	event.preventDefault();
 	if (!glossaryForm.reportValidity() || !glossarySelected) return;
+	if (dirty && adminApp.dataset.file === glossaryState.document.file) { showNotice('Save the glossary source draft before editing aliases here.', true); return; }
 	const selected = glossarySelected;
 	const submitted = glossaryFingerprint();
 	const button = document.getElementById('save-glossary');
@@ -422,6 +455,7 @@ glossaryForm.addEventListener('submit', async event => {
 	try {
 		const result = await post('glossary-save', {entry: selected, alternatives: glossaryAlternatives.value, hover_delay_ms: glossaryState.hover_delay_ms, version: glossaryState.version});
 		glossaryState = result.glossary;
+		applyGlossarySource(result);
 		if (submitted === glossaryFingerprint()) loadGlossaryEntry(selected, true);
 		else { glossaryBaseline = submitted; updateGlossaryDirty(); glossarySaveStatus.textContent = 'Unsaved changes'; }
 		document.querySelectorAll('[data-glossary-delay]').forEach(link => { link.dataset.glossaryDelay = glossaryState.hover_delay_ms; });
@@ -465,6 +499,7 @@ async function saveGlossaryDocument() {
 		glossaryDocumentBaseline = submitted;
 		glossaryTitleBaseline = submittedTitle;
 		glossaryState = result.glossary;
+		applyGlossarySource(result);
 		glossaryEntry.replaceChildren();
 		Object.entries(glossaryState.entries).forEach(([id, entry]) => { const option = element('option', entry.title); option.value = id; glossaryEntry.append(option); });
 		loadGlossaryEntry(result.entry_id, true);
@@ -513,15 +548,21 @@ document.getElementById('glossary-global-form').addEventListener('input', () => 
 });
 document.getElementById('glossary-global-form').addEventListener('submit', async event => {
 	event.preventDefault();
-	if (!event.target.reportValidity() || !glossaryDelayChanged()) return;
+	if (!glossaryDelayChanged()) return;
+	if (dirty && adminApp.dataset.file === glossaryState.document.file) { showNotice('Save the glossary source draft before editing settings here.', true); return; }
 	const button = document.getElementById('save-glossary-delay');
 	const submitted = glossaryDelay.value;
 	const submittedAutoLink = glossaryAutoLink.checked;
+	const submittedSeparator = glossarySeparator.value;
 	glossaryDelaySaving = true;
 	button.disabled = true;
 	try {
-		const result = await post('glossary-delay-save', {hover_delay_ms: submitted, auto_link_terms: submittedAutoLink, version: glossaryState.version});
+		const result = await post('glossary-delay-save', {hover_delay_ms: submitted, auto_link_terms: submittedAutoLink, alias_separator: submittedSeparator, version: glossaryState.version});
 		glossaryState = result.glossary;
+		applyGlossarySource(result);
+		glossarySeparatorBaseline = glossaryState.alias_separator;
+		if (glossarySeparator.value === submittedSeparator) glossarySeparator.value = glossarySeparatorBaseline;
+		if (glossaryDelay.value === submitted) glossaryDelay.value = String(glossaryState.hover_delay_ms);
 		glossaryDelayBaseline = String(glossaryState.hover_delay_ms);
 		glossaryAutoLinkBaseline = glossaryState.auto_link_terms === true;
 		updateGlossaryDirty();
@@ -549,6 +590,7 @@ document.getElementById('glossary-delete').addEventListener('click', async () =>
 	try {
 		const result = await post('glossary-delete', {entry: glossarySelected, version: glossaryDocumentVersion, settings_version: glossaryState.version});
 		glossaryState = result.glossary;
+		applyGlossarySource(result);
 		glossaryEntry.replaceChildren();
 		Object.entries(glossaryState.entries).forEach(([id, entry]) => { const option = element('option', entry.title); option.value = id; glossaryEntry.append(option); });
 		loadGlossaryEntry(Object.keys(glossaryState.entries)[0] || null);
@@ -563,3 +605,108 @@ if (location.hash === '#glossary-tab') bootstrap.Tab.getOrCreateInstance(documen
 // Native close protection observes the same draft flags as the original page.
 window.CFSManual.bindDirty(() => dirty || glossaryDirty);
 window.CFSManual.reportDirty();
+updateSaveState();
+
+// Apply saved source changes in place. Draft baselines remain unchanged so
+// the existing version checks reject stale saves instead of overwriting disk.
+window.CFSManual.bindOpenGuard(discardApproved => {
+	if (!discardApproved && (dirty || glossaryDirty) && !confirm('Leave this file without saving your changes?')) {
+		contentFile.value = adminApp.dataset.file; return null;
+	}
+	const fingerprint = () => JSON.stringify([editor.value, glossaryDocument.value, glossaryTitle.value, glossaryAlternatives.value, glossaryDelay.value, glossaryAutoLink.checked, glossarySeparator.value]);
+	const before = fingerprint();
+	return () => fingerprint() === before;
+});
+window.CFSManual.bindLive((previous, snapshot, state) => {
+	if (Object.hasOwn(state, 'openFile')) {
+		clearTimeout(previewTimer); previewController?.abort();
+		const source = snapshot.files['Content/' + state.openFile];
+		editor.value = source?.text || ''; savedContent = editor.value; version = source?.version || '';
+		dirty = false; glossaryDirty = false; adminApp.dataset.file = state.openFile;
+		editor.setSelectionRange(0, 0); editor.scrollTop = 0; editor.scrollLeft = 0;
+		editorSelections = []; selectionBase = []; captureEditorSelection(); window.CFSManualEditing?.reset();
+		showNotice('Opened ' + (state.openFile || 'an empty manual') + '.');
+	}
+	const selected = adminApp.dataset.file;
+	const current = snapshot.files['Content/' + selected];
+	const files = Object.keys(snapshot.files).filter(path => /^Content\/[^/]+\.md$/i.test(path));
+	let next = selected;
+	if (!dirty && !current) next = files.find(path => path.slice(8, -3) === state.order.names[0])?.slice(8) || '';
+	const source = snapshot.files['Content/' + next];
+	if (!dirty && (next !== selected || source?.text !== savedContent)) {
+		const start = editor.selectionStart, end = editor.selectionEnd, top = editor.scrollTop;
+		editor.value = source?.text || ''; savedContent = editor.value;
+		editor.setSelectionRange(Math.min(start, editor.value.length), Math.min(end, editor.value.length));
+		editor.scrollTop = top;
+		captureEditorSelection(); window.CFSManualEditing?.reset();
+	}
+	if (!dirty) { version = source?.version || ''; adminApp.dataset.file = next; adminApp.dataset.version = version; }
+	else if (!current || current.version !== version) {
+		showNotice('The current file ' + (current ? 'changed externally.' : 'was deleted externally.') + ' Your draft is preserved. Copy it before leaving this page, or restore the file externally; saving cannot overwrite the changed source.', true);
+	}
+	contentFile.replaceChildren();
+	for (const [index, stem] of state.order.names.entries()) {
+		const path = files.find(path => path.slice(8, -3) === stem);
+		if (!path) continue;
+		const option = element('option', (index + 1) + '. ' + stem); option.value = path.slice(8); contentFile.append(option);
+	}
+	if (dirty && !current) { const option = element('option', selected + ' [missing]'); option.value = selected; contentFile.append(option); }
+	contentFile.value = next; updateContentNavigation();
+	for (const id of ['rename-content', 'delete-content']) document.getElementById(id).disabled = !source;
+	updateSaveState();
+	documentOrderState = state.order; documentOrderList.replaceChildren();
+	for (const [index, name] of state.order.names.entries()) {
+		const item = element('li'); item.draggable = true; item.dataset.document = name;
+		item.append(element('span', index + 1, 'document-position'), element('span', name, 'document-name'));
+		for (const [direction, text] of [['up', '↑'], ['down', '↓']]) {
+			const button = element('button', text, 'btn btn-sm btn-outline-light'); button.type = 'button'; button.setAttribute('data-order-' + direction, ''); button.setAttribute('aria-label', 'Move ' + name + ' ' + direction); item.append(button);
+		}
+		documentOrderList.append(item);
+	}
+	if (!glossaryDirty) {
+		const selection = glossarySelected;
+		glossaryState = state.glossary;
+		glossarySeparatorBaseline = glossaryState.alias_separator; glossarySeparator.value = glossarySeparatorBaseline;
+		glossaryDelayBaseline = String(glossaryState.hover_delay_ms); glossaryDelay.value = glossaryDelayBaseline;
+		glossaryAutoLinkBaseline = glossaryState.auto_link_terms === true; glossaryAutoLink.checked = glossaryAutoLinkBaseline;
+		glossaryEntry.replaceChildren();
+		Object.entries(glossaryState.entries).forEach(([id, entry]) => { const option = element('option', entry.title); option.value = id; glossaryEntry.append(option); });
+		loadGlossaryEntry(glossaryState.entries[selection] ? selection : Object.keys(glossaryState.entries)[0] || null);
+	} else if (state.glossary.document.version !== glossaryState.document.version || state.glossary.version !== glossaryState.version) {
+		showNotice('Glossary sources changed externally. Your glossary draft is preserved; save conflicts will be reported.', true);
+	}
+	const fontStyle = document.getElementById('game-font-styles');
+	const fontCSS = (snapshot.files['Styles/font-styles.css']?.text || '').replace(/@font-face\s*\{[^{}]*\}/g, '');
+	if (fontStyle.textContent !== fontCSS) fontStyle.textContent = fontCSS;
+	const appearanceStyle = document.getElementById('manual-appearance-styles');
+	if (appearanceStyle.textContent !== (snapshot.appearanceCSS || '')) appearanceStyle.textContent = snapshot.appearanceCSS || '';
+	preview(); window.CFSManual.reportDirty();
+	if (snapshot.glossaryError) showNotice(snapshot.glossaryError, true);
+}, () => pendingActions === 0 && !savingDocumentOrder && !draggedDocument && !glossaryDelaySaving);
+
+// Insert defaults into the source draft, never silently save or overwrite it.
+document.getElementById('insert-glossary-settings').addEventListener('click', async () => {
+	const api = window.CFSManual;
+	try {
+		const file = glossaryState.document.file;
+		if (adminApp.dataset.file !== file) await api.open(file);
+		if (adminApp.dataset.file !== file) return;
+		const text = editor.value;
+		const result = await api.request({action: 'glossary-parse', content: text});
+		if (adminApp.dataset.file !== file || editor.value !== text) { showNotice('The source draft changed. Click Insert Glossary Settings again.', true); return; }
+		bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#editor-tab"]')).show();
+		const line = result.glossary.settingsStart;
+		if (line) {
+			const lines = text.split(/\r?\n/);
+			const newline = text.includes('\r\n') ? '\r\n' : '\n';
+			const start = lines.slice(0, line - 1).join(newline).length + (line > 1 ? newline.length : 0);
+			editor.focus(); editor.setSelectionRange(start, start + lines[line - 1].length);
+		} else {
+			window.CFSManualEditing?.before();
+			const block = api.snapshot().glossaryTemplate + '\n\n';
+			editor.setRangeText(block, 0, 0, 'select'); editor.focus();
+			editor.dispatchEvent(new Event('input', {bubbles: true}));
+		}
+	} catch (error) { showNotice(error.message, true); }
+});
+if (window.CFSManual.snapshot().glossaryError) showNotice(window.CFSManual.snapshot().glossaryError, true);

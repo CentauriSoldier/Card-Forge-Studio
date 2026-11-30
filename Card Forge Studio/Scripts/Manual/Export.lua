@@ -108,8 +108,6 @@ function Export.read(tContext)
 	end;
 	for _, sName in ipairs(tNames) do tData.chapters[#tData.chapters + 1] = {name = sName, text = fRead("Content/"..sName)}; end
 	tData.gameCSS = fRead("Styles/font-styles.css");
-	tData.alternatives = assert(JSON.decode(fRead("Config/glossary-alternatives.json")));
-	tData.glossarySettings = assert(JSON.decode(fRead("Config/glossary-settings.json")));
 	if (CFS and CFS.FontStyle) then
         if (tContext.kind == "web" and tContext.onProgress) then tContext.onProgress("preparing", "Generating game font styles from Styles.ini."); end
         checkpoint(tContext);
@@ -775,6 +773,9 @@ function Export.run(tContext, sKind, tSettings, bPreview, fPause)
     checkpoint(tContext);
     if (tContext.onProgress) then tContext.onProgress("preparing", "Reading and checking saved manual sources."); end
     tData = Export.read(tContext);
+    -- One manifest is shared by preflight, rendering, PDF loading and Web packaging.
+    tContext.imageFiles = {};
+    tContext.imageCatalog = nil;
     checkpoint(tContext);
     tJob = {gameName = tContext.gameName, gameRoot = tContext.gameRoot, manualRoot = tContext.manualRoot,
         exportRoot = tContext.exportRoot, gameCSS = tData.gameCSS, appearanceCSS = tData.appearanceCSS};

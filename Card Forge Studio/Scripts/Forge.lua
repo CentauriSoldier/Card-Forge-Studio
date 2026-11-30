@@ -2189,6 +2189,71 @@ function Forge.DrawRectangle(...)
 end
 
 --[[!
+@fqxn CFS.Modules.Forge.Functions.DrawOverlay
+@pulsarlua function Forge.DrawOverlay
+@desc Draws print safety regions onto a preview DC only. Never modifies card surfaces or drawing callbacks. The caller draws guides afterward.
+@param any oDC Preview drawing context.
+@param table tProfile Validated print overlay profile in upload-image pixels.
+@param table tView Preview x, y, width and height.
+@param number nWidth Native card width.
+@param number nHeight Native card height.
+@ret boolean bDrawn False when image dimensions do not match.
+!]]
+function Forge.DrawOverlay(oDC, tProfile, tView, nWidth, nHeight)
+    if (not require("PrintOverlays").matches(tProfile, nWidth, nHeight)) then return false; end
+    local oGC = assert(wx.wxGraphicsContext.Create(oDC), "Could not create print overlay graphics context.");
+    local tResources = {};
+    local bOK, sError = xpcall(function()
+        -- Map to the actual bitmap rectangle, including its integer preview rounding.
+        oGC:Translate(tView.x, tView.y);
+        oGC:Scale(tView.width / nWidth, tView.height / nHeight);
+        local function outline(tCommands)
+            local oPath = oGC:CreatePath();
+            tResources[#tResources + 1] = oPath;
+            for _, tCommand in ipairs(tCommands) do
+                local sCommand = tCommand[1];
+                if (sCommand == "M") then oPath:MoveToPoint(tCommand[2], tCommand[3]);
+                elseif (sCommand == "L") then oPath:AddLineToPoint(tCommand[2], tCommand[3]);
+                elseif (sCommand == "C") then oPath:AddCurveToPoint(table.unpack(tCommand, 2, 7));
+                elseif (sCommand == "Z") then oPath:CloseSubpath();
+                elseif (sCommand == "R") then oPath:AddRoundedRectangle(table.unpack(tCommand, 2, 6));
+                elseif (sCommand == "E") then oPath:AddEllipse(table.unpack(tCommand, 2, 5)); end
+            end
+            return oPath;
+        end
+        local oTrim = outline(tProfile.Trim);
+        local oSafe = outline(tProfile.Safe);
+        local oBleed = outline({{"R", 0, 0, nWidth, nHeight, 0}});
+        oBleed:AddPath(oTrim);
+        local oMargin = outline(tProfile.Trim);
+        oMargin:AddPath(oSafe);
+        local function brush(nRed, nGreen, nBlue, nAlpha)
+            local oBrush = wx.wxBrush(wx.wxColour(nRed, nGreen, nBlue, nAlpha));
+            tResources[#tResources + 1] = oBrush;
+            oGC:SetBrush(oBrush);
+        end
+        brush(235, 55, 65, 75);
+        oGC:FillPath(oBleed, wx.wxODDEVEN_RULE);
+        brush(255, 185, 30, 65);
+        oGC:FillPath(oMargin, wx.wxODDEVEN_RULE);
+        local nPenWidth = math.max(nWidth / tView.width, nHeight / tView.height);
+        for _, tLine in ipairs({{oTrim, 235, 55, 65}, {oSafe, 20, 175, 235}}) do
+            local oPen = wx.wxPen(wx.wxColour(tLine[2], tLine[3], tLine[4], 220), 1, wx.wxPENSTYLE_SOLID);
+            tResources[#tResources + 1] = oPen;
+            -- wxPen widths are integers; retain a visible line at reduced preview scales.
+            oPen:SetWidth(math.max(1, math.floor(nPenWidth + 0.5)));
+            oGC:SetPen(oPen);
+            oGC:StrokePath(tLine[1]);
+        end
+    end, debug.traceback);
+    -- Destruction flushes graphics commands before the caller's ordinary DC guides.
+    oGC:delete();
+    for nIndex = #tResources, 1, -1 do tResources[nIndex]:delete(); end
+    assert(bOK, sError);
+    return true;
+end
+
+--[[!
 @fqxn CFS.Modules.Forge.Functions.GetOutputInfo
 @pulsarlua function Forge.GetOutputInfo
 @desc Returns native card width and height.

@@ -46,6 +46,7 @@ function Adapter.create(dParent, pManual, tOptions)
 	local oLayout;
 	local oState;
 	local oDispatchTimer;
+	local oSourceTimer;
 	local oTemporary;
 	local pPage;
 	local pTemporary;
@@ -66,11 +67,12 @@ function Adapter.create(dParent, pManual, tOptions)
 	local sReply = "";
 	local nOptionsRevision = 0;
 	local sOptionsScript = "";
+	local sSourceScript = "";
 	local tAppearanceWindow;
 	local tAppearanceDraft;
 	local function publishReply()
 		local hReply = assert(io.open(pPage..".reply.tmp", "wb"));
-		assert(hReply:write(sReply..sOptionsScript)); assert(hReply:close());
+		assert(hReply:write(sReply..sOptionsScript..sSourceScript)); assert(hReply:close());
 		assert(wx.wxRenameFile(pPage..".reply.tmp", pPage..".reply.js", true), "Cannot publish the editor reply.");
 	end
 	assert(wx.wxDirExists(pManual) and wx.wxDirExists(tOptions.exports), "Manual Editor game paths are unavailable.");
@@ -144,12 +146,17 @@ function Adapter.create(dParent, pManual, tOptions)
 			local sScript;
 			if (tRequest.export) then
 				tOptions.onOpenExport();
+			elseif (tRequest.browse) then
+				local pContent = pManual.."/Content";
+				assert(wx.wxDirExists(pContent), "The manual Content folder is unavailable.");
+				assert(wx.wxLaunchDefaultApplication(pContent), "Could not open the file explorer.");
 			elseif (tRequest.appearance) then
 				if (not tAppearanceWindow or not tAppearanceWindow.show()) then
 					tAppearanceWindow = require("Windows.ManualAppearance").create(dFrame, pManual, {
 						gameName = tOptions.gameName,
 						onPreview = function(tDraft)
 							tAppearanceDraft = tDraft;
+							tService.appearanceDraft = tDraft;
 							tWindow.applyOptions();
 						end,
 						onClose = function() tAppearanceWindow = nil; end,
@@ -202,6 +209,8 @@ function Adapter.create(dParent, pManual, tOptions)
 		oEvent:Veto();
 		if (sURL == "cfsmanual://export") then
 			tPending[#tPending + 1] = {export = true};
+		elseif (sURL == "cfsmanual://browse") then
+			tPending[#tPending + 1] = {browse = true};
 		elseif (sURL == "cfsmanual://appearance") then
             tPending[#tPending + 1] = {appearance = true};
 		elseif (sOpen) then
@@ -248,6 +257,8 @@ function Adapter.create(dParent, pManual, tOptions)
 		if (not bClosed) then
 			if (tAppearanceWindow and not tAppearanceWindow.close(not oEvent:CanVeto())) then oEvent:Veto(); return; end
 			bClosed = true;
+			if (oSourceTimer) then oSourceTimer:Stop(); oSourceTimer:delete(); oSourceTimer = nil; end
+			tService.close();
 			oDispatchTimer:Stop(); tPending = {};
 			oBrowser:Stop(); tBridge.close(); wx.wxRemoveFile(pPage); wx.wxRemoveFile(pPage..".reply.js"); wx.wxRemoveFile(pPage..".reply.tmp"); oState.close();
 			if (tOptions.onClose) then tOptions.onClose(); end
@@ -305,6 +316,25 @@ function Adapter.create(dParent, pManual, tOptions)
 	function tWindow.hasDrafts()
 		return tService.dirty == true or (tAppearanceWindow and tAppearanceWindow.hasDrafts()) or false;
 	end
+	local nPublishedRevision = 0;
+	local sSourceError;
+	oSourceTimer = wx.wxTimer(dFrame, wx.wxNewId());
+	dFrame:Connect(oSourceTimer:GetId(), wx.wxEVT_TIMER, function()
+		if (bClosed or bClosePending or bDispatching) then return; end
+		local bPublished, sFailure = pcall(function()
+			tService.pollAssets();
+			if (nPublishedRevision == tService.revision) then return; end
+			sSourceScript = "\nwindow.CFSManual?.invalidate("..tService.revision..");";
+			publishReply(); nPublishedRevision = tService.revision;
+		end);
+		if (not bPublished and sSourceError ~= sFailure) then CFS.Log.Error(sFailure); end
+		sSourceError = not bPublished and sFailure or nil;
+	end);
+	bOK, sError = pcall(function()
+		tService.watch();
+		assert(oSourceTimer:Start(PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL), "Cannot monitor manual sources.");
+	end);
+	if (not bOK) then tService.close(); oSourceTimer:delete(); oDispatchTimer:delete(); tBridge.close(); wx.wxRemoveFile(pPage); dFrame:Destroy(); error(sError, 0); end
 	oBrowser:LoadURL(sPageURL);
 	tWindow.show();
 	return tWindow;

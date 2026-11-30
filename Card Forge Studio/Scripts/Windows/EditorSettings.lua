@@ -118,6 +118,7 @@ local _tDefinitions = {
     trimTrailing = {setting = "TrimTrailingWhitespace", default = false},
     finalNewline = {setting = "FinalNewline", default = false},
     autoCloseCodeColumnEditor = {setting = "AutoCloseCodeColumnEditor", default = true},
+    keepDeletedFiles = {setting = "KeepDeletedFilesForRecovery", default = true},
     autoClose = {setting = "AutoClose", default = false},
     scrollPastEnd = {setting = "ScrollPastEnd", default = false},
     useTabs = {setting = "UseTabs", default = false},

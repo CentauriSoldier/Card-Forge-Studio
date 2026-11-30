@@ -1,16 +1,28 @@
 'use strict';
 /* One document history for typing and all content toolbar mutations. */
 (() => {
-    const toolbar = document.createElement('div'); toolbar.className = 'manual-edit-commands'; toolbar.setAttribute('role', 'toolbar'); toolbar.setAttribute('aria-label', 'Edit document');
+    const toolbar = document.createElement('div'); toolbar.className = 'manual-edit-commands markdown-tool-group'; toolbar.setAttribute('role', 'group'); toolbar.setAttribute('aria-label', 'Edit document');
     const buttons = {};
-    for (const [id, title] of [['undo', 'Undo'], ['redo', 'Redo'], ['cut', 'Cut'], ['copy', 'Copy'], ['paste', 'Paste'], ['all', 'Select all'], ['find', 'Find / Replace']]) {
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-sm btn-outline-light'; button.textContent = title; button.dataset.editCommand = id; toolbar.append(button); buttons[id] = button;
+    const icons = {
+        undo: '<path d="M9 5 3 10l6 5M3 10h11a6 6 0 0 1 0 12" transform="translate(0 -2)"/>',
+        redo: '<path d="m15 5 6 5-6 5m6-5H10a6 6 0 0 0 0 12" transform="translate(0 -2)"/>',
+        cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 13 13M8 16 21 3"/>',
+        copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H3v13h2"/>',
+        paste: '<rect x="7" y="3" width="10" height="4" rx="1"/><path d="M7 5H4v16h16V5h-3M8 11h8M8 15h8"/>',
+        all: '<rect x="3" y="3" width="18" height="18" rx="1" stroke-dasharray="2 3"/><path d="M7 8h10M7 12h10M7 16h10"/>'
+    };
+    for (const [id, title, shortcut] of [['undo', 'Undo', 'Ctrl+Z'], ['redo', 'Redo', 'Ctrl+Y or Ctrl+Shift+Z'], ['cut', 'Cut', 'Ctrl+X'], ['copy', 'Copy', 'Ctrl+C'], ['paste', 'Paste', 'Ctrl+V'], ['all', 'Select all', 'Ctrl+A']]) {
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-sm btn-outline-light markdown-control'; button.setAttribute('aria-label', title); button.title = title + ' (' + shortcut + ')';
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + icons[id] + '</svg>';
+        button.dataset.editCommand = id; toolbar.append(button); buttons[id] = button;
     }
-    buttons.undo.title = 'Undo (Ctrl+Z)'; buttons.redo.title = 'Redo (Ctrl+Y or Ctrl+Shift+Z)'; buttons.find.title = 'Find (Ctrl+F) / Replace (Ctrl+H)';
-    document.querySelector('.editor-tools-bar').before(toolbar);
+    document.addEventListener('DOMContentLoaded', () => queueMicrotask(() => {
+        const tools = document.querySelector('.markdown-tools');
+        tools.insertBefore(toolbar, tools.querySelector('.markdown-reference-group'));
+    }));
     const panel = document.createElement('div'); panel.className = 'manual-find-panel'; panel.hidden = true;
     panel.innerHTML = '<label>Find <input type="text" data-find aria-label="Find text"></label><label>Replace <input type="text" data-replace aria-label="Replacement text"></label><label><input type="checkbox" data-case> Match case</label><button type="button" data-action="previous">Previous</button><button type="button" data-action="next">Next</button><button type="button" data-action="replace">Replace</button><button type="button" data-action="replace-all">Replace all</button><button type="button" data-action="close" aria-label="Close find and replace">Close</button><span role="status" aria-live="polite"></span>';
-    toolbar.after(panel);
+    document.querySelector('.editor-tools-bar').after(panel);
     const findField = panel.querySelector('[data-find]'), replaceField = panel.querySelector('[data-replace]'), matchCase = panel.querySelector('[data-case]'), status = panel.querySelector('[role="status"]');
     let entries = [], position = 0, restoring = false, currentText = '';
     const snapshot = (nativeInput = false) => ({start: editor.selectionStart, end: editor.selectionEnd, direction: editor.selectionDirection, top: editor.scrollTop, left: editor.scrollLeft, ranges: nativeInput ? [] : editorSelections.map(range => ({...range}))});
@@ -55,6 +67,7 @@
         editor.dispatchEvent(new Event('input', {bubbles: true}));
     }
     function openFind() {
+        bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#editor-tab"]')).show();
         panel.hidden = false;
         if (editor.selectionEnd > editor.selectionStart) findField.value = editor.value.slice(editor.selectionStart, editor.selectionEnd);
         findField.focus(); findField.select();
@@ -96,9 +109,8 @@
     });
     toolbar.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });
     toolbar.addEventListener('click', async event => {
-        const action = event.target.dataset.editCommand; if (!action) return;
+        const action = event.target.closest('[data-edit-command]')?.dataset.editCommand; if (!action) return;
         if (action === 'undo') return travel(-1); if (action === 'redo') return travel(1);
-        if (action === 'find') return openFind();
         if (action === 'all') { editor.focus(); editor.select(); captureEditorSelection(); return; }
         const start = editor.selectionStart, end = editor.selectionEnd, original = editor.value;
         try {
@@ -123,7 +135,14 @@
         if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
         const key = event.key.toLowerCase();
         if (key === 'z' || key === 'y') { event.preventDefault(); travel(key === 'y' || event.shiftKey ? 1 : -1); }
-        if (key === 'f' || key === 'h') { event.preventDefault(); openFind(); if (key === 'h') replaceField.focus(); }
     });
+    // Capture shortcuts regardless of which editor control currently has focus.
+    document.addEventListener('keydown', event => {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+        const key = event.key.toLowerCase();
+        if (key !== 'f' && key !== 'h') return;
+        event.preventDefault(); event.stopImmediatePropagation();
+        openFind(); if (key === 'h') replaceField.focus();
+    }, true);
     window.CFSManualEditing = {before, record, reset}; reset();
 })();

@@ -5,6 +5,7 @@
 
 local Markdown	= require("Manual.Markdown");
 local JSON		= require("Manual.Lib.dkjson");
+local Glossary	= require("Manual.Glossary");
 local Document	= {};
 
 --[[!
@@ -16,34 +17,110 @@ local Document	= {};
 function Document.sections(tData)
 	local tSections	= {};
 	local tIDs		= {};
+	local tQuickSections = {};
+	local tGlossary = {settings = Glossary.defaults(), alternatives = {}};
+	local bGlossary;
 	for _, tChapter in ipairs(tData.chapters) do
         if (tData.context.checkpoint) then tData.context.checkpoint(); end
-		local sSource	= tChapter.text:gsub("\r\n", "\n"):gsub("\r", "\n");
-		local tMatches	= {};
-		local nPosition	= 1;
-		while (true) do
-			local nStart, nEnd, sMarker, sHashes, sTitle = sSource:find("<!%-%- section: ([^\n]-) %-%->\n(#+)[ \t]+([^\n]+)\n?", nPosition);
-			if (not nStart) then break; end
-			local sID, sSheet = sMarker:match("^([a-z0-9-]+); quicksheet: ([a-z0-9-]+); source: %d+$");
-			if (not sID) then sID = sMarker:match("^([a-z0-9-]+); source: %d+$"); end
-			if (sID and #sHashes <= 6) then tMatches[#tMatches + 1] = {first = nStart, last = nEnd, id = sID, sheet = sSheet, level = #sHashes, title = sTitle:gsub("\\([\\`*_%[%]<>|])", "%1")}; end
-			nPosition = nEnd + 1;
-		end
-		if (#tMatches == 0) then
-			local sStem	= tChapter.name:sub(1, -4);
-			local sID	= "document-"..sStem:gsub("([^A-Za-z0-9_.~-])", function(sChar) return string.format("-%02X", sChar:byte()); end);
-			assert(not tIDs[sID], "Duplicate manual section ID: "..sID); tIDs[sID] = true;
-			tSections[#tSections + 1] = {id = sID, level = 2, title = sStem, markdown = sSource};
-		else
-			for nIndex, tMatch in ipairs(tMatches) do
-				assert(not tIDs[tMatch.id], "Duplicate manual section ID: "..tMatch.id); tIDs[tMatch.id] = true;
-				local sBefore = nIndex == 1 and sSource:sub(1, tMatch.first - 1) or "";
-				tSections[#tSections + 1] = {id = tMatch.id, sheet = tMatch.sheet, level = tMatch.level, title = tMatch.title, markdown = sBefore..sSource:sub(tMatch.last + 1, tMatches[nIndex + 1] and tMatches[nIndex + 1].first - 1 or #sSource)};
+		if (Glossary.isSource(tChapter.name, tChapter.text)) then
+			assert(not bGlossary, "The manual contains more than one glossary file."); bGlossary = true;
+			tGlossary = Glossary.parse(tChapter.text);
+			assert(not tIDs.glossary, "Duplicate manual section ID: glossary"); tIDs.glossary = true;
+			tSections[#tSections + 1] = {id = "glossary", level = 2, title = "Glossary", markdown = tGlossary.prefix:gsub("^#+%s+Glossary%s*", "")};
+			for _, sID in ipairs(tGlossary.order) do
+				local tEntry = tGlossary.entries[sID];
+				assert(not tIDs[sID], "Duplicate manual section ID: "..sID); tIDs[sID] = true;
+				tSections[#tSections + 1] = {id = sID, level = 3, title = tEntry.title, markdown = tEntry.markdown};
 			end
+		else
+		local sSource	= tChapter.text:gsub("\r\n", "\n"):gsub("\r", "\n");
+		local tLines, tBuffer = {}, {};
+		for sLine in (sSource.."\n"):gmatch("([^\n]*)\n") do tLines[#tLines + 1] = sLine; end
+		local tCurrent, tNormal, sSheet, sFence;
+		local sStem = tChapter.name:sub(1, -4);
+		local sDocumentID = "document-"..sStem:gsub("([^A-Za-z0-9_.~-])", function(sChar) return string.format("-%02X", sChar:byte()); end);
+		local nHeading = 0;
+        local nContainer = 0;
+		local function fFlush()
+			local sText = table.concat(tBuffer, "\n");
+			tBuffer = {};
+			if (not tCurrent and sText:match("%S")) then
+				local sID = sDocumentID;
+				assert(not tIDs[sID], "Duplicate manual section ID: "..sID); tIDs[sID] = true;
+				tCurrent = {id = sID, level = 2, title = sStem, markdown = ""};
+				tNormal = tCurrent;
+				tSections[#tSections + 1] = tCurrent;
+			end
+			if (tCurrent and sText ~= "") then tCurrent.markdown = tCurrent.markdown..sText.."\n"; end
+		end;
+		local nLine = 1;
+		while (nLine <= #tLines) do
+			local sLine = tLines[nLine];
+			local sRun = sLine:match("^ ? ? ?(```+)") or sLine:match("^ ? ? ?(~~~+)");
+			local bCode = sFence ~= nil or sRun ~= nil;
+			if (sFence) then
+				if (sRun and sRun:sub(1, 1) == sFence:sub(1, 1) and #sRun >= #sFence and sLine:match("^%s*"..sRun.."%s*$")) then sFence = nil; end
+			elseif (sRun) then sFence = sRun; end
+			local bContainerLine = not bCode and (sLine:match("^ ? ? ?<Container.->%s*$") or sLine:match("^ ? ? ?</Container>%s*$"));
+            local bContainer = nContainer > 0 or bContainerLine;
+            if (not bCode and sLine:match("^ ? ? ?<Container.->%s*$")) then nContainer = nContainer + 1;
+            elseif (not bCode and sLine:match("^ ? ? ?</Container>%s*$")) then nContainer = nContainer - 1; assert(nContainer >= 0, "Container end has no start."); end
+            local sMarker = not bCode and not bContainer and sLine:match("^<!%-%- section: (.-) %-%->$");
+			assert(not sMarker or not sMarker:find("; quicksheet:", 1, true), tChapter.name..": replace the old quicksheet marker with <!-- quicksheet: Title; order: 1 -->.");
+			local sQuick = not bCode and sLine:match("^<!%-%- quicksheet: (.-) %-%->$");
+			local sID = not sSheet and sMarker and sMarker:match("^([a-z0-9-]+); source: %d+$");
+			local sHashes, sTitle = (tLines[nLine + 1] or ""):match("^(#+)[ \t]+(.+)$");
+			local bMarked = sID and sHashes and #sHashes <= 6;
+			if (not bMarked and not bCode and not bContainer and not sSheet) then
+				sHashes, sTitle = sLine:match("^ ? ? ?(#+)[ \t]+(.*)$");
+				if (sHashes and #sHashes <= 6) then
+					nHeading = nHeading + 1;
+					sID = not tNormal and sDocumentID or sDocumentID.."-heading-"..nHeading;
+					sTitle = sTitle:gsub("%s+#+%s*$", "");
+				end
+			end
+			if (sQuick) then
+                assert(not bContainer, "Close the Container before starting a quicksheet.");
+				local sName, sOrder = sQuick:match("^(.-); order: (%d+)$");
+				assert(sName and sName:match("%S") and sName == sName:match("^%s*(.-)%s*$"), tChapter.name..": use <!-- quicksheet: Title; order: 1 --> with a nonempty title and a whole-number order.");
+				assert(not sSheet, tChapter.name..": close the current quicksheet before starting another.");
+				fFlush();
+				local nOrder = tonumber(sOrder);
+				assert(nOrder and nOrder < math.huge, tChapter.name..": quicksheet order is too large.");
+				sSheet = "quick-"..sName:gsub(".", function(sChar) return string.format("%02x", sChar:byte()); end);
+				tCurrent = tQuickSections[sName];
+				if (tCurrent) then
+					assert(tCurrent.order == nOrder, tChapter.name..": use the same order for every block named "..sName..".");
+					tCurrent.markdown = tCurrent.markdown.."\n";
+				else
+					local sQuickID = "content-"..sSheet;
+					assert(not tIDs[sQuickID], "Duplicate manual section ID: "..sQuickID); tIDs[sQuickID] = true;
+					tCurrent = {id = sQuickID, sheet = sSheet, order = nOrder, level = 2, title = sName, markdown = ""};
+					tQuickSections[sName] = tCurrent;
+					tSections[#tSections + 1] = tCurrent;
+				end
+			elseif (sID and sHashes and #sHashes <= 6) then
+				local sBefore = not tCurrent and table.concat(tBuffer, "\n") or "";
+				if (sBefore ~= "") then tBuffer = {}; end
+				fFlush();
+				assert(not tIDs[sID], "Duplicate manual section ID: "..sID); tIDs[sID] = true;
+				tCurrent = {id = sID, sheet = sSheet, level = #sHashes, title = sTitle:gsub("\\([\\`*_%[%]<>|])", "%1"), markdown = sBefore ~= "" and sBefore.."\n" or ""};
+				tSections[#tSections + 1] = tCurrent;
+				if (not sSheet) then tNormal = tCurrent; end
+				if (bMarked) then nLine = nLine + 1; end
+			elseif (not bCode and sLine == "<!-- /quicksheet -->") then
+				assert(not bContainer, "Close the Container before ending a quicksheet.");
+				assert(sSheet, tChapter.name..": quicksheet end marker has no start marker.");
+				fFlush(); sSheet = nil; tCurrent = tNormal;
+			else tBuffer[#tBuffer + 1] = sLine; end
+			nLine = nLine + 1;
+		end
+		assert(nContainer == 0, "Container is missing </Container>.");
+		fFlush();
 		end
 	end
 	assert(#tSections > 0, "The manual has no content to export.");
-	return tSections;
+	return tSections, tGlossary;
 end
 
 --[[!
@@ -55,11 +132,27 @@ end
 @return string sHTML Complete document.
 !]]
 function Document.build(tData, sKind, tSettings)
-	local tSections	= Document.sections(tData);
+	local tAllSections, tGlossarySource = Document.sections(tData);
+	local tSections, tSheets, tSheetIDs = {}, {}, {};
+	for _, tSection in ipairs(tAllSections) do
+		if (tSection.sheet) then
+			local tSheet = tSheetIDs[tSection.sheet];
+			if (not tSheet) then
+				tSheet = {id = tSection.sheet, title = tSection.title, order = tSection.order, sections = {}};
+				tSheetIDs[tSection.sheet] = tSheet; tSheets[#tSheets + 1] = tSheet;
+			end
+			tSheet.sections[#tSheet.sections + 1] = tSection;
+		else tSections[#tSections + 1] = tSection; end
+	end
+	table.sort(tSheets, function(tLeft, tRight)
+		if (tLeft.order ~= tRight.order) then return tLeft.order < tRight.order; end
+		local sLeft, sRight = tLeft.title:lower(), tRight.title:lower();
+		if (sLeft ~= sRight) then return sLeft < sRight; end
+		return tLeft.title < tRight.title;
+	end);
 	local tGroups	= {};
     local nChapterLevel = 6;
     for _, tSection in ipairs(tSections) do nChapterLevel = math.min(nChapterLevel, tSection.level); end
-	local tSheets	= {};
 	local tStyles	= {};
 	local tGlossary	= {};
 	local tFiles	= {};
@@ -76,14 +169,8 @@ function Document.build(tData, sKind, tSettings)
 	for nIndex, tSection in ipairs(tSections) do
 		if (tSection.level == nChapterLevel) then tGroups[#tGroups + 1] = {section = tSection, children = {}};
 		elseif (#tGroups > 0) then tGroups[#tGroups].children[#tGroups[#tGroups].children + 1] = tSection; end
-		if (tSection.sheet) then
-			local tSheet	= {id = tSection.sheet, title = tSection.title, sections = {tSection}};
-			local nNext		= nIndex + 1;
-			while (tSections[nNext] and tSections[nNext].level > tSection.level) do tSheet.sections[#tSheet.sections + 1] = tSections[nNext]; nNext = nNext + 1; end
-			tSheets[#tSheets + 1] = tSheet;
-		end
 	end
-	tOptions = {styles = tStyles, files = tFiles, pdf = bPDF, delay = tData.glossarySettings.hover_delay_ms};
+	tOptions = {styles = tStyles, files = tFiles, pdf = bPDF, delay = tGlossarySource.settings.hover_delay_ms, imageContext = tData.context};
 	local nGlossaryFirst;
 	local nGlossaryLast;
 	local nGlossaryEntryLevel;
@@ -106,7 +193,7 @@ function Document.build(tData, sKind, tSettings)
             if (tData.context.checkpoint) then tData.context.checkpoint(); end
 			local sDefinition	= Markdown.render(tSection.markdown, tOptions);
 			local tEntry		= {id = tSection.id, title = tSection.title, html = sDefinition, plain = sDefinition:gsub("<[^>]*>", " "):gsub("%s+", " ")};
-			for _, sTerm in ipairs({tSection.title, table.unpack(tData.alternatives[tSection.id] or {})}) do
+			for _, sTerm in ipairs({tSection.title, table.unpack(tGlossarySource.alternatives[tSection.id] or {})}) do
 				local sKey = sTerm:lower();
 				assert(not tGlossary[sKey] or tGlossary[sKey].id == tEntry.id, "Glossary match belongs to more than one entry: "..sTerm);
 				tGlossary[sKey] = tEntry;
@@ -114,12 +201,12 @@ function Document.build(tData, sKind, tSettings)
 		end
 	end
 	tOptions.glossary = tGlossary;
-	tOptions.autoLinkTerms = not bPDF and tData.glossarySettings.auto_link_terms == true;
+	tOptions.autoLinkTerms = tGlossarySource.settings.auto_link_terms == true;
 	local tRendered = {};
 
 	--[[!
 	@fqxn CFS.Manual.Document.Private.Functions.fBody
-	@desc Renders a canonical body once and reuses its bytes for quicksheet copies.
+	@desc Renders each canonical section body once.
 	@vis private
 	!]]
 	fBody = function(tSection)
@@ -137,7 +224,7 @@ function Document.build(tData, sKind, tSettings)
 
 	--[[!
 	@fqxn CFS.Manual.Document.Private.Functions.fNested
-	@desc Emits the existing nested section/heading structure with unique quicksheet prefixes.
+	@desc Emits the nested section/heading structure, preserving original link targets.
 	@vis private
 	!]]
 	fNested = function(tItems, sPrefix, bQuick)
@@ -165,15 +252,15 @@ function Document.build(tData, sKind, tSettings)
 	if (bPDF) then
 		local tTOC, tQuick, tBody	= {}, {}, {};
 		for _, tSheet in ipairs(tSheets) do
-			local sID = "quick-"..tSheet.id.."-"..tSheet.sections[1].id;
+			local sID = tSheet.sections[1].id;
 			tTOC[#tTOC + 1] = '<li><a href="#'..sID..'">Quicksheet: '..Markdown.escape(tSheet.title)..'</a></li>';
-			tQuick[#tQuick + 1] = fNested(tSheet.sections, "quick-"..tSheet.id.."-", true);
+			tQuick[#tQuick + 1] = fNested(tSheet.sections, "", true);
 		end
 		for nIndex = 2, #tSections do
 			local tSection = tSections[nIndex]; tBody[#tBody + 1] = tSection;
 			tTOC[#tTOC + 1] = '<li data-level="'..tSection.level..'"><a href="#'..tSection.id..'">'..Markdown.escape(tSection.title)..'</a></li>';
 		end
-		return table.concat(tHead)..'</head><body><div class="title-assembly pdf-page-header">'..sTitle..' / RULEBOOK</div><main class="manual-shell"><div class="pdf-cover section-copy">'..fBody(tSections[1])..'</div><section class="pdf-contents"><div class="section-heading"><h2>Contents</h2></div><ol class="pdf-toc">'..table.concat(tTOC)..'</ol></section>'..table.concat(tQuick)..fNested(tBody)..'</main></body></html>';
+		return table.concat(tHead)..'</head><body><div class="title-assembly pdf-page-header">'..sTitle..' / RULEBOOK</div><main class="manual-shell"><div class="pdf-cover section-copy">'..(tSections[1] and fBody(tSections[1]) or "")..'</div><section class="pdf-contents"><div class="section-heading"><h2>Contents</h2></div><ol class="pdf-toc">'..table.concat(tTOC)..'</ol></section>'..table.concat(tQuick)..fNested(tBody)..'</main></body></html>';
 	end
 	local tTOC, tSheetTOC, tQuick, tCards	= {}, {}, {}, {};
 	local tMetadata							= {groups = {}, sheets = {}};
@@ -189,13 +276,12 @@ function Document.build(tData, sKind, tSettings)
 		else tTOC[#tTOC + 1] = '<li>'..fLink(tSection)..'</li>'; end
 		tMetadata.groups[#tMetadata.groups + 1] = {id = tSection.id, title = tSection.title};
 	end
-	assert(#tGroups > 0, "The manual needs at least one chapter heading.");
 	for _, tSheet in ipairs(tSheets) do
 		local sID		= Markdown.escape(tSheet.id);
 		local sLabel	= Markdown.escape(tSheet.title);
 		tSheetTOC[#tSheetTOC + 1] = '<li><a href="#sheet-'..sID..'">'..sLabel..'</a></li>';
 		tCards[#tCards + 1] = '<div class="col-md-6"><article class="quicksheet-card"><h2><a href="#sheet-'..sID..'">'..sLabel..'</a></h2></article></div>';
-		tQuick[#tQuick + 1] = '<div data-reader-sheet="'..sID..'" hidden>'..fNested(tSheet.sections, "sheet-"..tSheet.id.."-")..'</div>';
+		tQuick[#tQuick + 1] = '<div id="sheet-'..sID..'" data-reader-sheet="'..sID..'" hidden>'..fNested(tSheet.sections)..'</div>';
 		tMetadata.sheets[#tMetadata.sheets + 1] = {id = tSheet.id, title = tSheet.title, target = tSheet.sections[1].id};
 	end
 	return table.concat(tHead)..'<script src="js/glossary.js" defer></script><script src="js/bootstrap.bundle.min.js" defer></script><script src="js/Reader.js" defer></script></head><body class="manual-appearance"><a class="visually-hidden-focusable skip-link" href="#main">Skip to content</a><div class="container-xxl manual-shell"><header class="command-header"><div class="title-assembly"><a href="#intro" class="brand-link web-game-title">'..sTitle..'</a><p class="series-label web-manual-subtitle">RULEBOOK</p></div></header><div class="row g-4 g-xl-5 align-items-start"><aside class="col-lg-3"><div class="navigation-assembly metal-panel"><nav class="manual-view-buttons" aria-label="Manual views"><a class="btn btn-sm btn-warning active" id="full-rulebook" href="#intro">Full rulebook</a><a class="btn btn-sm btn-outline-light" id="quicksheet-view" href="#view-quicksheets">Quicksheets</a></nav><label class="toc-accordion-option" title="Expanding a section collapses the other sections."><input type="checkbox" id="reader-accordion" checked> Auto-collapse</label><button class="navigation-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#manual-contents" aria-expanded="true" aria-controls="manual-contents"><span class="status-light" aria-hidden="true"></span><span>CONTENTS</span><span class="toggle-symbol" aria-hidden="true">⌄</span></button><nav class="collapse show" id="manual-contents" aria-label="Table of contents"><ul class="toc list-unstyled" id="reader-chapter-toc">'..table.concat(tTOC)..'</ul><ul class="toc list-unstyled" id="reader-sheet-toc" hidden>'..table.concat(tSheetTOC)..'</ul></nav></div></aside><main class="col-lg-9" id="main"><div class="chapter-strip"><span>THE RULEBOOK</span><span id="reader-chapter-title"></span></div><div class="connected-sections">'..fNested(tSections)..'</div><section id="reader-quicksheets" class="manual-section metal-panel section-level-2" hidden><div class="section-heading"><h1>Quicksheets</h1></div><div class="row g-3">'..table.concat(tCards)..'</div></section>'..table.concat(tQuick)..'<footer class="chapter-footer"><span>'..sTitle..'</span><nav aria-label="Chapter navigation"><a id="reader-previous"></a><a id="reader-next"></a></nav></footer></main></div></div><script type="application/json" id="reader-data">'..JSON.encode(tMetadata):gsub("<", "\\u003c")..'</script></body></html>';
@@ -229,16 +315,16 @@ function Document.preflight(tData, fAsset, tIssues)
     for _, tSection in ipairs(tSections) do
         anchor(tSection.id, tSection.title);
         if (tSection.sheet) then
-            if (tSheets[tSection.sheet]) then issue("Duplicate quicksheet ID: "..tSection.sheet); end
-            tSheets[tSection.sheet] = true;
-            anchor("sheet-"..tSection.sheet, tSection.title);
-            anchor("sheet-"..tSection.sheet.."-"..tSection.id, tSection.title);
+            if (not tSheets[tSection.sheet]) then
+                anchor("sheet-"..tSection.sheet, tSection.title);
+                tSheets[tSection.sheet] = true;
+            end
         end
     end
     for _, tSection in ipairs(tSections) do
         if (tData.context.onProgress) then tData.context.onProgress("preflight", "Checking section: "..tSection.title); end
         if (tData.context.checkpoint) then tData.context.checkpoint(); end
-        local tOptions = {styles = tStyles, files = tFiles, onIssue = function(sMessage) issue(tSection.title..": "..sMessage); end};
+        local tOptions = {styles = tStyles, files = tFiles, imageContext = tData.context, onIssue = function(sMessage) issue(tSection.title..": "..sMessage); end};
         local bRendered, sHTML = pcall(Markdown.render, tSection.markdown, tOptions);
         if (not bRendered) then issue(tSection.title..": "..tostring(sHTML));
         else
