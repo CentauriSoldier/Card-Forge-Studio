@@ -247,6 +247,25 @@ function Options.create(dParent, tContext)
         sPrintProfile = INIFile.GetValue(FS.AppCFG, sPrintSection, "Profile");
         oPrintEnabled:SetValue(INIFile.GetValue(FS.AppCFG, sPrintSection, "Enabled") == "1");
     end
+    local nPrintOpacity = sPrintSection and tonumber(INIFile.GetValue(FS.AppCFG, sPrintSection, "Opacity")) or 100;
+    nPrintOpacity = math.max(0, math.min(100, nPrintOpacity or 100));
+    local oPrintOpacityLabel = wx.wxStaticText(dPrint, wx.wxID_ANY, "Overlay opacity: "..nPrintOpacity.."%");
+    local oPrintOpacity = wx.wxSlider(dPrint, wx.wxID_ANY, nPrintOpacity, 0, 100);
+    oPrintOpacity:SetName("Print profile overlay opacity");
+    oPrintOpacity:SetToolTip("Preview only. 100% preserves the original profile appearance; 0% hides its fills and outlines.");
+    --[[!
+    @fqxn CFS.Windows.Options.Private.Functions.previewPrintOpacity
+    @desc Updates only the live print-profile overlay. Apply persists the value; closing without Apply restores the last committed value. Default 100 preserves the existing overlay appearance.
+    !]]
+    oPrintOpacity:Connect(wx.wxEVT_COMMAND_SLIDER_UPDATED, function()
+        local nOpacity = oPrintOpacity:GetValue();
+        oPrintOpacityLabel:SetLabel("Overlay opacity: "..nOpacity.."%");
+        if (tContext.printOpacityChanged) then tContext.printOpacityChanged(nOpacity); end
+    end);
+    local function restorePrintOpacity()
+        if (tContext.printOpacityChanged) then tContext.printOpacityChanged(nPrintOpacity); end
+    end
+    tControls.printOpacity = oPrintOpacity;
     for _, tColumn in ipairs({{"Category", oPrintCategory}, {"Print Profile", oPrintProfile}}) do
         local oColumn = wx.wxBoxSizer(wx.wxVERTICAL);
         oColumn:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, tColumn[1]), 0, wx.wxBOTTOM, 6);
@@ -255,6 +274,8 @@ function Options.create(dParent, tContext)
     end
     oPrintLayout:Add(oPrintEnabled, 0, wx.wxALL, 8);
     oPrintLayout:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, "Toggle shortcut: "..CFS.Keybinds.Get("Forge", "PrintOverlay").." (edit in Key Map)"), 0, wx.wxLEFT + wx.wxBOTTOM, 8);
+    oPrintLayout:Add(oPrintOpacityLabel, 0, wx.wxLEFT + wx.wxRIGHT, 8);
+    oPrintLayout:Add(oPrintOpacity, 0, wx.wxEXPAND + wx.wxALL, 8);
     oPrintLayout:Add(oPrintLists, 1, wx.wxEXPAND);
     local oPrintNote = wx.wxStaticText(dPrint, wx.wxID_ANY, sPrintSection and "Preview only. Profiles do not change exported artwork." or "Load a card set to select its print profile.");
     oPrintLayout:Add(oPrintNote, 0, wx.wxALL, 8);
@@ -306,7 +327,15 @@ function Options.create(dParent, tContext)
     oPage:Add(oKeyBook, 1, wx.wxEXPAND + wx.wxALL, 4);
     tControls.keybindings = tKeyControls;
 
-    dPage, oPage = page("Grids", "Shared alternating row and index colors for Base Data and Final Data.");
+    dPage, oPage = page("Grids", "Shared row colors and text editing preferences for data grids.");
+    local oDoubleClickRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local oDoubleClickText = wx.wxChoice(dPage, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize,
+        {"Select all text", "Place caret at clicked position"});
+    oDoubleClickText:SetSelection(INIFile.GetValue(FS.AppCFG, "Grids", "DoubleClickTextEditing") == "caret" and 1 or 0);
+    oDoubleClickRow:Add(wx.wxStaticText(dPage, wx.wxID_ANY, "Double-click text editing"), 1, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 16);
+    oDoubleClickRow:Add(oDoubleClickText, 0, wx.wxALIGN_CENTER_VERTICAL);
+    oPage:Add(oDoubleClickRow, 0, wx.wxEXPAND + wx.wxBOTTOM, 14);
+    tControls.doubleClickTextEditing = oDoubleClickText;
     local tGridColors = GridStyle.get();
     tControls.gridColors = {};
 
@@ -601,6 +630,8 @@ function Options.create(dParent, tContext)
         if (sPrintSection) then
             INIFile.SetValue(FS.AppCFG, sPrintSection, "Profile", sPrintProfile);
             INIFile.SetValue(FS.AppCFG, sPrintSection, "Enabled", oPrintEnabled:GetValue() and "1" or "0");
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Opacity", tostring(oPrintOpacity:GetValue()));
+            nPrintOpacity = oPrintOpacity:GetValue();
         end
         local bAutomatic = tControls.csv:GetValue();
         INIFile.SetValue(FS.AppCFG, "Settings", "ExternalCSVChanges", bAutomatic and "automatic" or "prompt");
@@ -627,6 +658,7 @@ function Options.create(dParent, tContext)
             tGridColors[tDefinition.key] = tControls.gridColors[tDefinition.key]:GetColour():GetAsString(wx.wxC2S_HTML_SYNTAX);
         end
 
+        INIFile.SetValue(FS.AppCFG, "Grids", "DoubleClickTextEditing", tControls.doubleClickTextEditing:GetSelection() == 1 and "caret" or "selectAll");
         GridStyle.save(tGridColors);
 
         if (tContext.changed) then tContext.changed(bAutomatic, tControls.game and tControls.game.name:GetValue():match("^%s*(.-)%s*$")); end
@@ -651,7 +683,7 @@ function Options.create(dParent, tContext)
     end
     dDialog:Connect(wx.wxID_APPLY, wx.wxEVT_COMMAND_BUTTON_CLICKED, function() protectedApply(false); end);
     dDialog:Connect(wx.wxID_OK, wx.wxEVT_COMMAND_BUTTON_CLICKED, function() protectedApply(true); end);
-    return {dialog = dDialog, categories = oCategories, pages = tPages, controls = tControls, model = tModel, apply = apply, select = select, previewGridColors = previewGridColors};
+    return {dialog = dDialog, restorePrintOpacity = restorePrintOpacity, categories = oCategories, pages = tPages, controls = tControls, model = tModel, apply = apply, select = select, previewGridColors = previewGridColors};
 end
 
 --[[!
@@ -663,7 +695,7 @@ end
 !]]
 function Options.show(dParent, tContext)
     local tWindow = Options.create(dParent, tContext);
-    tWindow.dialog:ShowModal(); tWindow.dialog:Destroy();
+    tWindow.dialog:ShowModal(); tWindow.restorePrintOpacity(); tWindow.dialog:Destroy();
 end
 
 return Options;

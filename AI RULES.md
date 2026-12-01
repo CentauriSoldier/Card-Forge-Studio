@@ -39,3 +39,18 @@ These 17 rules were approved by the user for all interactions. Preserve their nu
 17. **DO NOT USE JSON WHERE LUA WILL WORK.**
 
 18. **Do not lie.** Never claim that work was performed, files were changed, or tests passed unless it actually happened and was verified. If something is unfinished, uncertain, or untested, say so plainly.
+
+
+## Technical Notes
+
+### wxLua pen construction
+
+The user reports this pen-construction issue has recurred. In Studio's bundled wxLua runtime, the colour-based `wx.wxPen` constructor requires all three arguments: colour, width, and style. Inspect the actual bundled bindings and nearby working calls before using native APIs; do not assume a C++ optional argument is optional in the Lua binding.
+
+```lua
+local oBorder = wx.wxPen(wx.wxColour(tColors.indexText), 1, wx.wxPENSTYLE_SOLID);
+```
+
+Creating a new pen is not sufficient unless its required arguments are supplied. On 2026-11-30, omitting the style in the new DataGrid row-label paint callback caused an overload error that escaped into the native exception handler and terminated Studio. Do not rely on a Lua `pcall` or `xpcall` wrapper to contain this native callback failure.
+
+The unmodified code reproduced the crash in an isolated startup using a copy of Run Bun!'s Alpha set. Adding only `wx.wxPENSTYLE_SOLID` fixed that failure: the corrected project source completed the isolated startup, rendered Alpha's preview bitmap, and exited successfully with no new native errors logged. Syntax and the exact one-line code change were also checked. Live user startup and visual acceptance remain to be verified. This guidance describes the verified bundled wxLua contract, not a universal claim about wxWidgets constructors.

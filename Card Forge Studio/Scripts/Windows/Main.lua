@@ -83,6 +83,26 @@ function Main.create(tOptions)
     local oFront = wx.wxButton(dPanel, wx.wxID_ANY, "Front");
     local oBack = wx.wxButton(dPanel, wx.wxID_ANY, "Back");
     local dCanvas = wx.wxPanel(dPanel, wx.wxID_ANY);
+    local oPreviewLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local dStack = wx.wxPanel(dPanel, wx.wxID_ANY);
+    local oStackLayout = wx.wxBoxSizer(wx.wxVERTICAL);
+    local oStackList = wx.wxListCtrl(dStack, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(230, -1), wx.wxLC_REPORT + wx.wxLC_SINGLE_SEL);
+    oStackList:InsertColumn(0, "Card (topmost first)", wx.wxLIST_FORMAT_LEFT, 150);
+    oStackList:InsertColumn(1, "Row", wx.wxLIST_FORMAT_RIGHT, 40);
+    oStackList:InsertColumn(2, "X", wx.wxLIST_FORMAT_CENTER, 26);
+    oStackList:SetToolTip("Drag to reorder. Click X to unstack a card, or select it and use the buttons below.");
+    oStackLayout:Add(oStackList, 1, wx.wxEXPAND);
+    local oStackActions = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local tStackActions = {};
+    for _, sLabel in ipairs({"Up", "Down", "Remove"}) do
+        local oButton = wx.wxButton(dStack, wx.wxID_ANY, sLabel, wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxBU_EXACTFIT);
+        oButton:SetToolTip(sLabel == "Remove" and "Unstack selected entry" or "Move selected entry "..sLabel:lower());
+        tStackActions[sLabel] = oButton;
+        oStackActions:Add(oButton, 1, wx.wxALL, 3);
+    end
+    oStackLayout:Add(oStackActions, 0, wx.wxEXPAND);
+    dStack:SetSizer(oStackLayout);
+    dStack:Hide();
     local tState = {horizontalGuide = nil, verticalGuide = nil, overlay = true, horizontalCenter = false, verticalCenter = false, face = "front"};
     for sKey, sSetting in pairs({backgroundColor = "ForgeBackgroundColor", canvasColor = "ForgeCanvasColor", horizontalColor = "HorizontalGuideColor", verticalColor = "VerticalGuideColor"}) do
         local sColor = INIFile.GetValue(FS.AppCFG, "Settings", sSetting);
@@ -158,7 +178,9 @@ function Main.create(tOptions)
     dCoordinates:Hide();
 
     oLayout:Add(oControls, 0, wx.wxEXPAND);
-    oLayout:Add(dCanvas, 1, wx.wxEXPAND);
+    oPreviewLayout:Add(dCanvas, 1, wx.wxEXPAND);
+    oPreviewLayout:Add(dStack, 0, wx.wxEXPAND + wx.wxALL, 4);
+    oLayout:Add(oPreviewLayout, 1, wx.wxEXPAND);
     dPanel:SetSizer(oLayout);
     oControls:ShowItems(false);
     dCanvas:SetBackgroundStyle(wx.wxBG_STYLE_PAINT);
@@ -241,6 +263,7 @@ function Main.create(tOptions)
         local sProfile = INIFile.GetValue(FS.AppCFG, sPrintSection, "Profile");
         tPrintProfile, sMissingPrintProfile = nil, nil;
         bPrintOverlay = INIFile.GetValue(FS.AppCFG, sPrintSection, "Enabled") == "1";
+        tState.printOpacity = math.max(0, math.min(100, tonumber(INIFile.GetValue(FS.AppCFG, sPrintSection, "Opacity")) or 100));
         for _, tCategory in ipairs(tPrintCategories) do
             for _, tProfile in ipairs(tCategory.Profiles) do
                 if (tProfile.ID == sProfile) then
@@ -256,6 +279,7 @@ function Main.create(tOptions)
 
     oGuides:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
         require("Windows.Options").show(dFrame, {
+            printOpacityChanged = function(nOpacity) tState.printOpacity = nOpacity; dCanvas:Refresh(false); end,
             category = "Forge", state = tState,
             game = CFS.Game.GetActive(), cardSet = ProcSys.GetActiveCardSet(),
             --[[!
@@ -286,6 +310,85 @@ function Main.create(tOptions)
         oScaled = oImage and wx.wxBitmap(oImage:Scale(tView.width, tView.height, wx.wxIMAGE_QUALITY_HIGH)) or nil;
         dCanvas:Refresh(false);
     end
+
+    local nStackSelected, nStackDrag;
+    local sStackContents = "";
+    local bStackRefreshing = false;
+    --[[!
+    @fqxn CFS.Windows.Main.Private.Functions.refreshStack
+    @desc Lists live source-row names in reverse draw order. The sizer allocates panel width only while a stack exists, then the ordinary canvas resize path rescales and recenters the artwork.
+    !]]
+    local function refreshStack()
+        local tLabels = {};
+        for nIndex = #tDataSession.stack, 1, -1 do
+            local nRow = tDataSession.stack[nIndex];
+            local tRow = tDataSession.base[nRow];
+            local sName = "Card";
+            for _, sHeader in ipairs(tDataSession.headers) do
+                if (sHeader:upper() == "NAME") then sName = tostring(tRow and tRow[sHeader] or "Card"); break; end
+            end
+            tLabels[#tLabels + 1] = {row = nRow, name = sName};
+        end
+        local tSignature = {};
+        for _, tLabel in ipairs(tLabels) do tSignature[#tSignature + 1] = tLabel.row..":"..#tLabel.name..":"..tLabel.name; end
+        local sContents = table.concat(tSignature, "|");
+        if (sContents ~= sStackContents) then
+            bStackRefreshing = true;
+            oStackList:DeleteAllItems();
+            for nIndex, tLabel in ipairs(tLabels) do
+                oStackList:InsertItem(nIndex - 1, tLabel.name);
+                oStackList:SetItem(nIndex - 1, 1, tostring(tLabel.row));
+                oStackList:SetItem(nIndex - 1, 2, "X");
+                if (tLabel.row == nStackSelected) then oStackList:SetItemState(nIndex - 1, wx.wxLIST_STATE_SELECTED, wx.wxLIST_STATE_SELECTED); end
+            end
+            sStackContents = sContents;
+            bStackRefreshing = false;
+        end
+        local nPosition = tDataSession.isStacked(nStackSelected);
+        if (not nPosition) then nStackSelected = nil; end
+        local bAvailable = not tDataSession.exporting and not tDataSession.editing;
+        tStackActions.Up:Enable(bAvailable and nPosition ~= nil and nPosition < #tDataSession.stack);
+        tStackActions.Down:Enable(bAvailable and nPosition ~= nil and nPosition > 1);
+        tStackActions.Remove:Enable(bAvailable and nPosition ~= nil);
+        local bShow = #tDataSession.stack > 0 and sPage == "Editor";
+        if (dStack:IsShown() ~= bShow) then
+            dStack:Show(bShow); dPanel:Layout(); resizeCanvas();
+        end
+    end
+    oStackList:Connect(wx.wxEVT_SIZE, function(oEvent)
+        oStackList:SetColumnWidth(0, math.max(70, oStackList:GetClientSize():GetWidth() - 70));
+        oEvent:Skip();
+    end);
+    oStackList:Connect(wx.wxEVT_COMMAND_LIST_ITEM_SELECTED, protect(function(oEvent)
+        if (bStackRefreshing) then return; end
+        nStackSelected = tDataSession.stack[#tDataSession.stack - oEvent:GetIndex()];
+        refreshStack();
+    end));
+    for sLabel, oButton in pairs(tStackActions) do
+        oButton:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
+            local nPosition = tDataSession.isStacked(nStackSelected);
+            if (not nPosition) then return; end
+            if (sLabel == "Remove") then tDataSession.changeStack("remove", nStackSelected);
+            else tDataSession.changeStack("move", nStackSelected, nPosition + (sLabel == "Up" and 1 or -1)); end
+        end));
+    end
+    oStackList:Connect(wx.wxEVT_COMMAND_LIST_BEGIN_DRAG, protect(function(oEvent)
+        if (tDataSession.exporting or tDataSession.editing) then return; end
+        nStackDrag = tDataSession.stack[#tDataSession.stack - oEvent:GetIndex()];
+        if (nStackDrag and not oStackList:HasCapture()) then oStackList:CaptureMouse(); end
+    end));
+    oStackList:Connect(wx.wxEVT_LEFT_UP, protect(function(oEvent)
+        local nIndex = oStackList:HitTest(oEvent:GetPosition());
+        if (nStackDrag) then
+            local nRow = nStackDrag; nStackDrag = nil;
+            if (oStackList:HasCapture()) then oStackList:ReleaseMouse(); end
+            if (nIndex >= 0) then tDataSession.changeStack("move", nRow, #tDataSession.stack - nIndex); end
+        elseif (nIndex >= 0 and oEvent:GetX() >= oStackList:GetColumnWidth(0) + oStackList:GetColumnWidth(1)) then
+            tDataSession.changeStack("remove", tDataSession.stack[#tDataSession.stack - nIndex]);
+        else oEvent:Skip(); end
+    end));
+    oStackList:Connect(wx.wxEVT_MOUSE_CAPTURE_LOST, function() nStackDrag = nil; end);
+    tDataSession.subscribe(refreshStack);
 
     --[[!
     @fqxn CFS.Windows.Main.Private.Functions.drawCanvas
@@ -320,7 +423,7 @@ function Main.create(tOptions)
         if (oScaled) then
             oDC:DrawBitmap(oScaled, tView.x, tView.y, true);
             if (bPrintOverlay and PrintOverlays.matches(tPrintProfile, nCardWidth, nCardHeight)) then
-                Forge.DrawOverlay(oDC, tPrintProfile, tView, nCardWidth, nCardHeight);
+                Forge.DrawOverlay(oDC, tPrintProfile, tView, nCardWidth, nCardHeight, tState.printOpacity);
             end
         end
 
@@ -811,6 +914,7 @@ function Main.create(tOptions)
         local oGame = CFS.Game.GetActive();
 
         require("Windows.Options").show(dFrame, {
+            printOpacityChanged = function(nOpacity) tState.printOpacity = nOpacity; dCanvas:Refresh(false); end,
             category = sCategory,
             game = oGame, cardSet = ProcSys.GetActiveCardSet(), state = tState,
             --[[!
@@ -1077,6 +1181,7 @@ function Main.create(tOptions)
     local function openOptions(sCategory)
         local oGame = CFS.Game.GetActive();
         require("Windows.Options").show(dFrame, {
+            printOpacityChanged = function(nOpacity) tState.printOpacity = nOpacity; dCanvas:Refresh(false); end,
             game = oGame, cardSet = ProcSys.GetActiveCardSet(), state = tState, category = type(sCategory) == "string" and sCategory or nil,
             --[[!
             @fqxn CFS.Windows.Main.Private.Functions.changed3
@@ -1189,6 +1294,7 @@ function Main.create(tOptions)
         assert(sName == "Welcome" or sName == "Editor", "Unknown Main page.");
         sPage = sName;
         oControls:ShowItems(sPage == "Editor");
+        refreshStack();
         dCoordinates:Show(sPage == "Editor"); positionCoordinates();
         oWelcomeLinks:ShowItems(sPage == "Welcome");
 
@@ -1235,7 +1341,7 @@ function Main.create(tOptions)
     dFrame:Connect(oRenderTimer:GetId(), wx.wxEVT_TIMER, protect(function()
         ProcSys.OnTimer();
         local bRendered = false;
-        if (Forge and bDataLoaded and not tDataSession.editing) then
+        if (Forge and bDataLoaded and not tDataSession.editing and not tDataSession.exporting) then
             local bOK, vResult = xpcall(Forge.OnTimer, debug.traceback);
             if (bOK) then bRendered = vResult;
             else require("Errors").report(vResult, true); end
@@ -1335,7 +1441,7 @@ function Main.create(tOptions)
     if (WindowState.isOpen("Log")) then dLog.Show(); end
     Log.Note("Main window ready: Welcome.");
 
-    return {frame = dFrame, canvas = dCanvas, state = tState, view = tView, menus = tMenus,
+    return {frame = dFrame, canvas = dCanvas, stackPanel = dStack, stackList = oStackList, stackActions = tStackActions, state = tState, view = tView, menus = tMenus,
         applyClick = applyClick, resize = resizeCanvas, copyText = copyText,
         showPage = showPage, getPage = function() return sPage; end, menuItems = tMenuItems,
         coordinatePanel = dCoordinates, coordinateDivider = oCoordinateDivider, guides = oGuides, coordinates = oCoordinates, negativeCoordinates = oNegativeCoordinates, dataSession = tDataSession, loadCardSet = loadCardSet};

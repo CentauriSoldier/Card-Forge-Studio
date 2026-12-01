@@ -198,11 +198,11 @@ function CSV.create(tHeaders, tBase, fRowProc, tCodeColumns, UserEnv, fProgress)
 
     --[[!
     @fqxn CFS.Modules.ProcSys.CSV.Data.select
-    @desc Builds the selected render row using code return values and publishes it to UserEnv and Forge.
+    @desc Builds the selected render row using current code return values and publishes it to UserEnv and Forge. A silent temporary selection does not dirty preview state.
     @param any nRow Row.
     @vis public
     !]]
-    function tData.select(nRow)
+    function tData.select(nRow, bSilent)
         local tFinalRow = assert(tData.final[nRow]);
         local tRenderRow = {};
         for _, sHeader in ipairs(tHeaders) do
@@ -214,8 +214,26 @@ function CSV.create(tHeaders, tBase, fRowProc, tCodeColumns, UserEnv, fProgress)
         end
         local tRow = rowView(tRenderRow, nRow);
         UserEnv.ProcSysUpdateRoot({_tRow = tRow});
-        Forge.SetActiveRow(tRow);
+        Forge.SetActiveRow(tRow, bSilent);
 
+    end
+
+    --[[!
+    @fqxn CFS.Modules.ProcSys.CSV.Data.withRow
+    @desc Runs one draw or export with current processed values and code returns. Restores both row environments after success or failure without requesting preview redraws, including when the previous row was nil.
+    @param number nRow Source row to render.
+    @param function fAction Drawing or export action.
+    !]]
+    function tData.withRow(nRow, fAction)
+        local wUser = UserEnv.Get();
+        local tOldRow, tOldActive = wUser._tRow, Forge.GetActiveRow();
+        local bOK, sError = xpcall(function()
+            tData.select(nRow, true);
+            fAction();
+        end, debug.traceback);
+        wUser._tRow = tOldRow;
+        Forge.SetActiveRow(tOldActive, true);
+        assert(bOK, sError);
     end
 
     local nLastProgress = os.clock();

@@ -70,24 +70,19 @@ function DataGrid.create(tSession, bFinal)
     @vis private
     !]]
     local function readableButton(sLabel)
-        local oFont = wx.wxSystemSettings.GetFont(wx.wxSYS_DEFAULT_GUI_FONT);
-        --[[!
-        @fqxn CFS.Windows.DataGrid.Private.Functions.bitmap
-        @desc Draws the button label into a padded bitmap using the requested text color.
-        @param any sColor Color.
-        @vis private
-        !]]
-        local function bitmap(sColor)
-            local oDC = wx.wxMemoryDC(); oDC:SetFont(oFont);
-            local nWidth, nHeight = oDC:GetTextExtent(sLabel);
-            local oBitmap = wx.wxBitmap(nWidth + 12, nHeight + 8, 32);
-            oDC:SelectObject(oBitmap); oDC:SetBackground(wx.wxBrush(wx.wxSystemSettings.GetColour(wx.wxSYS_COLOUR_BTNFACE))); oDC:Clear();
-            oDC:SetTextForeground(wx.wxColour(sColor)); oDC:DrawText(sLabel, 6, 4);
-            oDC:SelectObject(wx.wxNullBitmap); oDC:delete(); return oBitmap;
-        end
-        local oButton = wx.wxBitmapButton(dPanel, wx.wxID_ANY, bitmap("#202020"));
-        oButton:SetBitmapDisabled(bitmap("#777777")); oButton:SetLabel(sLabel); oButton:SetName(sLabel); oButton:SetToolTip(sLabel);
+        local sIcon = sLabel:gsub("[^%w]", "");
+        local pIcons = assert(debug.getinfo(1, "S").source:match("^@(.+[/\\])")).."../../Images/Controls/";
+        local oBitmap = wx.wxBitmap(pIcons..sIcon..".png", wx.wxBITMAP_TYPE_PNG);
+        local oDisabled = wx.wxBitmap(pIcons..sIcon.."Disabled.png", wx.wxBITMAP_TYPE_PNG);
+        assert(oBitmap:IsOk() and oDisabled:IsOk(), "Cannot load control icon: "..sIcon);
+        local oButton = wx.wxBitmapButton(dPanel, wx.wxID_ANY, oBitmap);
+        oButton:SetBitmapDisabled(oDisabled);
+        oButton:SetLabel(sLabel); oButton:SetName(sLabel); oButton:SetToolTip(sLabel);
         return oButton;
+    end
+    local tStackButtons = {};
+    for _, sLabel in ipairs({"Stack", "Unstack", "Unstack All", "Redraw Stack"}) do
+        tStackButtons[sLabel] = readableButton(sLabel);
     end
     local oNew          = readableButton("New");
     local oColumns      = readableButton("Columns...");
@@ -107,6 +102,8 @@ function DataGrid.create(tSession, bFinal)
     local nLastSelected = nil;
     local tCellValues   = {};
     local oScrollTimer;
+    local oTextEditTimer = wx.wxTimer(dFrame, wx.wxNewId());
+    local tDoubleClickText;
     local sExportStatus = "";
     local unregisterExportStatus;
 
@@ -147,6 +144,9 @@ function DataGrid.create(tSession, bFinal)
     end
 
     oActionLine:Add(oLeftActions, 0); oActionLine:AddStretchSpacer();
+    oExportActions:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxALL, 6);
+    for _, sLabel in ipairs({"Stack", "Unstack", "Unstack All", "Redraw Stack"}) do oExportActions:Add(tStackButtons[sLabel], 0, wx.wxALL, 4); end
+    oExportActions:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxALL, 6);
     oExportActions:Add(oExportType, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxALL, 4);
     oExportActions:Add(oExportOptions, 0, wx.wxALL, 4);
     oExportActions:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxALL, 6);
@@ -189,6 +189,50 @@ function DataGrid.create(tSession, bFinal)
             end
         end
     end
+
+    for sLabel, sAction in pairs({Stack = "add", Unstack = "remove", ["Unstack All"] = "clear", ["Redraw Stack"] = "redraw"}) do
+        tStackButtons[sLabel]:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
+            if (oGrid:IsCellEditControlEnabled()) then oGrid:SaveEditControlValue(); oGrid:DisableCellEditControl(); end
+            tSession.changeStack(sAction);
+        end));
+    end
+
+    --[[!
+    @fqxn CFS.Windows.DataGrid.Private.Functions.paintRowLabels
+    @desc Paints only the native row-label window, retaining grid scrolling and click handling. Stacked source rows have an accent and the same Stack SVG raster as the toolbar; cell colors remain untouched.
+    !]]
+    local oRowLabels = oGrid:GetGridRowLabelWindow();
+    local pStackIcon = assert(debug.getinfo(1, "S").source:match("^@(.+[/\\])")).."../../Images/Controls/StackSmall.png";
+    local oStackIcon = wx.wxBitmap(pStackIcon, wx.wxBITMAP_TYPE_PNG);
+    assert(oStackIcon:IsOk(), "Cannot load stack row indicator.");
+    oRowLabels:Connect(wx.wxEVT_PAINT, protect(function()
+        local oDC = wx.wxPaintDC(oRowLabels);
+        local tColors = GridStyle.get();
+        local oBackground = wx.wxBrush(wx.wxColour(tColors.index));
+        local oAccent = wx.wxBrush(wx.wxColour("#B9DDF7"));
+        local oBorder = wx.wxPen(wx.wxColour(tColors.indexText), 1, wx.wxPENSTYLE_SOLID);
+        oDC:SetBackground(oBackground); oDC:Clear();
+        oDC:SetFont(oGrid:GetLabelFont()); oDC:SetPen(oBorder);
+        local nWidth, nHeight = oRowLabels:GetClientSize():GetWidth(), oRowLabels:GetClientSize():GetHeight();
+        if (oGrid:GetNumberCols() > 0) then
+            for nVisible, nSource in ipairs(tSession.visible) do
+                local oRect = oGrid:CellToRect(nVisible - 1, 0);
+                local nX, nY = oGrid:CalcScrolledPosition(0, oRect:GetY());
+                local nRowHeight = oGrid:GetRowSize(nVisible - 1);
+                if (nY + nRowHeight >= 0 and nY < nHeight) then
+                    local bStacked = tSession.isStacked(nSource) ~= nil;
+                    oDC:SetBrush(bStacked and oAccent or oBackground);
+                    oDC:DrawRectangle(0, nY, nWidth, nRowHeight);
+                    oDC:SetTextForeground(wx.wxColour(bStacked and "#17344A" or tColors.indexText));
+                    local sLabel = tostring(nSource);
+                    local nTextWidth, nTextHeight = oDC:GetTextExtent(sLabel);
+                    oDC:DrawText(sLabel, math.max(20, math.floor((nWidth - nTextWidth) / 2)), nY + math.floor((nRowHeight - nTextHeight) / 2));
+                    if (bStacked) then oDC:DrawBitmap(oStackIcon, 3, nY + math.floor((nRowHeight - 14) / 2), true); end
+                end
+            end
+        end
+        oDC:delete(); oBorder:delete(); oAccent:delete(); oBackground:delete();
+    end));
 
     local oGridWindow = oGrid:GetGridWindow();
     local sToolTip = "";
@@ -319,7 +363,10 @@ function DataGrid.create(tSession, bFinal)
 
         for nRow = nRows + 1, #tCellValues do tCellValues[nRow] = nil; end
 
-        if (bViewChanged or bHeadersChanged) then oGrid:ClearSelection(); end
+        if (bViewChanged or bHeadersChanged or nSelected == nil) then oGrid:ClearSelection(); end
+        oGrid:SetCellHighlightPenWidth(nSelected == nil and 0 or 2);
+        oGrid:SetCellHighlightROPenWidth(nSelected == nil and 0 or 1);
+        oRowLabels:Refresh(false);
 
         -- Shared source identity remains correct after sorting and filtering.
         if ((bViewChanged or bHeadersChanged or nSelected ~= nLastSelected) and nSelected and nColumns > 0) then
@@ -357,6 +404,12 @@ function DataGrid.create(tSession, bFinal)
         end
         tLastVisible, tLastHeaders = tSession.visible, tSession.headers;
 
+        local bStackAvailable = #tSession.headers > 0 and not tSession.editing and not tSession.exporting;
+        local bStacked = tSession.isStacked(tSession.selected) ~= nil;
+        tStackButtons.Stack:Enable(bStackAvailable and tSession.selected ~= nil and not bStacked);
+        tStackButtons.Unstack:Enable(bStackAvailable and bStacked);
+        tStackButtons["Unstack All"]:Enable(bStackAvailable and #tSession.stack > 0);
+        tStackButtons["Redraw Stack"]:Enable(bStackAvailable and (#tSession.stack > 0 or tSession.previewRow ~= nil));
         local sHeader = tSession.headers[tSession.column];
         oEditCode:Enable(not bFinal and tSession.selected ~= nil and
             sHeader ~= nil and tSession.codeColumns[sHeader] ~= nil and type(tSession.options.onEdit) == "function");
@@ -392,7 +445,7 @@ function DataGrid.create(tSession, bFinal)
                 for nColumn = 0, oGrid:GetNumberCols() - 1 do if (oGrid:IsInSelection(nVisible - 1, nColumn)) then bSelected = true; break; end end
                 if (bSelected) then tRows[#tRows + 1] = nRow; end
             end
-            if (#tRows == 0 and oGrid:GetGridCursorRow() >= 0) then local nRow = tSession.visible[oGrid:GetGridCursorRow() + 1]; if (nRow) then tRows[1] = nRow; end end
+            if (#tRows == 0 and tSession.selected and oGrid:GetGridCursorRow() >= 0) then local nRow = tSession.visible[oGrid:GetGridCursorRow() + 1]; if (nRow) then tRows[1] = nRow; end end
         end
         return tRows;
     end
@@ -484,6 +537,23 @@ function DataGrid.create(tSession, bFinal)
             sortHeader(oEvent:GetCol());
         end
     end));
+    oGrid:Connect(wx.wxEVT_GRID_CELL_LEFT_CLICK, protect(function(oEvent)
+        if (bRefreshing) then return; end
+        tDoubleClickText = nil;
+        oTextEditTimer:Stop();
+        local nRow, nColumn = oEvent:GetRow(), oEvent:GetCol();
+        local nSource = tSession.visible[nRow + 1];
+        if (not nSource) then return; end
+        if (oGrid:IsCellEditControlEnabled()) then
+            oGrid:SaveEditControlValue();
+            oGrid:DisableCellEditControl();
+        end
+        tSession.select(nSource, nColumn + 1);
+        oGrid:SetGridCursor(nRow, nColumn);
+        oGrid:ClearSelection();
+        oGrid:SelectRow(nRow);
+        -- Consume this click: native handling would reopen the newly current cell's editor.
+    end));
     oGrid:Connect(wx.wxEVT_GRID_SELECT_CELL, protect(function(oEvent)
         if (not bRefreshing) then
             local nSource = tSession.visible[oEvent:GetRow() + 1];
@@ -527,13 +597,49 @@ function DataGrid.create(tSession, bFinal)
         assert(bOK, sResult);
     end
 
+    --[[!
+    @fqxn CFS.Windows.DataGrid.Private.Functions.placeDoubleClickCaret
+    @desc After native editor initialization, maps the saved double-click screen point into the text control and collapses selection at its native hit-test position. Other editor types and keyboard activation retain native behavior.
+    @vis private
+    !]]
+    local function placeDoubleClickCaret()
+        local tClick = tDoubleClickText;
+        tDoubleClickText = nil;
+        if (bClosed or not tClick or not oGrid:IsCellEditControlEnabled()) then return; end
+        if (oGrid:GetGridCursorRow() ~= tClick.row or oGrid:GetGridCursorCol() ~= tClick.column) then return; end
+        -- Native BeginEdit focuses its control; do not acquire a GC-managed editor reference.
+        local oControl = wx.wxWindow.FindFocus();
+        if (not oControl or oControl:GetParent() ~= oGrid:GetGridWindow() or
+            not oControl:IsKindOf(wx.wxClassInfo.FindClass("wxTextCtrl"))) then return; end
+        local oText = oControl:DynamicCast("wxTextCtrl");
+        local nResult, nPosition = oText:HitTestPos(oText:ScreenToClient(tClick.screen));
+        if (nResult ~= wx.wxTE_HT_UNKNOWN and nPosition and nPosition >= 0) then
+            oText:SetSelection(nPosition, nPosition);
+        end
+    end
+    dFrame:Connect(oTextEditTimer:GetId(), wx.wxEVT_TIMER, protect(placeDoubleClickCaret));
+    oGrid:Connect(wx.wxEVT_GRID_EDITOR_SHOWN, function(oEvent)
+        if (tDoubleClickText) then oTextEditTimer:Start(1, true); end
+        oEvent:Skip();
+    end);
+    oGrid:Connect(wx.wxEVT_GRID_EDITOR_HIDDEN, function(oEvent)
+        tDoubleClickText = nil;
+        oTextEditTimer:Stop();
+        oEvent:Skip();
+    end);
+
     oEditCode:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(editCode));
     oGrid:Connect(wx.wxEVT_GRID_CELL_LEFT_DCLICK, protect(function(oEvent)
+        tDoubleClickText = nil;
         local sHeader = tSession.headers[oEvent:GetCol() + 1];
         if (not bFinal and tSession.codeColumns[sHeader] ~= nil) then
             tSession.select(tSession.visible[oEvent:GetRow() + 1], oEvent:GetCol() + 1);
             editCode();
         else
+            if (not bFinal and not oGrid:IsReadOnly(oEvent:GetRow(), oEvent:GetCol()) and
+                INIFile.GetValue(FS.AppCFG, "Grids", "DoubleClickTextEditing") == "caret") then
+                tDoubleClickText = {row = oEvent:GetRow(), column = oEvent:GetCol(), screen = oGrid:ClientToScreen(oEvent:GetPosition())};
+            end
             oEvent:Skip();
         end
     end));
@@ -556,6 +662,7 @@ function DataGrid.create(tSession, bFinal)
         end));
     end
     dFrame:Connect(wx.wxEVT_CLOSE_WINDOW, function(oEvent)
+        tDoubleClickText = nil; oTextEditTimer:Stop();
         if (oEvent:CanVeto()) then dFrame:Hide(); oEvent:Veto();
         else bClosed = true; oScrollTimer:Stop(); oWindowState.close(); oEvent:Skip(); end
     end);
@@ -641,7 +748,7 @@ function DataGrid.create(tSession, bFinal)
     GridStyle.subscribe(refresh);
     refresh();
 
-    return {frame = dFrame, grid = oGrid, search = oSearch,
+    return {frame = dFrame, grid = oGrid, search = oSearch, stackButtons = tStackButtons,
         filterColumn = oFilterColumn, filterText = oFilterText, sort = oSort,
         exportType = oExportType, exportOptions = oExportOptions, exportButtons = tExportButtons, exportRows = exportRows, descending = oDescending, editCode = editCode, sortHeader = sortHeader,
         --[[!
@@ -655,7 +762,7 @@ function DataGrid.create(tSession, bFinal)
         @desc Closes the data window through its native close handling.
         @vis private
         !]]
-        close = function() if (unregisterExportStatus) then unregisterExportStatus(); end oScrollTimer:Stop(); oWindowState.close(); bClosed = true; dFrame:Destroy(); end};
+        close = function() if (unregisterExportStatus) then unregisterExportStatus(); end oTextEditTimer:Stop(); oScrollTimer:Stop(); oWindowState.close(); bClosed = true; dFrame:Destroy(); end};
 end
 
 return DataGrid;

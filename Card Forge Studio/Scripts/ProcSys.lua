@@ -165,6 +165,7 @@ end
 !]]
 function ProcSys.BindSession(tSession)
     _tSession = tSession;
+    tSession.options.onPreviewChanged = function() Forge.RequestCardRedraw(); end
 
     -- Export status state shared by the bound grid windows.
     local sExportStatus     = "";
@@ -230,9 +231,7 @@ function ProcSys.BindSession(tSession)
     tSession.options.onEdit = function(nRow, sHeader, sValue)
         local tResult = assert(_tData, "No card set is loaded.").edit(nRow, sHeader, sValue);
 
-        if (tSession.selected == nRow) then
-            _tData.select(nRow);
-        end
+        if (tSession.previewRow == nRow or tSession.isStacked(nRow)) then Forge.RequestCardRedraw(); end
 
         return tResult;
     end
@@ -254,7 +253,6 @@ function ProcSys.BindSession(tSession)
 
         local service   = require("Exporter").get(tSettings.type);
         local tContext  = tSession.options.exportContext();
-        local nRestore  = _nSelectedRow;
 
         -- Shared busy state blocks both grids; cleanup runs after every export outcome.
         tSession.exporting = true;
@@ -264,8 +262,7 @@ function ProcSys.BindSession(tSession)
             local tPlan = service.plan(tRows, tSettings, tContext.names, #_tData.final, tContext.width, tContext.height, tContext);
 
             return service.run(pDirectory, tPlan, function(nRow, sFace, pFile)
-                _tData.select(nRow);
-                service.render(sFace, pFile, tSettings.scale or 100);
+                _tData.withRow(nRow, function() service.render(sFace, pFile, tSettings.scale or 100); end);
             end, function(sPhase, nDone, nTotal, tFile)
                 local sCard         = tFile and tFile.row and (" | Row "..tFile.row.." - "..tContext.names[tFile.row].." | "..tFile.face) or "";
                 local nCompleted    = sPhase == "Writing" and (nTotal + nDone) or nDone;
@@ -275,12 +272,8 @@ function ProcSys.BindSession(tSession)
             end);
         end, debug.traceback);
 
-        local bRestored, sRestoreError = pcall(function()
-            if (nRestore) then _tData.select(nRestore); end
-        end);
         tSession.exporting = false;
         tSession.refresh();
-        if (bOK and not bRestored) then bOK, nCount = false, sRestoreError; end
 
         if (not bOK) then
 
@@ -310,9 +303,7 @@ function ProcSys.BindSession(tSession)
             tSession.final[nRow][sHeader] = tostring(tFinalRow[sHeader] or "");
         end
 
-        if (tSession.selected == nRow) then
-            _tData.select(nRow);
-        end
+        if (tSession.previewRow == nRow or tSession.isStacked(nRow)) then Forge.RequestCardRedraw(); end
 
         tSession.refresh();
     end
@@ -335,17 +326,17 @@ function ProcSys.BindSession(tSession)
     end
 
 
-    -- Keep the renderer's active row in sync with grid selection.
+    -- Grid selection and the temporary preview composition are independent.
     --[[!
     @fqxn CFS.Modules.ProcSys.Private.Functions.tSession_options_onSelection
-    @desc Updates the selected source row and drawing environment when selection changes.
+    @desc Tracks grid selection separately from preview state. Selecting a stacked card does not redraw, reorder, or replace the temporary unstacked preview.
     @param any nRow Row.
     @vis private
     !]]
     tSession.options.onSelection = function(nRow)
         if (_tData and _nSelectedRow ~= nRow) then
             _nSelectedRow = nRow;
-            _tData.select(nRow);
+            if (nRow and not tSession.isStacked(nRow)) then _tData.select(nRow); end
         end
     end
 
@@ -353,13 +344,13 @@ function ProcSys.BindSession(tSession)
     -- Reload saved structural changes and restore a valid card selection.
     --[[!
     @fqxn CFS.Modules.ProcSys.Private.Functions.tSession_options_onReloadStructure
-    @desc Reloads the active set after structural changes and restores a valid previous row selection.
+    @desc Reloads saved in-Studio column changes, preserving the stack and temporary preview because this operation retains source-row order. Restores a valid previous grid selection.
     @vis private
     !]]
     tSession.options.onReloadStructure = function()
         local nSelected = tSession.selected;
 
-        ProcSys.LoadCardSet(_oActiveCardSet);
+        ProcSys.LoadCardSet(_oActiveCardSet, nil, true);
 
         if (nSelected and tSession.base[nSelected]) then
             tSession.select(nSelected, 1);
@@ -487,6 +478,7 @@ function ProcSys.BindSession(tSession)
         local tCandidate = _tData.rebuild(tHeaders, tBase, tCodes);
 
         _tData = tCandidate;
+        Forge.RequestCardRedraw();
         require("Autocomplete").SetHeaders(tCandidate.headers);
         _nSelectedRow = nil;
 
@@ -544,9 +536,10 @@ end
 @param CardSet oCardSet Card set to activate.
 @param function|nil fProgress Optional processing progress callback.
 @return table tData Processed CSV model.
-@note Requires an active game and refuses to replace an active code-editing session.
+@param boolean bPreserveStack Internal saved-column reload flag; only valid when source-row order is unchanged.
+@note Requires an active game and refuses to replace an active code-editing session. Ordinary loads and accepted external CSV reloads clear all temporary stack entries.
 !]]
-function ProcSys.LoadCardSet(oCardSet, fProgress)
+function ProcSys.LoadCardSet(oCardSet, fProgress, bPreserveStack)
     assert(_oActiveGame, "Load a game first.");
     assert(not (_tSession and _tSession.editing), "Finish code editing first.");
 
@@ -633,7 +626,7 @@ function ProcSys.LoadCardSet(oCardSet, fProgress)
     local tData = CSV.create(tHeaders, tBase, fRowProc, tCodeColumns, UserEnv, fProgress);
 
     if (_tSession) then
-        _tSession.setData(tHeaders, tBase, tData.final, tCodeColumns);
+        _tSession.setData(tHeaders, tBase, tData.final, tCodeColumns, bPreserveStack);
     end
 
     _tData, _oActiveCardSet   = tData, oCardSet;
@@ -644,11 +637,21 @@ function ProcSys.LoadCardSet(oCardSet, fProgress)
     captureWatchFiles();
     CFS.Log.Note("Card set loaded: "..oCardSet.GetName().." ("..#tBase.." rows).");
 
-    _nSelectedRow = #tBase > 0 and 1 or nil;
-
-    if (_nSelectedRow) then
-        tData.select(_nSelectedRow);
-    end
+    _nSelectedRow = not bPreserveStack and #tBase > 0 and 1 or nil;
+    if (_tSession and not bPreserveStack) then _tSession.previewRow = _nSelectedRow; end
+    Forge.SetActiveRow(nil, true);
+    Forge.SetPreviewRenderer(function(fDrawCard)
+        if (_tSession) then
+            for _, nRow in ipairs(_tSession.stack) do
+                if (_tData.final[nRow]) then _tData.withRow(nRow, fDrawCard); end
+            end
+            local nRow = _tSession.previewRow;
+            if (nRow and _tData.final[nRow]) then _tData.withRow(nRow, fDrawCard); end
+        elseif (_nSelectedRow) then
+            _tData.withRow(_nSelectedRow, fDrawCard);
+        end
+    end);
+    if (_nSelectedRow) then tData.select(_nSelectedRow); end
 
     require("Autocomplete").SetHeaders(tHeaders);
     require("Autocomplete").Flush();
@@ -660,13 +663,13 @@ end
 @fqxn CFS.Modules.ProcSys.Functions.OnTimer
 @pulsarlua function ProcSys.OnTimer
 @desc Applies queued file changes to the active data, user environment, metadata, and Forge renderer.
-@note Skips processing while busy or editing. External CSV reload follows the session policy; errors are logged and the busy flag is cleared.
+@note Skips processing while busy, exporting, or editing. Accepted external CSV reload clears the temporary preview stack because CSV records have no persistent row IDs; outside edits cannot safely preserve source-row identity. Declined reload preserves the composition and current data. Errors are logged and the busy flag is cleared.
 !]]
 function ProcSys.OnTimer()
     if (not _bLiveBusy and not (_tSession and (_tSession.editing or _tSession.exporting))) then
         require("Autocomplete").Flush();
     end
-    if (_bLiveBusy or (_tSession and _tSession.editing) or next(_tLiveChanges) == nil) then
+    if (_bLiveBusy or (_tSession and (_tSession.editing or _tSession.exporting)) or next(_tLiveChanges) == nil) then
         return;
     end
     _bLiveBusy = true;
@@ -823,12 +826,6 @@ function ProcSys.OnTimer()
             Forge.SetDrawBackFunction(runFile(FS.CardSet.DrawBack));
         end
 
-        local nRow = _tSession and _tSession.selected or 1;
-
-        if (nRow and _tData.final[nRow]) then
-            _tData.select(nRow);
-        end
-
         Forge.RequestCardRedraw();
         CFS.Log.Note("Live card scripts or styles updated.");
 
@@ -862,6 +859,7 @@ function ProcSys.PrepGame(oGame)
 
     require("Autocomplete").SetActive(true);
     require("Autocomplete").Flush();
+    if (_tSession) then _tSession.setData({}, {}, {}, {}); end
     _oActiveGame                        = oGame;
     _oActiveCardSet, _tData, _nSelectedRow = false, nil, nil;
     _pActiveCSV, _pActiveBackup, _sCSVOriginal = nil, nil, nil;

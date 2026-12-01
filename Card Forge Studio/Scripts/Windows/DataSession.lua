@@ -45,6 +45,8 @@ function DataSession.create(tOptions)
         sortColumn      = "",
         descending      = false,
         selected        = nil,
+        stack           = {},
+        previewRow      = nil,
         column          = 1,
         editing         = false,
         dirty           = false,
@@ -171,14 +173,15 @@ function DataSession.create(tOptions)
 
     --[[!
     @fqxn CFS.Windows.DataSession.Session.setData
-    @desc Copies matching base/final rows, resets selection and filters, and rejects reload during code editing.
+    @desc Copies matching base/final rows, resets selection and filters, and rejects reload during code editing. Clears temporary composition on replacement; known in-Studio structural operations may preserve surviving source indices.
     @vis public
     @param any tHeaders Ordered column headers.
     @param any tBase Base.
     @param any tFinal Final.
     @param any tCodeColumns Code columns.
+    @param boolean bPreserveStack Preserve source indices only for known operations that do not move existing rows.
     !]]
-    function tSession.setData(tHeaders, tBase, tFinal, tCodeColumns)
+    function tSession.setData(tHeaders, tBase, tFinal, tCodeColumns, bPreserveStack)
         assert(not tSession.editing, "Cannot reload data during code editing.");
         assert(#tBase == #tFinal, "Base and final row counts must match.");
         tSession.headers, tSession.base, tSession.final = {}, {}, {};
@@ -196,6 +199,14 @@ function DataSession.create(tOptions)
             end
         end
 
+        if (not bPreserveStack) then
+            tSession.stack, tSession.previewRow = {}, nil;
+        else
+            for nIndex = #tSession.stack, 1, -1 do
+                if (not tSession.base[tSession.stack[nIndex]]) then table.remove(tSession.stack, nIndex); end
+            end
+            if (not tSession.base[tSession.previewRow]) then tSession.previewRow = nil; end
+        end
         tSession.codeColumns = tCodeColumns or {};
         tSession.selected, tSession.column, tSession.dirty = nil, 1, false;
         tSession.search, tSession.filterColumn, tSession.filterText, tSession.sortColumn = "", "", "", "";
@@ -204,22 +215,72 @@ function DataSession.create(tOptions)
 
     --[[!
     @fqxn CFS.Windows.DataSession.Session.select
-    @desc Selects an existing source row and column and notifies views and the optional selection callback.
+    @desc Selects a source row and column, or clears selection for nil. Stacked rows leave the temporary preview unchanged. Notifies both grids and the optional selection callback.
     @vis public
     @param any nSourceRow Original source-row index.
     @param any nColumn Column.
     !]]
     function tSession.select(nSourceRow, nColumn)
-        assert(tSession.base[nSourceRow], "Selected source row is unavailable.");
+        assert(nSourceRow == nil or tSession.base[nSourceRow], "Selected source row is unavailable.");
+        nColumn = nColumn or 1;
 
         if (tSession.selected == nSourceRow and tSession.column == nColumn) then return; end
 
         tSession.selected, tSession.column = nSourceRow, nColumn;
+        if (nSourceRow and not tSession.isStacked(nSourceRow)) then tSession.previewRow = nSourceRow; end
         notify();
 
         if (tOptions.onSelection) then
             tOptions.onSelection(nSourceRow, nColumn);
         end
+    end
+
+    --[[!
+    @fqxn CFS.Windows.DataSession.Session.isStacked
+    @desc Returns the bottom-to-top stack position of a source row, or nil. Sorting and filtering never change this identity.
+    @param number nRow Source row.
+    !]]
+    function tSession.isStacked(nRow)
+        for nIndex, nSource in ipairs(tSession.stack) do
+            if (nSource == nRow) then return nIndex; end
+        end
+    end
+
+    --[[!
+    @fqxn CFS.Windows.DataSession.Session.changeStack
+    @desc Changes the temporary live preview composition. Add appends the selected card; remove never converts a removed card into a temporary preview. Clear preserves an independent temporary card. Redraw removes only the temporary card. Removing a selected stack entry or redrawing with an unstacked selection clears selection in both grids. Move uses bottom-to-top positions. Stack state is never saved.
+    @param string sAction Add, remove, clear, redraw, or move.
+    @param number nRow Optional source row, defaulting to selection.
+    @param number nPosition Destination position for move.
+    !]]
+    function tSession.changeStack(sAction, nRow, nPosition)
+        if (tSession.editing or tSession.exporting) then return; end
+        nRow = nRow or tSession.selected;
+        local nIndex = tSession.isStacked(nRow);
+        if (sAction == "add") then
+            if (not nRow or not tSession.base[nRow] or nIndex) then return; end
+            tSession.stack[#tSession.stack + 1] = nRow;
+            if (tSession.previewRow == nRow) then tSession.previewRow = nil; end
+        elseif (sAction == "remove") then
+            if (not nIndex) then return; end
+            table.remove(tSession.stack, nIndex);
+            if (tSession.selected == nRow) then tSession.select(nil); end
+        elseif (sAction == "clear") then
+            local bClearSelection = tSession.isStacked(tSession.selected) ~= nil;
+            tSession.stack = {};
+            if (bClearSelection) then tSession.select(nil); end
+        elseif (sAction == "redraw") then
+            tSession.previewRow = nil;
+            if (not tSession.isStacked(tSession.selected)) then tSession.select(nil); end
+        elseif (sAction == "move") then
+            if (not nIndex or not nPosition or nPosition < 1 or nPosition > #tSession.stack or nPosition == nIndex) then return; end
+            table.remove(tSession.stack, nIndex);
+            table.insert(tSession.stack, nPosition, nRow);
+        else
+            error("Unknown stack operation.", 2);
+        end
+        notify();
+        if (tOptions.onPreviewChanged) then tOptions.onPreviewChanged(); end
     end
 
     --[[!
@@ -254,7 +315,7 @@ function DataSession.create(tOptions)
         local nFirst = #tSession.base + 1;
         local tData  = tOptions.onStructure("cards", nCount);
 
-        tSession.setData(tData.headers, tData.base, tData.final, tData.codeColumns);
+        tSession.setData(tData.headers, tData.base, tData.final, tData.codeColumns, true);
         tSession.dirty = true;
         tSession.refresh();
         tSession.select(nFirst, 1);
@@ -274,7 +335,7 @@ function DataSession.create(tOptions)
         local nSelected = tSession.selected;
         local tData     = tOptions.onStructure(sAction, sHeader, sNewHeader);
 
-        tSession.setData(tData.headers, tData.base, tData.final, tData.codeColumns);
+        tSession.setData(tData.headers, tData.base, tData.final, tData.codeColumns, true);
         tSession.dirty = true;
         tSession.refresh();
 
