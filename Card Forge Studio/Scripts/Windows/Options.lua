@@ -86,6 +86,29 @@ local function metadata(sText, tValues)
 end
 
 --[[!
+@fqxn CFS.Windows.Options.Functions.precacheImages
+@desc Shows actual image discovery/loading progress until the configured budget pass finishes. The dialog is application-modal so cached resources cannot be changed by another user action during loading.
+@param any dParent Parent window.
+!]]
+function Options.precacheImages(dParent)
+    local Forge = require("Forge");
+    local tState = Forge.GetImageCacheState();
+    if (not tState.enabled or tState.finished) then return; end
+    local dProgress = wx.wxProgressDialog("Precaching card-set images", "Discovering images...", 100, dParent,
+        wx.wxPD_APP_MODAL + wx.wxPD_AUTO_HIDE + wx.wxPD_ELAPSED_TIME);
+    local bOK, sError = xpcall(function()
+        Forge.PrecacheImages(function(tCache)
+            local nProgress = tCache.finished and 100 or math.min(99, math.floor(tCache.processed * 100 / math.max(1, tCache.discovered)));
+            local sPhase = tCache.scanning and "Discovering images" or tCache.finished and "Finished within budget" or tCache.status;
+            dProgress:Update(nProgress, string.format("%s\n%d images cached; %.2f / %.2f GB\n%d of %d discovered files checked; %d inaccessible/rejected, %d unreadable",
+                sPhase, tCache.count, tCache.bytes / 1000000000, tCache.budget / 1000000000, tCache.processed, tCache.discovered, tCache.missing, tCache.failed));
+        end);
+    end, debug.traceback);
+    dProgress:Destroy();
+    assert(bOK, sError);
+end
+
+--[[!
 @fqxn CFS.Windows.Options.Functions.create
 @pulsarlua function Options.create
 @desc Creates application, Forge, game, and card-set options with staged metadata changes and protected Apply handling.
@@ -94,6 +117,8 @@ end
 !]]
 function Options.create(dParent, tContext)
     tContext = tContext or {};
+    local Forge = require("Forge");
+    local updateImageMemory;
     local dDialog = wx.wxDialog(dParent, wx.wxID_ANY, "Options", wx.wxDefaultPosition, wx.wxSize(880, 640),
         wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER);
     dDialog:SetMinSize(wx.wxSize(720, 520));
@@ -447,10 +472,89 @@ function Options.create(dParent, tContext)
         end
         tFiles[#tFiles + 1] = {name = sTitle, path = pInfo, kind = "ini"};
         local tInfo = {index = #tFiles};
+        local oCardBook;
+        if (bCardSet) then
+            oCardBook = wx.wxNotebook(dInfo, wx.wxID_ANY);
+            oInfo:Add(oCardBook, 1, wx.wxEXPAND);
+            local dDetails = wx.wxPanel(oCardBook, wx.wxID_ANY);
+            local oDetails = wx.wxBoxSizer(wx.wxVERTICAL); dDetails:SetSizer(oDetails);
+            oCardBook:AddPage(dDetails, "Details");
+            dInfo, oInfo = dDetails, oDetails;
+        end
         tInfo.name = field(dInfo, oInfo, "Name", INIFile.GetValue(pInfo, "SETTINGS", "Name"));
         if (bCardSet) then
             tInfo.width = field(dInfo, oInfo, "Card width (pixels)", INIFile.GetValue(pInfo, "SETTINGS", "CardWidth"));
             tInfo.height = field(dInfo, oInfo, "Card height (pixels)", INIFile.GetValue(pInfo, "SETTINGS", "CardHeight"));
+
+            local dImages = wx.wxScrolledWindow(oCardBook, wx.wxID_ANY);
+            dImages:SetScrollRate(0, 12);
+            local oImages = wx.wxBoxSizer(wx.wxVERTICAL);
+            tControls.imagePrecache = check(dImages, oImages, "Enable image precaching",
+                Forge.GetImagePrecacheSettings().enabled);
+            local tImageSettings = Forge.GetImagePrecacheSettings();
+            local nSavedGB = tImageSettings.gb;
+            local tMemory = Forge.GetImageCacheState();
+            local nMaximum = math.min(2147483647, math.max(1, math.ceil(nSavedGB * 10), math.floor(((tMemory.available or math.max(10000000000, nSavedGB * 2000000000)) + tMemory.bytes) / 100000000)));
+            local oImageBudgetLabel = wx.wxStaticText(dImages, wx.wxID_ANY, "");
+            tControls.imagePrecacheGB = wx.wxSlider(dImages, wx.wxID_ANY, math.floor(nSavedGB * 10 + 0.5), 0, nMaximum);
+            local oImageMemory = wx.wxStaticText(dImages, wx.wxID_ANY, "");
+            updateImageMemory = function()
+                local tState = Forge.GetImageCacheState();
+                oImageBudgetLabel:SetLabel(string.format("Image-cache budget: %.1f GB", tControls.imagePrecacheGB:GetValue() / 10));
+                local sAvailable = tState.available and string.format("%.2f GB", tState.available / 1000000000) or "unavailable (slider range is not system capacity)";
+                oImageMemory:SetLabel(string.format("Available system memory now: %s\nEstimated image cache: %.2f GB (%d images)\n%s",
+                    sAvailable, tState.bytes / 1000000000, tState.count, tState.status));
+                oImageMemory:Wrap(480);
+                tControls.imagePrecacheGB:Enable(tControls.imagePrecache:GetValue());
+                oImages:FitInside(dImages); dImages:Layout();
+            end
+            oImages:Add(oImageBudgetLabel, 0, wx.wxBOTTOM, 6);
+            oImages:Add(tControls.imagePrecacheGB, 0, wx.wxEXPAND + wx.wxBOTTOM, 14);
+            oImages:Add(oImageMemory, 0, wx.wxBOTTOM, 14);
+            oImages:Add(wx.wxStaticText(dImages, wx.wxID_ANY, "Folders to precache (including subfolders)"), 0, wx.wxBOTTOM, 6);
+            tControls.imagePrecacheFolders = wx.wxListBox(dImages, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(-1, 150), tImageSettings.folders, wx.wxLB_HSCROLL);
+            oImages:Add(tControls.imagePrecacheFolders, 1, wx.wxEXPAND + wx.wxBOTTOM, 6);
+            local oFolderButtons = wx.wxBoxSizer(wx.wxHORIZONTAL);
+            local oAddFolder = wx.wxButton(dImages, wx.wxID_ANY, "Add...");
+            local oBrowseFolder = wx.wxButton(dImages, wx.wxID_ANY, "Browse...");
+            local oRemoveFolder = wx.wxButton(dImages, wx.wxID_ANY, "Remove");
+            tControls.imagePrecacheAdd, tControls.imagePrecacheRemove = oAddFolder, oRemoveFolder;
+            tControls.imagePrecacheBrowse = oBrowseFolder;
+            oFolderButtons:Add(oAddFolder, 0, wx.wxRIGHT, 6);
+            oFolderButtons:Add(oBrowseFolder, 0, wx.wxRIGHT, 6); oFolderButtons:Add(oRemoveFolder, 0);
+            oImages:Add(oFolderButtons, 0, wx.wxBOTTOM, 10);
+            local function addImageFolder(pFolder)
+                local bOK, sRelative = pcall(FS.ResolvePrecachePath, pFolder, "directory");
+                if (not bOK) then wx.wxMessageBox(tostring(sRelative), "Cannot add precache folder", wx.wxOK + wx.wxICON_ERROR, dDialog); return; end
+                local sKey = package.config:sub(1, 1) == "\\" and sRelative:lower() or sRelative;
+                for nFolder = 0, tControls.imagePrecacheFolders:GetCount() - 1 do
+                    local sExisting = tControls.imagePrecacheFolders:GetString(nFolder);
+                    if (package.config:sub(1, 1) == "\\") then sExisting = sExisting:lower(); end
+                    if (sExisting == sKey) then return; end
+                end
+                tControls.imagePrecacheFolders:Append(sRelative);
+            end
+            oAddFolder:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+                local dFolder = wx.wxTextEntryDialog(dDialog, "Enter a game-relative VFS folder or a physical folder within this game's VFS root.", "Add precache folder", "");
+                if (dFolder:ShowModal() == wx.wxID_OK) then addImageFolder(dFolder:GetValue()); end
+                dFolder:Destroy();
+            end);
+            oBrowseFolder:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+                local dFolder = wx.wxDirDialog(dDialog, "Choose a folder within the active game's VFS root", FS.CardSet.Root, wx.wxDD_DEFAULT_STYLE);
+                if (dFolder:ShowModal() == wx.wxID_OK) then addImageFolder(dFolder:GetPath()); end
+                dFolder:Destroy();
+            end);
+            oRemoveFolder:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+                local nFolder = tControls.imagePrecacheFolders:GetSelection();
+                if (nFolder >= 0) then tControls.imagePrecacheFolders:Delete(nFolder); end
+            end);
+            local oImageNote = wx.wxStaticText(dImages, wx.wxID_ANY,
+                "These settings belong to this card set. Folders use game-relative VFS paths; dot (.) is the game root. Every entry is removable; an empty list precaches nothing.\n\nPrecaching uses memory and extra loading time for quicker first selection of cached artwork. Apply/OK updates the cache; a larger budget loads more, a smaller one releases images, and disabling releases it. Uncached artwork still draws on demand.\n\n1 GB = 1,000,000,000 bytes. Estimates include source images, derived images and graphics copies, not all application memory or temporary rendering allocations.");
+            oImageNote:Wrap(480); oImages:Add(oImageNote, 0, wx.wxEXPAND + wx.wxBOTTOM, 8);
+            dImages:SetSizer(oImages); oImages:FitInside(dImages); oCardBook:AddPage(dImages, "Image Cache");
+            tControls.imagePrecacheGB:Connect(wx.wxEVT_COMMAND_SLIDER_UPDATED, updateImageMemory);
+            tControls.imagePrecache:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED, updateImageMemory);
+            updateImageMemory();
         end
         if (not bCardSet) then
             local dDocs = wx.wxPanel(dInfo, wx.wxID_ANY);
@@ -604,6 +708,15 @@ function Options.create(dParent, tContext)
                     tValues[#tValues + 1] = {"IncludePlugins", tInfo.docsPlugins:GetValue() and "true" or "false"};
                 end
                 if (sKey == "card") then
+                    tValues[#tValues + 1] = {"ImagePrecacheEnabled", tControls.imagePrecache:GetValue() and "1" or "0"};
+                    tValues[#tValues + 1] = {"ImagePrecacheGB", tostring(tControls.imagePrecacheGB:GetValue() / 10)};
+                    local nFolderCount = tControls.imagePrecacheFolders:GetCount();
+                    local nOldCount = tonumber(INIFile.GetValue(FS.CardSet.Info, "SETTINGS", "ImagePrecacheFolderCount")) or 0;
+                    tValues[#tValues + 1] = {"ImagePrecacheFolderCount", tostring(nFolderCount)};
+                    for nFolder = 1, math.max(nFolderCount, nOldCount) do
+                        tValues[#tValues + 1] = {"ImagePrecacheFolder"..nFolder,
+                            nFolder <= nFolderCount and FS.ResolvePrecachePath(tControls.imagePrecacheFolders:GetString(nFolder - 1), "directory") or ""};
+                    end
                     for _, tDimension in ipairs({{"CardWidth", tInfo.width}, {"CardHeight", tInfo.height}}) do
                         local nValue = tonumber(tDimension[2]:GetValue());
                         assert(nValue and nValue > 0 and nValue < math.huge and nValue == math.floor(nValue), "Card dimensions must be positive whole numbers.");
@@ -638,6 +751,12 @@ function Options.create(dParent, tContext)
         INIFile.SetValue(FS.AppCFG, "Settings", "LoadLastGame", tControls.loadLastGame:GetValue() and "1" or "0");
         INIFile.SetValue(FS.AppCFG, "Settings", "LoadLastCardSet", tControls.loadLastCardSet:GetValue() and "1" or "0");
         INIFile.SetValue(FS.AppCFG, "ManualEditor", "LineNumbers", tControls.manualLineNumbers:GetValue() and "1" or "0");
+        if (tControls.card) then
+            local tSettings = Forge.GetImagePrecacheSettings();
+            Forge.ConfigureImagePrecache(tSettings.enabled, tSettings.gb, tSettings.folders);
+            Options.precacheImages(dDialog);
+            updateImageMemory();
+        end
         WindowState.setRaiseTogether(tControls.raise:GetValue());
         if (tContext.state and tContext.cardSet) then
             for sKey, sSetting in pairs({overlay = "UtilityOverlay", horizontalCenter = "HorizontalCenterline", verticalCenter = "VerticalCenterline"}) do

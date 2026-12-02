@@ -23,6 +23,7 @@ local dCodeEditor = require("Windows.CodeEditor");
 local dLog = require("Windows.Log");
 local Log = CFS.Log;
 local DataGrid = {};
+local CSV = require("ProcSys.CSV");
 local tExportTypes = {"PNG", "Atlas", "CSV", "JSON", "Lua", "HTML", "Zip"};
 local WindowState = require("Windows.WindowState");
 local _tWindowStates = {
@@ -106,10 +107,20 @@ function DataGrid.create(tSession, bFinal)
     local tDoubleClickText;
     local sExportStatus = "";
     local unregisterExportStatus;
+    local tColumns = {};
+    local tControls = {};
+    local tActiveControls = {};
+    local tGridColors;
+    local fPlaceControls;
+    local nLabelDigits = 0;
+    local nActiveRow;
+    local bScrollbarDrag = false;
+    local bGridMouseDown = false;
 
     dFrame:SetMinSize(wx.wxSize(700, 400));
     dFrame:CreateStatusBar();
     oGrid:CreateGrid(0, 0);
+    local nDefaultRowHeight = oGrid:GetDefaultRowSize();
     oGrid:SetDefaultCellOverflow(false);
     oGrid:DisableDragRowSize();
     oGrid:EnableEditing(not bFinal and type(tSession.options.onEdit) == "function");
@@ -210,28 +221,35 @@ function DataGrid.create(tSession, bFinal)
         local tColors = GridStyle.get();
         local oBackground = wx.wxBrush(wx.wxColour(tColors.index));
         local oAccent = wx.wxBrush(wx.wxColour("#B9DDF7"));
-        local oBorder = wx.wxPen(wx.wxColour(tColors.indexText), 1, wx.wxPENSTYLE_SOLID);
+        local oSelected = wx.wxBrush(wx.wxColour("#8EBBE8"));
+        local oBorder = wx.wxPen(oGrid:GetGridLineColour(), 1, wx.wxPENSTYLE_SOLID);
         oDC:SetBackground(oBackground); oDC:Clear();
         oDC:SetFont(oGrid:GetLabelFont()); oDC:SetPen(oBorder);
         local nWidth, nHeight = oRowLabels:GetClientSize():GetWidth(), oRowLabels:GetClientSize():GetHeight();
         if (oGrid:GetNumberCols() > 0) then
-            for nVisible, nSource in ipairs(tSession.visible) do
+            local _, nTop = oGrid:CalcUnscrolledPosition(0, 0);
+            local nFirstRow, nLastRow = oGrid:YToRow(nTop), oGrid:YToRow(nTop + math.max(0, nHeight - 1));
+            if (nFirstRow < 0 or nHeight <= 0) then nFirstRow = #tSession.visible; end
+            if (nLastRow < 0) then nLastRow = #tSession.visible - 1; end
+            for nVisible = nFirstRow + 1, math.min(nLastRow + 1, #tSession.visible) do
+                local nSource = tSession.visible[nVisible];
                 local oRect = oGrid:CellToRect(nVisible - 1, 0);
                 local nX, nY = oGrid:CalcScrolledPosition(0, oRect:GetY());
                 local nRowHeight = oGrid:GetRowSize(nVisible - 1);
                 if (nY + nRowHeight >= 0 and nY < nHeight) then
                     local bStacked = tSession.isStacked(nSource) ~= nil;
-                    oDC:SetBrush(bStacked and oAccent or oBackground);
+                    local bSelected = nSource == tSession.selected;
+                    oDC:SetBrush(bSelected and oSelected or bStacked and oAccent or oBackground);
                     oDC:DrawRectangle(0, nY, nWidth, nRowHeight);
-                    oDC:SetTextForeground(wx.wxColour(bStacked and "#17344A" or tColors.indexText));
+                    oDC:SetTextForeground(wx.wxColour((bSelected or bStacked) and "#17344A" or tColors.indexText));
                     local sLabel = tostring(nSource);
                     local nTextWidth, nTextHeight = oDC:GetTextExtent(sLabel);
-                    oDC:DrawText(sLabel, math.max(20, math.floor((nWidth - nTextWidth) / 2)), nY + math.floor((nRowHeight - nTextHeight) / 2));
+                    oDC:DrawText(sLabel, math.max(20, nWidth - nTextWidth - 6), nY + math.floor((nRowHeight - nTextHeight) / 2));
                     if (bStacked) then oDC:DrawBitmap(oStackIcon, 3, nY + math.floor((nRowHeight - 14) / 2), true); end
                 end
             end
         end
-        oDC:delete(); oBorder:delete(); oAccent:delete(); oBackground:delete();
+        oDC:delete(); oBorder:delete(); oSelected:delete(); oAccent:delete(); oBackground:delete();
     end));
 
     local oGridWindow = oGrid:GetGridWindow();
@@ -242,21 +260,78 @@ function DataGrid.create(tSession, bFinal)
             sToolTip = "";
         end
     end
+    -- Scrollbar gestures must not enter the grid's native mouse-selection path.
+    local function fScrollbarDrag(bDragging)
+        if (bScrollbarDrag == bDragging) then return; end
+        bScrollbarDrag = bDragging;
+        bGridMouseDown = false;
+        fClearToolTip();
+        if (fPlaceControls) then fPlaceControls(); end
+    end
+    local function fSuppressDrag(oEvent)
+        if (oEvent:LeftIsDown() and not bGridMouseDown) then fScrollbarDrag(true); end
+        if (bScrollbarDrag) then fClearToolTip(); return true; end
+        return false;
+    end
+    for _, oWindow in ipairs({oGridWindow, oRowLabels, oGrid:GetGridColLabelWindow()}) do
+        oWindow:Connect(wx.wxEVT_LEFT_DOWN, function(oEvent)
+            if (bScrollbarDrag) then return; end
+            bGridMouseDown = true;
+            oEvent:Skip();
+        end);
+        oWindow:Connect(wx.wxEVT_LEFT_UP, function(oEvent)
+            bGridMouseDown = false;
+            if (bScrollbarDrag) then fScrollbarDrag(false); return; end
+            oEvent:Skip();
+        end);
+        oWindow:Connect(wx.wxEVT_MOUSE_CAPTURE_LOST, function(oEvent)
+            bGridMouseDown = false;
+            if (not wx.wxGetMouseState():LeftIsDown()) then fScrollbarDrag(false); end
+            oEvent:Skip();
+        end);
+        if (oWindow ~= oGridWindow) then
+            oWindow:Connect(wx.wxEVT_MOTION, function(oEvent)
+                if (not fSuppressDrag(oEvent)) then oEvent:Skip(); end
+            end);
+        end
+    end
+    oGrid:Connect(wx.wxEVT_SCROLLWIN_THUMBTRACK, function(oEvent)
+        fScrollbarDrag(true);
+        oEvent:Skip();
+    end);
+    oGrid:Connect(wx.wxEVT_SCROLLWIN_THUMBRELEASE, function(oEvent)
+        if (not wx.wxGetMouseState():LeftIsDown()) then fScrollbarDrag(false); end
+        oEvent:Skip();
+    end);
+    oGrid:Connect(wx.wxEVT_MOUSE_CAPTURE_LOST, function(oEvent)
+        bGridMouseDown = false;
+        if (not wx.wxGetMouseState():LeftIsDown()) then fScrollbarDrag(false); end
+        oEvent:Skip();
+    end);
     -- Measure the displayed cell with its own font; clipped text is available only on hover.
     oGridWindow:Connect(wx.wxEVT_MOTION, protect(function(oEvent)
+        if (fSuppressDrag(oEvent)) then return; end
         local sText = "";
         if (not oGrid:IsCellEditControlEnabled()) then
             local nX, nY = oGrid:CalcUnscrolledPosition(oEvent:GetX(), oEvent:GetY());
             local nColumn, nRow = oGrid:XToCol(nX), oGrid:YToRow(nY);
             if (nRow >= 0 and nColumn >= 0 and nRow < oGrid:GetNumberRows() and nColumn < oGrid:GetNumberCols()) then
                 local sValue = oGrid:GetCellValue(nRow, nColumn);
+                local tColumn = tColumns[tSession.headers[nColumn + 1]];
+                if (not bFinal and tColumn) then
+                    local bValid, sReason = CSV.checkCell(tColumn, sValue);
+                    if (not bValid) then sText = sReason.." Correct this value manually in Data.csv."; end
+                    if (sValue == "" and (tColumn.Type == "TOGGLE" or tColumn.Type == "CHECKLIST")) then
+                        sText = sText.." Empty: left-click selects only; right-click restores the configured off value.";
+                    end
+                end
                 if (sValue ~= "") then
                     local oDC = wx.wxClientDC(oGridWindow);
                     oDC:SetFont(oGrid:GetCellFont(nRow, nColumn));
                     local sMeasured, nWidth, nHeight = oDC:GetMultiLineTextExtent(sValue);
                     oDC:delete();
                     if (nWidth > oGrid:GetColSize(nColumn) - 4 or nHeight > oGrid:GetRowSize(nRow) - 4) then
-                        sText = sValue;
+                        if (sText == "") then sText = sValue; end
                     end
                 end
             end
@@ -286,6 +361,261 @@ function DataGrid.create(tSession, bFinal)
     end));
 
     --[[!
+    @fqxn CFS.Windows.DataGrid.Private.Functions.fCommitControl
+    @desc Restores native control state from the source model after a rejected edit as well as after a successful edit.
+    !]]
+    local function fCommitControl(nSource, sHeader, sValue)
+        local bOK, sError = pcall(tSession.edit, nSource, sHeader, sValue);
+        fPlaceControls();
+        assert(bOK, sError);
+    end
+
+    --[[!
+    @fqxn CFS.Windows.DataGrid.Private.Functions.fEditControl
+    @desc Opens a custom cell editor with explicit Apply, Clear and Cancel actions. A modal editing guard prevents live replacement during the draft. Existing malformed values require manual CSV correction.
+    !]]
+    local function fEditControl(nSource, sHeader)
+        local tColumn = tColumns[sHeader];
+        local sValue = tSession.base[nSource][sHeader];
+        local bValid = CSV.checkCell(tColumn, sValue);
+        if (sValue ~= "" and not bValid) then return; end
+        local dDialog = wx.wxDialog(dFrame, wx.wxID_ANY, sHeader.." — Row "..nSource, wx.wxDefaultPosition, wx.wxSize(520, 360), wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER);
+        local oLayout = wx.wxBoxSizer(wx.wxVERTICAL);
+        local oInput, oPicker, oAlpha, oList;
+        local sType = tColumn.Type;
+        local _, _, vParsed = CSV.checkCell(tColumn, sValue);
+        if (sType == "MULTISELECT") then
+            oList = wx.wxCheckListBox(dDialog, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tColumn.Choices);
+            local tSelected = {};
+            for _, sChoice in ipairs(vParsed or {}) do tSelected[sChoice] = true; end
+            for nIndex, sChoice in ipairs(tColumn.Choices) do oList:Check(nIndex - 1, tSelected[sChoice] == true); end
+            oLayout:Add(oList, 1, wx.wxEXPAND + wx.wxALL, 12);
+        else
+            local sHint = sType == "COLOR" and "R,G,B,A (integer channels 0–255)" or sType == "IMAGE" and "Resource-relative image path" or sType == "SPINNER" and (tColumn.NumberType == "INTEGER" and "Integer; blank is not zero" or "Finite number; blank is not zero") or "Text";
+            oLayout:Add(wx.wxStaticText(dDialog, wx.wxID_ANY, sHint), 0, wx.wxALL, 12);
+            oInput = wx.wxTextCtrl(dDialog, wx.wxID_ANY, sValue, wx.wxDefaultPosition, wx.wxDefaultSize, sType == "MULTILINE" and wx.wxTE_MULTILINE or 0);
+            oLayout:Add(oInput, sType == "MULTILINE" and 1 or 0, wx.wxEXPAND + wx.wxALL, 12);
+            if (sType == "SPINNER") then
+                local oSpin = wx.wxSpinButton(dDialog, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxSP_VERTICAL);
+                oSpin:SetRange(-1, 1); oSpin:SetValue(0);
+                for _, tEvent in ipairs({{wx.wxEVT_SCROLL_LINEUP, 1}, {wx.wxEVT_SCROLL_LINEDOWN, -1}}) do
+                    local nDelta = tEvent[2];
+                    oSpin:Connect(tEvent[1], function(oEvent)
+                        local sDraft = oInput:GetValue();
+                        local bOK, _, nValue = CSV.checkCell(tColumn, sDraft);
+                        if (sDraft ~= "" and bOK) then oInput:ChangeValue(tostring(nValue + nDelta)); end
+                        oSpin:SetValue(0); oEvent:Veto();
+                    end);
+                end
+                oLayout:Add(oSpin, 0, wx.wxLEFT, 12);
+            elseif (sType == "COLOR") then
+                local tColor = vParsed or {255, 255, 255, 255};
+                oPicker = wx.wxColourPickerCtrl(dDialog, wx.wxID_ANY, wx.wxColour(tColor[1], tColor[2], tColor[3]));
+                oAlpha = wx.wxTextCtrl(dDialog, wx.wxID_ANY, sValue ~= "" and tostring(tColor[4]) or "");
+                oLayout:Add(oPicker, 0, wx.wxALL, 12);
+                oLayout:Add(wx.wxStaticText(dDialog, wx.wxID_ANY, "Alpha (0–255)"), 0, wx.wxLEFT, 12);
+                oLayout:Add(oAlpha, 0, wx.wxEXPAND + wx.wxALL, 12);
+                local function fColor()
+                    local oColor = oPicker:GetColour();
+                    oInput:ChangeValue(string.format("%d,%d,%d,%s", oColor:Red(), oColor:Green(), oColor:Blue(), oAlpha:GetValue()));
+                end
+                oPicker:Connect(wx.wxEVT_COMMAND_COLOURPICKER_CHANGED, fColor);
+                oAlpha:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED, fColor);
+                oInput:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED, function()
+                    local sDraft = oInput:GetValue();
+                    local bOK, _, tChannels = CSV.checkCell(tColumn, sDraft);
+                    if (sDraft ~= "" and bOK) then
+                        oPicker:SetColour(wx.wxColour(tChannels[1], tChannels[2], tChannels[3]));
+                        oAlpha:ChangeValue(tostring(tChannels[4]));
+                    elseif (sDraft == "") then oAlpha:ChangeValue(""); end
+                end);
+            elseif (sType == "IMAGE") then
+                local oBrowse = wx.wxButton(dDialog, wx.wxID_ANY, "Browse…");
+                oLayout:Add(oBrowse, 0, wx.wxLEFT + wx.wxBOTTOM, 12);
+                oBrowse:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
+                    local pRoot = FS.GetResourceRoot():gsub("\\", "/"):gsub("/+$", "");
+                    local dFile = wx.wxFileDialog(dDialog, "Choose an image in the resource folder", pRoot, "", "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|All files|*.*", wx.wxFD_OPEN + wx.wxFD_FILE_MUST_EXIST);
+                    local nAnswer = dFile:ShowModal();
+                    local pFile = dFile:GetPath():gsub("\\", "/");
+                    dFile:Destroy();
+                    if (nAnswer ~= wx.wxID_OK) then return; end
+                    assert(pFile:sub(1, #pRoot + 1):lower() == (pRoot.."/"):lower(), "Choose an image inside the active resource folder.");
+                    oInput:ChangeValue(pFile:sub(#pRoot + 2));
+                end));
+            end
+        end
+        local oButtons = wx.wxBoxSizer(wx.wxHORIZONTAL);
+        local oApply = wx.wxButton(dDialog, wx.wxID_OK, "Apply");
+        local oClear = wx.wxButton(dDialog, wx.wxID_ANY, "Clear");
+        local oCancel = wx.wxButton(dDialog, wx.wxID_CANCEL, "Cancel");
+        for _, oButton in ipairs({oApply, oClear, oCancel}) do oButtons:Add(oButton, 0, wx.wxALL, 6); end
+        oLayout:Add(oButtons, 0, wx.wxALIGN_RIGHT + wx.wxALL, 6);
+        dDialog:SetSizer(oLayout); dDialog:CentreOnParent();
+        local sResult;
+        oApply:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+            local sDraft;
+            if (oList) then
+                local tSelected = {};
+                for nIndex, sChoice in ipairs(tColumn.Choices) do if (oList:IsChecked(nIndex - 1)) then tSelected[#tSelected + 1] = sChoice; end end
+                sDraft = #tSelected > 0 and CSV.writeChoices(tSelected) or "";
+            else sDraft = oInput:GetValue(); end
+            local bOK, sReason = CSV.checkCell(tColumn, sDraft);
+            if (sDraft ~= "" and not bOK) then wx.wxMessageBox(sReason, "Invalid value", wx.wxOK + wx.wxICON_ERROR, dDialog); return; end
+            sResult = sDraft; dDialog:EndModal(wx.wxID_OK);
+        end);
+        oClear:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function() sResult = ""; dDialog:EndModal(wx.wxID_OK); end);
+        tSession.editing = true;
+        local bOK, sError = pcall(function() dDialog:ShowModal(); end);
+        tSession.editing = false; dDialog:Destroy();
+        assert(bOK, sError);
+        if (sResult ~= nil) then fCommitControl(nSource, sHeader, sResult); end
+    end
+
+    -- Native child controls occupy only visible cells. Ghosted binary controls stay
+    -- enabled to receive right-click, but consume left-click before native toggling.
+    --[[!
+    @fqxn CFS.Windows.DataGrid.Private.Functions.fPlaceControls
+    @desc Places a native control only over the active custom cell. Inactive cells use grid rendering; scrolling never changes source values.
+    !]]
+    fPlaceControls = function()
+        if (bClosed or bFinal) then return; end
+        local tColors = tGridColors or GridStyle.get();
+        local tVisibleControls, tChoices = {}, {};
+        local nWidth, nHeight = oGridWindow:GetClientSize():GetWidth(), oGridWindow:GetClientSize():GetHeight();
+        local nLeft, nTop = oGrid:CalcUnscrolledPosition(0, 0);
+        local nFirstRow, nLastRow = oGrid:YToRow(nTop), oGrid:YToRow(nTop + math.max(0, nHeight - 1));
+        local nFirstColumn, nLastColumn = oGrid:XToCol(nLeft), oGrid:XToCol(nLeft + math.max(0, nWidth - 1));
+        if (nFirstRow < 0 or nHeight <= 0) then nFirstRow = #tSession.visible; end
+        if (nLastRow < 0) then nLastRow = #tSession.visible - 1; end
+        if (nFirstColumn < 0 or nWidth <= 0) then nFirstColumn = #tSession.headers; end
+        if (nLastColumn < 0) then nLastColumn = #tSession.headers - 1; end
+        local nActiveColumn = tSession.column - 1;
+        nFirstRow = math.max(nFirstRow, nActiveRow or #tSession.visible);
+        nLastRow = math.min(nLastRow, nActiveRow or -1);
+        nFirstColumn = math.max(nFirstColumn, nActiveColumn);
+        nLastColumn = math.min(nLastColumn, nActiveColumn);
+        if (bScrollbarDrag) then nLastRow = -1; end
+        for nVisible = nFirstRow + 1, math.min(nLastRow + 1, #tSession.visible) do
+            local nSource = tSession.visible[nVisible];
+            for nColumn = nFirstColumn + 1, math.min(nLastColumn + 1, #tSession.headers) do
+                local sHeader = tSession.headers[nColumn];
+                local tColumn = tColumns[sHeader];
+                local sType = tColumn and tColumn.Type or "TEXT";
+                if (sType ~= "TEXT" and sType ~= "CODE") then
+                    local sValue = tSession.base[nSource][sHeader];
+                    local bValid, sReason = CSV.checkCell(tColumn, sValue);
+                    local oRect = oGrid:CellToRect(nVisible - 1, nColumn - 1);
+                    local nX, nY = oGrid:CalcScrolledPosition(oRect:GetX(), oRect:GetY());
+                    if ((bValid or sValue == "") and nX + oRect:GetWidth() > 0 and nY + oRect:GetHeight() > 0 and nX < nWidth and nY < nHeight) then
+                        local sKey = nVisible..":"..nColumn;
+                        local tControl = tControls[sKey];
+                        tActiveControls[sKey] = nil;
+                        if (tControl and (tControl.type ~= sType or tControl.header ~= sHeader)) then tControl.window:Destroy(); tControls[sKey] = nil; tControl = nil; end
+                        -- Reuse an offscreen control before allocating another native child window.
+                        if (not tControl) then
+                            for sOldKey, tCached in pairs(tControls) do
+                                if (tCached.type == sType and tCached.header == sHeader and
+                                    (tCached.row < nFirstRow + 1 or tCached.row > nLastRow + 1 or
+                                     tCached.column < nFirstColumn + 1 or tCached.column > nLastColumn + 1)) then
+                                    tControl = tCached;
+                                    tControls[sOldKey], tActiveControls[sOldKey] = nil, nil;
+                                    tControls[sKey] = tControl;
+                                    break;
+                                end
+                            end
+                        end
+                        if (tControl) then tControl.row, tControl.column = nVisible, nColumn; end
+                        local bBinary = sType == "TOGGLE" or sType == "CHECKLIST";
+                        if (not tControl) then
+                            local oControl;
+                            if (sType == "CHECKLIST") then oControl = wx.wxCheckBox(oGridWindow, wx.wxID_ANY, "");
+                            elseif (sType == "TOGGLE") then oControl = wx.wxToggleButton(oGridWindow, wx.wxID_ANY, "");
+                            elseif (sType == "DROPDOWN") then oControl = wx.wxChoice(oGridWindow, wx.wxID_ANY);
+                            else oControl = wx.wxButton(oGridWindow, wx.wxID_ANY, ""); end
+                            tControl = {window = oControl, type = sType, header = sHeader, row = nVisible, column = nColumn}; tControls[sKey] = tControl;
+                            oControl:Connect(wx.wxEVT_LEFT_DOWN, protect(function(oEvent)
+                                tSession.select(tSession.visible[tControl.row], tControl.column);
+                                if (not bBinary or tSession.base[tSession.visible[tControl.row]][sHeader] ~= "") then oEvent:Skip(); end
+                            end));
+                            if (bBinary) then
+                                oControl:Connect(wx.wxEVT_RIGHT_DOWN, protect(function()
+                                    local nRow = tSession.visible[tControl.row];
+                                    tSession.select(nRow, tControl.column);
+                                    fCommitControl(nRow, sHeader, tSession.base[nRow][sHeader] == "" and tColumns[sHeader].Off or "");
+                                end));
+                                oControl:Connect(wx.wxEVT_CHAR_HOOK, function(oEvent)
+                                    local nKey = oEvent:GetKeyCode();
+                                    if (tSession.base[tSession.visible[tControl.row]][sHeader] ~= "" or (nKey ~= 32 and nKey ~= 13)) then oEvent:Skip(); end
+                                end);
+                            end
+                            local nEvent = sType == "CHECKLIST" and wx.wxEVT_COMMAND_CHECKBOX_CLICKED or sType == "TOGGLE" and wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED or sType == "DROPDOWN" and wx.wxEVT_COMMAND_CHOICE_SELECTED or wx.wxEVT_COMMAND_BUTTON_CLICKED;
+                            oControl:Connect(nEvent, protect(function()
+                                local nRow, tSettings = tSession.visible[tControl.row], tColumns[sHeader];
+                                local sChoice = sType == "DROPDOWN" and oControl:GetStringSelection() or nil;
+                                tSession.select(nRow, tControl.column);
+                                local sCurrent = tSession.base[nRow][sHeader];
+                                if (bBinary) then
+                                    if (sCurrent ~= "") then fCommitControl(nRow, sHeader, sCurrent == tSettings.On and tSettings.Off or tSettings.On);
+                                    else oControl:SetValue(false); end
+                                elseif (sType == "DROPDOWN") then fCommitControl(nRow, sHeader, sChoice);
+                                else fEditControl(nRow, sHeader); end
+                            end));
+                        end
+                        local oControl = tControl.window;
+                        local nControlWidth, nControlHeight = math.max(1, oRect:GetWidth() - 2), math.max(1, oRect:GetHeight() - 2);
+                        -- Native scrolling already moves child windows; compare their actual geometry.
+                        local nControlX, nControlY = oControl:GetPositionXY();
+                        local nCurrentWidth, nCurrentHeight = oControl:GetSizeWH();
+                        if (nControlX ~= nX + 1 or nControlY ~= nY + 1 or nCurrentWidth ~= nControlWidth or nCurrentHeight ~= nControlHeight) then
+                            oControl:SetSize(nX + 1, nY + 1, nControlWidth, nControlHeight);
+                        end
+                        if (bBinary) then
+                            local bValue = sValue ~= "" and sValue == tColumn.On;
+                            if (oControl:GetValue() ~= bValue) then oControl:SetValue(bValue); end
+                            local sLabel = sValue == "" and (sType == "TOGGLE" and "Off (empty)" or "Empty") or sType == "TOGGLE" and (sValue == tColumn.On and "On" or "Off") or "";
+                            if (tControl.label ~= sLabel) then oControl:SetLabel(sLabel); tControl.label = sLabel; end
+                        elseif (sType == "DROPDOWN") then
+                            local sChoices = tChoices[sHeader] or CSV.writeChoices(tColumn.Choices);
+                            tChoices[sHeader] = sChoices;
+                            if (tControl.choices ~= sChoices) then
+                                oControl:Clear(); oControl:Append("");
+                                for _, sChoice in ipairs(tColumn.Choices) do oControl:Append(sChoice); end
+                                tControl.choices = sChoices;
+                            end
+                            if (sValue == "") then
+                                if (oControl:GetSelection() ~= 0) then oControl:SetSelection(0); end
+                            elseif (oControl:GetStringSelection() ~= sValue) then oControl:SetStringSelection(sValue); end
+                        else
+                            local sLabel = sValue == "" and (sType.."…") or sValue:gsub("[\r\n]", " ");
+                            if (tControl.label ~= sLabel) then oControl:SetLabel(sLabel); tControl.label = sLabel; end
+                        end
+                        local sForeground = sValue == "" and "#888888" or "#202020";
+                        local sBackground = not bValid and "#FFB6B6" or sValue == "" and tColumn.EmptyColor or "#FFFFFF";
+                        if (sType == "DROPDOWN") then
+                            sForeground = sValue == "" and "#888888" or (nVisible % 2 == 1 and tColors.primaryText or tColors.secondaryText);
+                            sBackground = not bValid and "#FFB6B6" or sValue == "" and tColumn.EmptyColor or (nVisible % 2 == 1 and tColors.primary or tColors.secondary);
+                        end
+                        if (tControl.foreground ~= sForeground or tControl.background ~= sBackground or tControl.value ~= sValue) then
+                            oControl:SetForegroundColour(wx.wxColour(sForeground));
+                            oControl:SetBackgroundColour(wx.wxColour(sBackground));
+                            oControl:Refresh(false);
+                            tControl.foreground, tControl.background, tControl.value = sForeground, sBackground, sValue;
+                        end
+                        local sTip = not bValid and (sReason.." ") or "";
+                        if (bBinary) then sTip = sTip..(sValue == "" and "Empty: left-click selects only. Right-click restores off." or "Left-click toggles. Right-click clears to empty.");
+                        else sTip = sTip..(sValue == "" and "Empty. " or sValue.."\n").."Click to edit; clear to leave blank."; end
+                        if (tControl.tip ~= sTip) then oControl:SetToolTip(sTip); tControl.tip = sTip; end
+                        tVisibleControls[sKey] = tControl;
+                        if (not oControl:IsShown()) then oControl:Show(); end
+                    end
+                end
+            end
+        end
+        for _, tControl in pairs(tActiveControls) do tControl.window:Hide(); end
+        tActiveControls = tVisibleControls;
+    end
+
+    --[[!
     @fqxn CFS.Windows.DataGrid.Private.Functions.refresh
     @desc Rebuilds grid values and controls from the shared session while preserving source-row identity.
     @vis private
@@ -299,20 +629,49 @@ function DataGrid.create(tSession, bFinal)
         dFrame:SetTitle(sTitle..(sCardSetName ~= "" and (" - "..sCardSetName) or ""));
 
         bRefreshing = true;
+        tColumns = tSession.options.onGetColumnTypes and #tSession.headers > 0 and tSession.options.onGetColumnTypes() or {};
         oGrid:BeginBatch();
 
         local nRows, nColumns = #tSession.visible, #tSession.headers;
         local nOldRows, nOldColumns = oGrid:GetNumberRows(), oGrid:GetNumberCols();
+
+        -- Fit source IDs while retaining the stack icon's existing left margin.
+        local nDigits = #tostring(math.max(1, #tSession.base));
+        if (nDigits ~= nLabelDigits) then
+            local oDC = wx.wxClientDC(oRowLabels);
+            oDC:SetFont(oGrid:GetLabelFont());
+            local nDigitWidth = 0;
+            for nDigit = 0, 9 do
+                local nWidth = oDC:GetTextExtent(tostring(nDigit));
+                nDigitWidth = math.max(nDigitWidth, nWidth);
+            end
+            oDC:delete();
+            oGrid:SetRowLabelSize(20 + nDigits * nDigitWidth + 6);
+            nLabelDigits = nDigits;
+        end
 
         if (nOldRows > nRows) then oGrid:DeleteRows(nRows, nOldRows - nRows); end
         if (nOldRows < nRows) then oGrid:AppendRows(nRows - nOldRows); end
         if (nOldColumns > nColumns) then oGrid:DeleteCols(nColumns, nOldColumns - nColumns); end
         if (nOldColumns < nColumns) then oGrid:AppendCols(nColumns - nOldColumns); end
 
+        -- Allow the native choice height, one-pixel control margins and grid line.
+        local nRowHeight = nDefaultRowHeight;
+        if (not bFinal) then
+            for _, sHeader in ipairs(tSession.headers) do
+                if (tColumns[sHeader] and tColumns[sHeader].Type == "DROPDOWN") then
+                    nRowHeight = math.max(nRowHeight, oFilterColumn:GetBestSize():GetHeight() + 3);
+                    break;
+                end
+            end
+        end
+        if (oGrid:GetDefaultRowSize() ~= nRowHeight) then oGrid:SetDefaultRowSize(nRowHeight, true); end
+
         local tRows = bFinal and tSession.final or tSession.base;
         local nSelected;
 
         local tColors        = GridStyle.get();
+        tGridColors = tColors;
         local sColors        = table.concat({tColors.primary, tColors.secondary, tColors.primaryText, tColors.secondaryText, tColors.index, tColors.indexText}, "|");
         local bColorsChanged = sColors ~= sLastColors;
 
@@ -336,16 +695,19 @@ function DataGrid.create(tSession, bFinal)
                         bColumnChanged = true;
                     end
                     tCellValues[nVisible] = tValues;
-                    if (bHeadersChanged or nVisible > nOldRows) then
-                        oGrid:SetReadOnly(nVisible - 1, nColumn - 1, bFinal or tSession.codeColumns[sHeader] ~= nil or type(tSession.options.onEdit) ~= "function");
-                    end
                     if (nColumn == 1) then oGrid:SetRowLabelValue(nVisible - 1, tostring(nSource)); end
                 end
 
                 -- Preference changes repaint both views without rebuilding their data.
-                if (bColorsChanged or bHeadersChanged or nVisible > nOldRows) then
+                if (bColorsChanged or bHeadersChanged or bViewChanged or nVisible > nOldRows) then
+                    local tColumn = tColumns[sHeader];
+                    local sValue = tRows[nSource][sHeader];
+                    local bCustom = not bFinal and tColumn and tColumn.Type ~= "TEXT" and tColumn.Type ~= "CODE";
+                    local bValid = not bCustom or CSV.checkCell(tColumn, sValue);
+                    local sBackground = not bValid and "#FFB6B6" or bCustom and sValue == "" and tColumn.EmptyColor or (nVisible % 2 == 1 and tColors.primary or tColors.secondary);
+                    oGrid:SetReadOnly(nVisible - 1, nColumn - 1, bFinal or bCustom or tSession.codeColumns[sHeader] ~= nil or type(tSession.options.onEdit) ~= "function");
                     oGrid:SetCellBackgroundColour(nVisible - 1, nColumn - 1,
-                        wx.wxColour(nVisible % 2 == 1 and tColors.primary or tColors.secondary));
+                        wx.wxColour(sBackground));
                     oGrid:SetCellTextColour(nVisible - 1, nColumn - 1,
                         wx.wxColour(nVisible % 2 == 1 and tColors.primaryText or tColors.secondaryText));
                 end
@@ -358,21 +720,23 @@ function DataGrid.create(tSession, bFinal)
                 else
                     oGrid:AutoSizeColumn(nColumn - 1, false);
                 end
+                if (not bFinal and tColumns[sHeader] and tColumns[sHeader].Type ~= "TEXT" and tColumns[sHeader].Type ~= "CODE") then
+                    oGrid:SetColSize(nColumn - 1, math.max(110, math.min(300, oGrid:GetColSize(nColumn - 1))));
+                end
             end
         end
 
         for nRow = nRows + 1, #tCellValues do tCellValues[nRow] = nil; end
 
         if (bViewChanged or bHeadersChanged or nSelected == nil) then oGrid:ClearSelection(); end
-        oGrid:SetCellHighlightPenWidth(nSelected == nil and 0 or 2);
-        oGrid:SetCellHighlightROPenWidth(nSelected == nil and 0 or 1);
+        oGrid:SetCellHighlightPenWidth(0);
+        oGrid:SetCellHighlightROPenWidth(0);
         oRowLabels:Refresh(false);
 
         -- Shared source identity remains correct after sorting and filtering.
         if ((bViewChanged or bHeadersChanged or nSelected ~= nLastSelected) and nSelected and nColumns > 0) then
             oGrid:SetGridCursor(nSelected, math.min(tSession.column, nColumns) - 1);
             oGrid:ClearSelection();
-            oGrid:SelectRow(nSelected);
         end
 
         sLastColors, nLastSelected = sColors, nSelected;
@@ -427,6 +791,8 @@ function DataGrid.create(tSession, bFinal)
         for sScope, oButton in pairs(tExportButtons) do oButton:Enable(bExport and (sScope == "All" and #tSession.base > 0 or sScope ~= "All" and nRows > 0)); end
         dFrame:SetStatusText(sExportStatus ~= "" and sExportStatus or (nRows.." of "..#tSession.base.." rows"..(bFinal and " | Read-only" or "")));
         bRefreshing = false;
+        nActiveRow = nSelected;
+        fPlaceControls();
     end
 
     --[[!
@@ -527,6 +893,7 @@ function DataGrid.create(tSession, bFinal)
         tSession.refresh();
     end
     oGrid:Connect(wx.wxEVT_GRID_LABEL_LEFT_CLICK, protect(function(oEvent)
+        if (bScrollbarDrag) then return; end
         if (oEvent:GetCol() < 0 and oEvent:GetRow() >= 0) then
             local nSource = tSession.visible[oEvent:GetRow() + 1];
 
@@ -538,7 +905,7 @@ function DataGrid.create(tSession, bFinal)
         end
     end));
     oGrid:Connect(wx.wxEVT_GRID_CELL_LEFT_CLICK, protect(function(oEvent)
-        if (bRefreshing) then return; end
+        if (bRefreshing or bScrollbarDrag) then return; end
         tDoubleClickText = nil;
         oTextEditTimer:Stop();
         local nRow, nColumn = oEvent:GetRow(), oEvent:GetCol();
@@ -551,10 +918,30 @@ function DataGrid.create(tSession, bFinal)
         tSession.select(nSource, nColumn + 1);
         oGrid:SetGridCursor(nRow, nColumn);
         oGrid:ClearSelection();
-        oGrid:SelectRow(nRow);
+        local sHeader = tSession.headers[nColumn + 1];
+        local tColumn = tColumns[sHeader];
+        if (not bFinal and tColumn and tColumn.Type ~= "TEXT" and tColumn.Type ~= "CODE") then
+            local sValue = tSession.base[nSource][sHeader];
+            local bValid = CSV.checkCell(tColumn, sValue);
+            if ((bValid or sValue == "") and tColumn.Type ~= "DROPDOWN") then
+                if (tColumn.Type == "TOGGLE" or tColumn.Type == "CHECKLIST") then
+                    if (sValue ~= "") then fCommitControl(nSource, sHeader, sValue == tColumn.On and tColumn.Off or tColumn.On); end
+                else fEditControl(nSource, sHeader); end
+            end
+        end
         -- Consume this click: native handling would reopen the newly current cell's editor.
     end));
+    oGrid:Connect(wx.wxEVT_GRID_CELL_RIGHT_CLICK, protect(function(oEvent)
+        if (bFinal or bRefreshing or bScrollbarDrag) then return; end
+        local nSource, sHeader = tSession.visible[oEvent:GetRow() + 1], tSession.headers[oEvent:GetCol() + 1];
+        local tColumn = tColumns[sHeader];
+        if (not nSource or not tColumn or (tColumn.Type ~= "TOGGLE" and tColumn.Type ~= "CHECKLIST")) then return; end
+        tSession.select(nSource, oEvent:GetCol() + 1);
+        local sValue = tSession.base[nSource][sHeader];
+        if (sValue == "" or CSV.checkCell(tColumn, sValue)) then fCommitControl(nSource, sHeader, sValue == "" and tColumn.Off or ""); end
+    end));
     oGrid:Connect(wx.wxEVT_GRID_SELECT_CELL, protect(function(oEvent)
+        if (bScrollbarDrag) then oEvent:Veto(); return; end
         if (not bRefreshing) then
             local nSource = tSession.visible[oEvent:GetRow() + 1];
             if (nSource) then tSession.select(nSource, oEvent:GetCol() + 1); end
@@ -630,6 +1017,7 @@ function DataGrid.create(tSession, bFinal)
 
     oEditCode:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(editCode));
     oGrid:Connect(wx.wxEVT_GRID_CELL_LEFT_DCLICK, protect(function(oEvent)
+        if (bScrollbarDrag) then return; end
         tDoubleClickText = nil;
         local sHeader = tSession.headers[oEvent:GetCol() + 1];
         if (not bFinal and tSession.codeColumns[sHeader] ~= nil) then
@@ -676,10 +1064,11 @@ function DataGrid.create(tSession, bFinal)
     @vis private
     !]]
     local function syncScroll(nX, nY)
-        if (bClosed) then return; end
+        if (bClosed or (nX == nLastX and nY == nLastY)) then return; end
         fClearToolTip();
         oGrid:Scroll(nX, nY);
         nLastX, nLastY = oGrid:GetViewStart();
+        fPlaceControls();
     end
     local tWheelRemainders = {};
     --[[!
@@ -724,14 +1113,21 @@ function DataGrid.create(tSession, bFinal)
     tSession.subscribeScroll(syncScroll);
     dFrame:Connect(oScrollTimer:GetId(), wx.wxEVT_TIMER, function()
         if (bClosed or bRefreshing or not dFrame:IsShown()) then return; end
+        if (not wx.wxGetMouseState():LeftIsDown()) then
+            bGridMouseDown = false;
+            fScrollbarDrag(false);
+        end
         local nX, nY = oGrid:GetViewStart();
         if (nX ~= nLastX or nY ~= nLastY) then
             fClearToolTip();
             nLastX, nLastY = nX, nY;
             tSession.scroll(nX, nY);
+            fPlaceControls();
         end
     end);
     oScrollTimer:Start(30);
+    oGridWindow:Connect(wx.wxEVT_SIZE, function(oEvent) fPlaceControls(); oEvent:Skip(); end);
+    oGrid:Connect(wx.wxEVT_GRID_COL_SIZE, function(oEvent) fPlaceControls(); oEvent:Skip(); end);
     if (tSession.options.subscribeExportStatus) then
         unregisterExportStatus = tSession.options.subscribeExportStatus(function(sText)
             if (bClosed) then return; end
@@ -756,7 +1152,7 @@ function DataGrid.create(tSession, bFinal)
         @desc Shows and raises the data window.
         @vis private
         !]]
-        show = function() dFrame:Show(true); dFrame:Layout(); dPanel:Layout(); dFrame:Raise(); end,
+        show = function() dFrame:Show(true); dFrame:Layout(); dPanel:Layout(); fPlaceControls(); dFrame:Raise(); end,
         --[[!
         @fqxn CFS.Windows.DataGrid.Private.Functions.close
         @desc Closes the data window through its native close handling.

@@ -111,7 +111,7 @@ setmetatable(tGameDecoy, tGameMeta);
 @field string DrawBack Active DrawBack path.
 @field string Info Active Info path.
 @field string RowProc Active RowProc path.
-@field string CodeColumns Active CodeColumns path.
+@field string Columns Active Columns path.
 !]]
 local tCardSet = {
     Root            = "",
@@ -120,7 +120,7 @@ local tCardSet = {
     DrawBack    = "",
     Info            = "",
     RowProc     = "",
-    CodeColumns     = "",
+    Columns         = "",
 };
 local tCardSetDecoy    = {};
 local tCardSetMeta     = {
@@ -238,7 +238,7 @@ tFS.GetManifest = function(sKind, tContext)
         "[Export.PNG]\r\nType=PNG\r\nSides=fronts\r\nBacks=shared\r\nBackRow=0\r\nScalePercent=100\r\nLastExportFolder=\r\n\r\n"..
         "[Editor.Navigation]\r\nActiveFile=1:"..FILESPEC_CARDSET_DRAW.Full.."\r\n";
     local tFiles        = {
-        [FILESPEC_CARDSET_CODECOLUMMS.Full] = "",
+        [FILESPEC_CARDSET_COLUMNS.Full]     = "Name,Type\r\nName,TEXT\r\n",
         [FILESPEC_CARDSET_DATA.Full]        = "Name\r\n",
         [FILESPEC_CARDSET_DRAW.Full]        = sDrawing,
         [FILESPEC_CARDSET_DRAWBACK.Full]    = sDrawing:gsub("(@fqxn [^\r\n]+)%.Draw\r\n", "%1.DrawBack\r\n"),
@@ -260,6 +260,39 @@ tFS.GetResourceRoot = function()
     local pBundle = tCardSet.Root ~= "" and tCardSet.Root.."/Dependencies" or "";
     if (pBundle ~= "" and wx.wxFileExists(pBundle.."/Environment.ini") and INIFile.GetValue(pBundle.."/Environment.ini", "Environment", "Version") == "1") then return pBundle; end
     return tGame.Root;
+end
+
+--[[!
+@fqxn CFS.Modules.FS.Functions.ResolvePrecachePath
+@desc Resolves a precache file/folder against the active game's VFS root. Physical input is converted with native path APIs; the canonical target must remain inside the root. Reuses ImportSystem sanitation. Dot denotes the game root itself. No files are read or directories traversed.
+@param string sPath Virtual relative path or physical path from the folder picker/settings.
+@param string sKind Optional required native kind (directory or file).
+@ret string sRelative Canonical game-relative VFS path.
+@ret string pPhysical Canonical physical target.
+@ret table tInfo Existing native metadata.
+!]]
+tFS.ResolvePrecachePath = function(sPath, sKind)
+    assert(rawtype(sPath) == "string" and sPath ~= "", "Enter a VFS folder path.");
+    local tRoot, sRootError = io.stat(tGame.Root);
+    assert(tRoot and tRoot.Kind == "directory", sRootError or "No active game resource root.");
+    local sanitize = require("Globals.ImportSystem").SanitizePath;
+    local pInput;
+    if (wx.wxIsAbsolutePath(sPath)) then
+        pInput = sPath;
+    else
+        local sRelative = sPath == "." and "." or sanitize(sPath);
+        pInput = tRoot.Identity.."/"..sRelative;
+    end
+    local tInfo, sError = io.stat(pInput);
+    assert(tInfo and tInfo.Kind ~= "link", sError or "The selected path is a dangling link.");
+    assert(not sKind or tInfo.Kind == sKind, "The selected VFS path is not a "..tostring(sKind)..".");
+    local oTarget = tInfo.Kind == "directory" and wx.wxFileName.DirName(tInfo.Identity) or wx.wxFileName(tInfo.Identity);
+    local bRelative = oTarget:MakeRelativeTo(tRoot.Identity);
+    local sRelative = tInfo.Kind == "directory" and oTarget:GetPath(0, wx.wxPATH_UNIX) or oTarget:GetFullPath(wx.wxPATH_UNIX); oTarget:delete();
+    assert(bRelative, "Folder target is outside the active game's VFS root.");
+    if (sRelative == "") then sRelative = "."; end
+    if (sRelative ~= ".") then sRelative = sanitize(sRelative); end
+    return sRelative, tInfo.Identity, tInfo;
 end
 
 --[[
@@ -731,7 +764,7 @@ tCardSet.Prep = function(oCardSet)
     tCardSet.DrawBack       = pCardSet.."\\"..FILESPEC_CARDSET_DRAWBACK.Full;
     tCardSet.Info           = pCardSet.."\\"..FILESPEC_CARDSET_INFO.Full;
     tCardSet.RowProc        = pCardSet.."\\"..FILESPEC_CARDSET_ROWPROC.Full;
-    tCardSet.CodeColumns    = pCardSet.."\\"..FILESPEC_CARDSET_CODECOLUMMS.Full;
+    tCardSet.Columns        = pCardSet.."\\"..FILESPEC_CARDSET_COLUMNS.Full;
 
 end
 

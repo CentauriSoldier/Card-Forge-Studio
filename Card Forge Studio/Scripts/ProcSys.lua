@@ -40,7 +40,7 @@ local _tSession = nil;
 local _pActiveBackup;
 local _pActiveCSV;
 local _sCSVOriginal;
-local _sCodeColumnsOriginal;
+local _sColumnsOriginal;
 
 -- Card currently selected for rendering.
 local _nSelectedRow;
@@ -69,7 +69,7 @@ local function captureWatchFiles()
         tFiles[FS.CardSet.Draw]         = "Draw";
         tFiles[FS.CardSet.DrawBack]     = "DrawBack";
         tFiles[FS.CardSet.RowProc]      = "RowProc";
-        tFiles[FS.CardSet.CodeColumns]  = "CodeColumns";
+        tFiles[FS.CardSet.Columns]      = "Columns";
         tFiles[FS.CardSet.Data]         = "Data";
 
         if (FS.CardSet.Info) then
@@ -166,6 +166,41 @@ end
 function ProcSys.BindSession(tSession)
     _tSession = tSession;
     tSession.options.onPreviewChanged = function() Forge.RequestCardRedraw(); end
+
+    --[[!
+    @fqxn CFS.Modules.ProcSys.Private.Functions.tSession_options_onGetColumnTypes
+    @desc Returns detached column settings and its metadata revision for the Columns window.
+    @vis private
+    !]]
+    tSession.options.onGetColumnTypes = function()
+        assert(_tData, "No card set is loaded.");
+        return _tData.getColumns(), _sColumnsOriginal;
+    end
+
+    --[[!
+    @fqxn CFS.Modules.ProcSys.Private.Functions.tSession_options_onSaveColumnTypes
+    @desc Validates and saves a settings draft without writing Data.csv, then publishes the replacement cache and processed rows. Rejects stale metadata drafts and pending card-data changes.
+    @param table tTypes Column settings draft.
+    @param string sExpected Metadata revision captured by the editor.
+    @vis private
+    !]]
+    tSession.options.onSaveColumnTypes = function(tTypes, sExpected)
+        assert(_tData and not tSession.dirty, "Save pending card-data changes before column types.");
+        assert(sExpected == _sColumnsOriginal, "Column metadata changed while this window was open. Reopen Columns before changing types.");
+        local tCandidate = _tData.rebuild(_tData.headers, _tData.base, tTypes);
+        local sColumns = require("ProcSys.Save").columns(FS.CardSet.Columns, tCandidate.headers, tCandidate.getColumns(), sExpected);
+        _tData, _sColumnsOriginal = tCandidate, sColumns;
+        tSession.codeColumns = tCandidate.codeColumns;
+        for nRow, tRow in ipairs(tCandidate.final) do
+            for _, sHeader in ipairs(tCandidate.headers) do
+                tSession.final[nRow][sHeader] = tostring(tRow[sHeader] or "");
+            end
+        end
+        tSession.refresh();
+        if (tSession.selected and not tSession.isStacked(tSession.selected)) then tCandidate.select(tSession.selected); end
+        Forge.RequestCardRedraw();
+        return sColumns;
+    end
 
     -- Export status state shared by the bound grid windows.
     local sExportStatus     = "";
@@ -318,8 +353,8 @@ function ProcSys.BindSession(tSession)
     !]]
     tSession.options.onSave = function(tRows)
         assert(_oActiveCardSet and _pActiveCSV, "No card set is loaded.");
-        _sCSVOriginal = require("ProcSys.Save").write(_pActiveCSV, _pActiveBackup, tSession.headers, tRows, _sCSVOriginal, {path = FS.CardSet.CodeColumns, original = _sCodeColumnsOriginal, columns = tSession.codeColumns});
-        _sCodeColumnsOriginal = readFile(FS.CardSet.CodeColumns);
+        _sCSVOriginal = require("ProcSys.Save").write(_pActiveCSV, _pActiveBackup, tSession.headers, tRows, _sCSVOriginal, {path = FS.CardSet.Columns, original = _sColumnsOriginal, columns = _tData.getColumns()});
+        _sColumnsOriginal = readFile(FS.CardSet.Columns);
         pcall(CFS.Log.Note, "Card set saved: ".._oActiveCardSet.GetName().." ("..#tRows.." rows).");
 
         return true;
@@ -371,15 +406,11 @@ function ProcSys.BindSession(tSession)
         if (not _tData) then error("No card set is loaded.", 2); end
 
         local tBase    = {};
-        local tCodes   = {};
         local tHeaders = {};
+        local tColumnTypes = _tData.getColumns();
 
         for nColumn, sHeader in ipairs(_tData.headers) do
             tHeaders[nColumn] = sHeader;
-        end
-
-        for sHeader, bCode in pairs(_tData.codeColumns) do
-            tCodes[sHeader] = bCode;
         end
 
         for nRow, tRow in ipairs(_tData.base) do
@@ -415,7 +446,8 @@ function ProcSys.BindSession(tSession)
                 local tRow = {};
 
                 for _, sHeader in ipairs(tHeaders) do
-                    tRow[sHeader] = "";
+                    local tColumn = tColumnTypes[sHeader];
+                    tRow[sHeader] = (tColumn.Type == "TOGGLE" or tColumn.Type == "CHECKLIST") and tColumn.Off or "";
                 end
                 tRow[sNameHeader] = sName;
                 tNames[sName] = true;
@@ -462,11 +494,11 @@ function ProcSys.BindSession(tSession)
 
                 if (sAction == "rename") then
                     tHeaders[nExisting] = sNewHeader;
-                    tCodes[sNewHeader] = tCodes[vHeader];
+                    tColumnTypes[sNewHeader] = tColumnTypes[vHeader];
                 else
                     table.remove(tHeaders, nExisting);
                 end
-                tCodes[vHeader] = nil;
+                tColumnTypes[vHeader] = nil;
 
                 for _, tRow in ipairs(tBase) do
                     if (sAction == "rename") then tRow[sNewHeader] = tRow[vHeader]; end
@@ -475,7 +507,7 @@ function ProcSys.BindSession(tSession)
             end
         end
 
-        local tCandidate = _tData.rebuild(tHeaders, tBase, tCodes);
+        local tCandidate = _tData.rebuild(tHeaders, tBase, tColumnTypes);
 
         _tData = tCandidate;
         Forge.RequestCardRedraw();
@@ -602,37 +634,26 @@ function ProcSys.LoadCardSet(oCardSet, fProgress, bPreserveStack)
         tBase = {};
     end
 
-    local tCodeColumns      = {};
-    local sColumns          = readFile(FS.CardSet.CodeColumns);
-
-    for sColumn in sColumns:gmatch("[^\r\n]+") do
-        sColumn = sColumn:match("^%s*(.-)%s*$");
-
-        for _, sHeader in ipairs(tHeaders) do
-
-            if (sHeader:upper() == sColumn:upper()) then
-                tCodeColumns[sHeader] = true;
-            end
-
-        end
-
-    end
+    local CSV = require("ProcSys.CSV");
+    assert(not wx.wxDirExists(FS.CardSet.Columns), "Columns.csv path is a directory.");
+    local sColumns = wx.wxFileExists(FS.CardSet.Columns) and readFile(FS.CardSet.Columns) or nil;
+    local tColumnTypes = CSV.readColumns(tHeaders, sColumns or "");
 
     Forge.SetActiveCardSet(oCardSet);
     Forge.SetDrawFunction(runFile(FS.CardSet.Draw));
     Forge.SetDrawBackFunction(runFile(FS.CardSet.DrawBack));
 
-    local CSV   = require("ProcSys.CSV");
-    local tData = CSV.create(tHeaders, tBase, fRowProc, tCodeColumns, UserEnv, fProgress);
-
-    if (_tSession) then
-        _tSession.setData(tHeaders, tBase, tData.final, tCodeColumns, bPreserveStack);
-    end
+    local tData = CSV.create(tHeaders, tBase, fRowProc, tColumnTypes, UserEnv, fProgress);
+    sColumns = require("ProcSys.Save").columns(FS.CardSet.Columns, tHeaders, tColumnTypes, sColumns);
 
     _tData, _oActiveCardSet   = tData, oCardSet;
     _pActiveCSV, _sCSVOriginal = FS.CardSet.Data, sCSVOriginal;
-    _sCodeColumnsOriginal   = sColumns;
+    _sColumnsOriginal       = sColumns;
     _pActiveBackup           = FS.Game.CSVBackup.."/"..oCardSet.GetUUID();
+
+    if (_tSession) then
+        _tSession.setData(tHeaders, tBase, tData.final, tData.codeColumns, bPreserveStack);
+    end
 
     captureWatchFiles();
     CFS.Log.Note("Card set loaded: "..oCardSet.GetName().." ("..#tBase.." rows).");
@@ -655,6 +676,7 @@ function ProcSys.LoadCardSet(oCardSet, fProgress, bPreserveStack)
 
     require("Autocomplete").SetHeaders(tHeaders);
     require("Autocomplete").Flush();
+    if (_tSession and _tSession.options.onImagePrecache) then _tSession.options.onImagePrecache(); end
     return tData;
 end
 
@@ -717,6 +739,7 @@ function ProcSys.OnTimer()
                 return;
             end
             CFS.Log.Warning("External CSV changed; current edits were retained.");
+            return;
         end
 
         -- Refresh metadata and logical card dimensions before reprocessing rows.
@@ -728,7 +751,8 @@ function ProcSys.OnTimer()
                 _nCardHeight  = _oActiveCardSet.GetCardHeight(),
             });
 
-            Forge.SetActiveCardSet(_oActiveCardSet);
+            Forge.SetActiveCardSet(_oActiveCardSet, true);
+            if (_tSession and _tSession.options.onImagePrecache) then _tSession.options.onImagePrecache(); end
 
             if (_tSession and _tSession.options.onMetadataChanged) then
                 _tSession.options.onMetadataChanged(_oActiveCardSet);
@@ -764,42 +788,39 @@ function ProcSys.OnTimer()
             _tData.setRowProcessor(runFile(FS.CardSet.RowProc));
         end
 
-        -- Rebuild the set of code-column headers from the edited text file.
-        if (tChanged.CodeColumns) then
-            local tCodeColumns = {};
-
-            for sColumn in tChanged.CodeColumns:gmatch("[^\\r\\n]+") do
-                sColumn = sColumn:match("^%s*(.-)%s*$");
-
-                for _, sHeader in ipairs(_tData.headers) do
-
-                    if (sHeader:upper() == sColumn:upper()) then
-                        tCodeColumns[sHeader] = true;
-                    end
-
-                end
-
+        -- Refresh the private type cache only when metadata changes. Build the
+        -- replacement before publishing it, preserving cell data and dirty edits.
+        local bColumnsProcessed = false;
+        if (tChanged.Columns and tChanged.Columns == _sColumnsOriginal and wx.wxFileExists(FS.CardSet.Columns)) then
+            tChanged.Columns = nil;
+        end
+        if (tChanged.Columns) then
+            local CSV = require("ProcSys.CSV");
+            assert(not wx.wxDirExists(FS.CardSet.Columns), "Columns.csv path is a directory.");
+            local sColumns = wx.wxFileExists(FS.CardSet.Columns) and readFile(FS.CardSet.Columns) or nil;
+            local tColumnTypes = sColumns == nil and _tData.getColumns() or CSV.readColumns(_tData.headers, sColumns);
+            local tCandidate = _tData.rebuild(_tData.headers, _tData.base, tColumnTypes);
+            if (not (_tSession and _tSession.dirty)) then
+                sColumns = require("ProcSys.Save").columns(FS.CardSet.Columns, _tData.headers, tColumnTypes, sColumns);
+            elseif (sColumns == nil) then
+                -- Recreate missing metadata for the saved data headers. Pending
+                -- structural edits stay in memory until the paired save commits.
+                local _, tSavedHeaders = FTCSV.parse(_sCSVOriginal, CSV_DELIMITER, {loadFromString = true});
+                sColumns = require("ProcSys.Save").columns(FS.CardSet.Columns, tSavedHeaders, tColumnTypes, nil);
             end
-
-            for sHeader in pairs(_tData.codeColumns) do
-                _tData.codeColumns[sHeader] = nil;
-            end
-
-            for sHeader in pairs(tCodeColumns) do
-                _tData.codeColumns[sHeader] = true;
-            end
-
-            if (_tSession) then
-                _tSession.codeColumns = _tData.codeColumns;
-            end
-
+            _tData = tCandidate;
+            _sColumnsOriginal = sColumns;
+            bColumnsProcessed = true;
+            if (_tSession) then _tSession.codeColumns = tCandidate.codeColumns; end
         end
 
         -- Reprocess affected rows, then copy their displayed values into the bound grid session.
-        if (tChanged.Environment or tChanged.RowProc or tChanged.Styles or tChanged.CodeColumns or tChanged.Info) then
+        if (tChanged.Environment or tChanged.RowProc or tChanged.Styles or tChanged.Columns or tChanged.Info) then
 
-            for nRow in ipairs(_tData.base) do
-                _tData.processRow(nRow);
+            if (not bColumnsProcessed) then
+                for nRow in ipairs(_tData.base) do
+                    _tData.processRow(nRow);
+                end
             end
 
             if (_tSession) then
@@ -891,7 +912,7 @@ end
 function ProcSys.CloseCardSet()
     assert(not (_tSession and _tSession.exporting), "Wait for the export to finish before closing the card set.");
     _oActiveCardSet, _tData, _nSelectedRow = false, nil, nil;
-    _pActiveCSV, _pActiveBackup, _sCSVOriginal, _sCodeColumnsOriginal = nil, nil, nil, nil;
+    _pActiveCSV, _pActiveBackup, _sCSVOriginal, _sColumnsOriginal = nil, nil, nil, nil;
     if (UserEnv) then UserEnv.ProcSysUpdateRoot({}, true); end
     FS.CardSet.Clear();
     if (Forge) then Forge.Release(); end

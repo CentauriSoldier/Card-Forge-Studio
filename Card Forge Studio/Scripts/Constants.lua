@@ -351,16 +351,16 @@ constant("FILESPEC_CARDSET_INFO",           BuildFileSpecTable("Info",          
 !]]
 constant("FILESPEC_CARDSET_ROWPROC",        BuildFileSpecTable("RowProc",       "lua"));
 --[[!
-@fqxn CFS.Constants.FILESPEC_CARDSET_CODECOLUMMS
-@pulsarlua table FILESPEC_CARDSET_CODECOLUMMS
-@desc Card-set code-column definitions file specification. Its fields are read-only; the exported constant spelling is preserved.
-@field string Ext Extension without its leading dot. Value: txt.
-@field string Extension Alias of Ext. Value: txt.
-@field string Filename Alias of Name. Value: CodeColumns.
-@field string Full Filename including extension. Value: CodeColumns.txt.
-@field string Name Filename without extension. Value: CodeColumns.
+@fqxn CFS.Constants.FILESPEC_CARDSET_COLUMNS
+@pulsarlua table FILESPEC_CARDSET_COLUMNS
+@desc Card-set column definitions file specification. Its fields are read-only.
+@field string Ext Extension without its leading dot. Value: csv.
+@field string Extension Alias of Ext. Value: csv.
+@field string Filename Alias of Name. Value: Columns.
+@field string Full Filename including extension. Value: Columns.csv.
+@field string Name Filename without extension. Value: Columns.
 !]]
-constant("FILESPEC_CARDSET_CODECOLUMMS",    BuildFileSpecTable("CodeColumns",   "txt"));
+constant("FILESPEC_CARDSET_COLUMNS",        BuildFileSpecTable("Columns",       "csv"));
 --[[!
 @fqxn CFS.Constants.FILESPEC_GAME_CFG
 @pulsarlua table FILESPEC_GAME_CFG

@@ -134,15 +134,14 @@ local function validate(pRoot, sKind, tMeta, tReport)
             if (sHeader:upper() == "NAME") then sNameHeader = sHeader; end
         end
         assert(sNameHeader, "Card data requires a Name column.");
+        local CSV = require("ProcSys.CSV");
+        local sColumns = read(pRoot.."/Columns.csv");
+        local tColumnTypes = CSV.readColumns(tHeaders, sColumns);
         local tCodes = {};
-        for sColumn in read(pRoot.."/CodeColumns.txt"):gmatch("[^\r\n]+") do
-            sColumn = sColumn:match("^%s*(.-)%s*$");
-            if (sColumn ~= "") then
-                local sActual;
-                for _, sHeader in ipairs(tHeaders) do if (sHeader:upper() == sColumn:upper()) then sActual = sHeader; end end
-                assert(sActual, "CodeColumns names an unknown CSV column."); tCodes[#tCodes + 1] = sActual;
-            end
+        for _, sHeader in ipairs(tHeaders) do
+            if (tColumnTypes[sHeader].Type == CSV.COLUMN_TYPE.CODE) then tCodes[#tCodes + 1] = sHeader; end
         end
+        require("ProcSys.Save").columns(pRoot.."/Columns.csv", tHeaders, tColumnTypes, sColumns);
         local tValid = {}; local bSkipped = false;
         for nRow, tRow in ipairs(tRows) do
             if (not tostring(tRow[sNameHeader] or ""):match("%S")) then

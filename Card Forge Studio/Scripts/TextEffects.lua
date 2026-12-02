@@ -265,15 +265,33 @@ function TextEffects.Render(oFont, nSpacing, sText, sName, tEffect)
         return tDistance[nY * nW + nX + 1];
     end
     for nY = 0, nH - 1 do
+        local nRow = nY * nW;
         for nX = 0, nW - 1 do
-            local nI = nY * nW + nX + 1;
-            tDistance[nI] = math.min(tDistance[nI], fDistance(nX - 1, nY) + 1, fDistance(nX, nY - 1) + 1, fDistance(nX - 1, nY - 1) + 1.414214, fDistance(nX + 1, nY - 1) + 1.414214);
+            local nI = nRow + nX + 1;
+            --Zero seeds cannot decrease; keep the existing pass order and edge values.
+            if (tDistance[nI] ~= 0) then
+                local nAdjacent = nI - nW;
+                tDistance[nI] = math.min(tDistance[nI],
+                    (nX > 0 and tDistance[nI - 1] or 0) + 1,
+                    (nY > 0 and tDistance[nAdjacent] or 0) + 1,
+                    (nY > 0 and nX > 0 and tDistance[nAdjacent - 1] or 0) + 1.414214,
+                    (nY > 0 and nX < nW - 1 and tDistance[nAdjacent + 1] or 0) + 1.414214);
+            end
         end
     end
     for nY = nH - 1, 0, -1 do
+        local nRow = nY * nW;
         for nX = nW - 1, 0, -1 do
-            local nI = nY * nW + nX + 1;
-            tDistance[nI] = math.min(tDistance[nI], fDistance(nX + 1, nY) + 1, fDistance(nX, nY + 1) + 1, fDistance(nX + 1, nY + 1) + 1.414214, fDistance(nX - 1, nY + 1) + 1.414214);
+            local nI = nRow + nX + 1;
+            --Zero seeds cannot decrease; keep the existing pass order and edge values.
+            if (tDistance[nI] ~= 0) then
+                local nAdjacent = nI + nW;
+                tDistance[nI] = math.min(tDistance[nI],
+                    (nX < nW - 1 and tDistance[nI + 1] or 0) + 1,
+                    (nY < nH - 1 and tDistance[nAdjacent] or 0) + 1,
+                    (nY < nH - 1 and nX < nW - 1 and tDistance[nAdjacent + 1] or 0) + 1.414214,
+                    (nY < nH - 1 and nX > 0 and tDistance[nAdjacent - 1] or 0) + 1.414214);
+            end
         end
     end
     local tMask = {
@@ -292,30 +310,45 @@ function TextEffects.Render(oFont, nSpacing, sText, sName, tEffect)
     if (tEffect.NeedsSignedDistance) then
         local tOutside = {};
         for nIndex, nAlpha in ipairs(tAlpha) do tOutside[nIndex] = nAlpha >= 128 and 0 or math.huge; end
-        local function outside(nX, nY)
-            if (nX < 0 or nY < 0 or nX >= nW or nY >= nH) then return math.huge; end
-            return tOutside[nY * nW + nX + 1];
-        end
         for nY = 0, nH - 1 do
+            local nRow = nY * nW;
             for nX = 0, nW - 1 do
-                local nI = nY * nW + nX + 1;
-                tOutside[nI] = math.min(tOutside[nI], outside(nX - 1, nY) + 1, outside(nX, nY - 1) + 1,
-                    outside(nX - 1, nY - 1) + 1.414214, outside(nX + 1, nY - 1) + 1.414214);
+                local nI = nRow + nX + 1;
+                --Zero seeds cannot decrease; keep the existing pass order and edge values.
+                if (tOutside[nI] ~= 0) then
+                    local nAdjacent = nI - nW;
+                    tOutside[nI] = math.min(tOutside[nI],
+                        (nX > 0 and tOutside[nI - 1] or math.huge) + 1,
+                        (nY > 0 and tOutside[nAdjacent] or math.huge) + 1,
+                        (nY > 0 and nX > 0 and tOutside[nAdjacent - 1] or math.huge) + 1.414214,
+                        (nY > 0 and nX < nW - 1 and tOutside[nAdjacent + 1] or math.huge) + 1.414214);
+                end
             end
         end
         for nY = nH - 1, 0, -1 do
+            local nRow = nY * nW;
             for nX = nW - 1, 0, -1 do
-                local nI = nY * nW + nX + 1;
-                tOutside[nI] = math.min(tOutside[nI], outside(nX + 1, nY) + 1, outside(nX, nY + 1) + 1,
-                    outside(nX + 1, nY + 1) + 1.414214, outside(nX - 1, nY + 1) + 1.414214);
+                local nI = nRow + nX + 1;
+                --Zero seeds cannot decrease; keep the existing pass order and edge values.
+                if (tOutside[nI] ~= 0) then
+                    local nAdjacent = nI + nW;
+                    tOutside[nI] = math.min(tOutside[nI],
+                        (nX < nW - 1 and tOutside[nI + 1] or math.huge) + 1,
+                        (nY < nH - 1 and tOutside[nAdjacent] or math.huge) + 1,
+                        (nY < nH - 1 and nX < nW - 1 and tOutside[nAdjacent + 1] or math.huge) + 1.414214,
+                        (nY < nH - 1 and nX > 0 and tOutside[nAdjacent - 1] or math.huge) + 1.414214);
+                end
             end
         end
+        --Reuse the outside buffer for signed samples; shaders may sample each pixel repeatedly.
+        for nIndex, nAlpha in ipairs(tAlpha) do
+            tOutside[nIndex] = (nAlpha >= 128 and (tDistance[nIndex] - 0.5) or (0.5 - tOutside[nIndex])) / nRasterScale;
+        end
+        local nOutsideDistance = -math.max(nW, nH) / nRasterScale;
         tMask.SignedDistance = function(nX, nY)
             nX, nY = math.floor(nX * nRasterScale + 0.5), math.floor(nY * nRasterScale + 0.5);
-            if (nX < 0 or nY < 0 or nX >= nW or nY >= nH) then return -math.max(nW, nH) / nRasterScale; end
-            local nIndex = nY * nW + nX + 1;
-            if (tAlpha[nIndex] >= 128) then return (tDistance[nIndex] - 0.5) / nRasterScale; end
-            return (0.5 - tOutside[nIndex]) / nRasterScale;
+            if (nX < 0 or nY < 0 or nX >= nW or nY >= nH) then return nOutsideDistance; end
+            return tOutside[nY * nW + nX + 1];
         end;
     end
     --These values depend on a row, column or font height, not on individual surface normals.

@@ -71,6 +71,9 @@ function Save.write(pFile, pBackup, tHeaders, tRows, sExpected, tCodeFile)
     assert(#tHeaders > 0, "Cannot save data without headers.");
     local sOriginal = readFile(pFile);
     assert(sOriginal == sExpected, "The CSV changed outside Card Forge Studio. Reload it before saving; your edits have been retained.");
+    if (tCodeFile) then
+        assert(readFile(tCodeFile.path) == tCodeFile.original, "Columns.csv changed outside Card Forge Studio. Reload it before saving; your edits have been retained.");
+    end
     local sCSV;
 
     if (#tRows > 0) then
@@ -123,18 +126,12 @@ function Save.write(pFile, pBackup, tHeaders, tRows, sExpected, tCodeFile)
         assert(readFile(pStaging) == sCSV, "Temporary CSV verification failed.");
         assert(readFile(pFile) == sOriginal, "The CSV changed during saving. Save aborted.");
         if (tCodeFile) then
-            local tNames = {};
-
-            for _, sHeader in ipairs(tHeaders) do
-                if (tCodeFile.columns[sHeader]) then tNames[#tNames + 1] = sHeader; end
-            end
-
-            local sColumns = #tNames > 0 and table.concat(tNames, "\r\n").."\r\n" or "";
+            local sColumns = require("ProcSys.CSV").writeColumns(tHeaders, tCodeFile.columns);
 
             if (sColumns ~= tCodeFile.original) then
                 local tModel = require("Windows.Editors.Common").model({
                     {name = "Data.csv", path = pFile, kind = "text"},
-                    {name = "CodeColumns.txt", path = tCodeFile.path, kind = "text"},
+                    {name = "Columns.csv", path = tCodeFile.path, kind = "text"},
                 });
 
                 tModel.files[1].original = sOriginal;
@@ -144,6 +141,7 @@ function Save.write(pFile, pBackup, tHeaders, tRows, sExpected, tCodeFile)
                 tModel.save();
                 wx.wxRemoveFile(pStaging);
             else
+                assert(readFile(tCodeFile.path) == tCodeFile.original, "Columns.csv changed during saving. Save aborted.");
                 assert(wx.wxRenameFile(pStaging, pFile, true), "Cannot replace the CSV. Your edits have been retained.");
             end
         else
@@ -163,6 +161,34 @@ function Save.write(pFile, pBackup, tHeaders, tRows, sExpected, tCodeFile)
         end
     end
     return sCSV;
+end
+
+--[[!
+@fqxn CFS.Modules.ProcSys.Save.Functions.columns
+@desc Saves only Columns.csv through the existing staged editor transaction. Nil expected contents creates a missing file without overwriting a file that appears concurrently. Does not write Data.csv.
+@param string pFile Metadata path.
+@param table tHeaders Data headers.
+@param table tTypes Cached column types.
+@param string|nil sExpected Last observed bytes, or nil for a missing file.
+@return string Saved metadata bytes.
+!]]
+function Save.columns(pFile, tHeaders, tTypes, sExpected)
+    local sColumns = require("ProcSys.CSV").writeColumns(tHeaders, tTypes);
+    local Common = require("Windows.Editors.Common");
+    if (sExpected == nil) then
+        local tModel = Common.model({});
+        tModel.files[1] = {name = "Columns.csv", path = pFile, kind = "text", text = sColumns, missing = true};
+        tModel.restore(1);
+    else
+        assert(readFile(pFile) == sExpected, "Columns.csv changed while updating metadata.");
+        if (sColumns ~= sExpected) then
+            local tModel = Common.model({{name = "Columns.csv", path = pFile, kind = "text"}});
+            tModel.files[1].original = sExpected;
+            tModel.files[1].text = sColumns;
+            tModel.save();
+        end
+    end
+    return sColumns;
 end
 
 return Save;

@@ -129,6 +129,7 @@ function Main.create(tOptions)
 	local dManualWindow, dManualExportWindow;
     local showPage;
     local bDataLoaded = false;
+    local bLoadingCardSet = false;
     local sActiveCardSetName = "";
     --[[!
     @fqxn CFS.Windows.Main.Private.Functions.tDataSession_options_getCardSetName
@@ -136,6 +137,13 @@ function Main.create(tOptions)
     @vis private
     !]]
     tDataSession.options.getCardSetName = function() return bDataLoaded and sActiveCardSetName or ""; end
+    --All card-set load/metadata paths share the same progress UI, including live reloads.
+    tDataSession.options.onImagePrecache = function()
+        bLoadingCardSet = true;
+        local bOK, sError = xpcall(function() require("Windows.Options").precacheImages(dFrame); end, debug.traceback);
+        bLoadingCardSet = false;
+        assert(bOK, sError);
+    end;
     ProcSys.BindSession(tDataSession);
 
     oBack:Enable(true);
@@ -1154,7 +1162,7 @@ function Main.create(tOptions)
             {name = FILESPEC_CARDSET_DRAW.Full, path = FS.CardSet.Draw, kind = "lua"},
             {name = FILESPEC_CARDSET_DRAWBACK.Full, path = FS.CardSet.DrawBack, kind = "lua"},
             {name = FILESPEC_CARDSET_ROWPROC.Full, path = FS.CardSet.RowProc, kind = "lua"},
-            {name = FILESPEC_CARDSET_CODECOLUMMS.Full, path = FS.CardSet.CodeColumns, kind = "text"},
+            {name = FILESPEC_CARDSET_COLUMNS.Full, path = FS.CardSet.Columns, kind = "text"},
         }, "Card Set Source Editor", {notesFile = FS.CardSet.Root.."/Notes.txt", navigationFile = FS.CardSet.Info, onClose = function() dSourceWindow = nil; end});
     end}, {false}, {"Import Card Set...", function() transferPackage("Import", "CardSet"); end}, {"Export Card Set...", function() transferPackage("Export", "CardSet"); end}, {false}, {"Close Card Set", closeCardSet}});
     --[[!
@@ -1339,6 +1347,7 @@ function Main.create(tOptions)
 
     local oRenderTimer = wx.wxTimer(dFrame, wx.wxNewId());
     dFrame:Connect(oRenderTimer:GetId(), wx.wxEVT_TIMER, protect(function()
+        if (bLoadingCardSet or Forge and Forge.IsImagePrecacheLoading()) then return; end
         ProcSys.OnTimer();
         local bRendered = false;
         if (Forge and bDataLoaded and not tDataSession.editing and not tDataSession.exporting) then
