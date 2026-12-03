@@ -151,9 +151,8 @@ namespace CFS
                     tLiveFile.LastError = sNewText;
                     return;
                 end
-                local nCRC = LiveFileRepo.GetCRC(sNewText);
-
                 if (sNewText ~= tLiveFile.Text) then
+                    local nCRC = LiveFileRepo.GetCRC(sNewText);
                     --update the CRC
                     local nOldCRC = tLiveFile.CRC
                     tLiveFile.CRC = nCRC;

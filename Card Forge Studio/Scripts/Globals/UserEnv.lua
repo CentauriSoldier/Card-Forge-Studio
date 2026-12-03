@@ -2219,7 +2219,10 @@ local tUserEnv = {
     @vis public
     !]]
     ProcSysUpdateRoot = function(tInput, bPurge) --permits additions/replacement to/of existing keys or a full purge, then new items added
-        require("Autocomplete").MarkDirty();
+        -- Completion entries exclude row contents; a same-type row replacement changes no names.
+        local bOnlyRow = not bPurge and rawtype(tInput) == "table" and next(tInput) == "_tRow"
+            and next(tInput, "_tRow") == nil and rawtype(tEnv._tRow) == rawtype(tInput._tRow);
+        if (not bOnlyRow) then require("Autocomplete").MarkDirty(); end
 
         if (rawtype(tInput) == "table") then
 

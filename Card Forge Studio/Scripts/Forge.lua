@@ -9,28 +9,6 @@ local Forge         = {};
 --Native graphics surfaces follow their source bitmap lifetimes.
 local _tGraphicsBitmaps = setmetatable({}, {__mode = "k"});
 local _tImages      = {};
-local _tCircularImages = setmetatable({}, {__mode = "k"});
-local _tOvalImages = setmetatable({}, {__mode = "k"});
-local _tCroppedImages = setmetatable({}, {__mode = "k"});
-local _tTintedImages = setmetatable({}, {__mode = "k"});
-local _tRetiredVariants = {};
-local _bImagePrecache = false;
-local _bImagePrecacheLoading = false;
-local _nImageBudget = 0;
-local _nImageUse = 0;
-local _tPrecacheFiles, _tPrecacheFolders = {}, {};
-local _nPrecacheFile = 1;
-local _tImageFolders = {};
-local _sImageSettings;
-local _tPrecacheSeenFolders, _tPrecacheSeenFiles = {}, {};
-local _nPrecacheFailed, _nPrecacheMissing = 0, 0;
-local _oPrecacheFolder;
-local _pPrecacheFolder;
-local _oPrecacheClock = wx.wxStopWatch();
-local _tImageChecks = {};
-local _nImageCheck = 1;
-local _sPrecacheStatus = "Disabled";
-
 local _tActiveRow;
 local _oBitmap;
 local _D, _Object, _InternalDC;
@@ -299,9 +277,7 @@ local function resolveImage(sRelative)
         end
     end
 
-    local pFile = io.normalizepath(FS.GetResourceRoot().."/"..table.concat(tParts, "/"));
-    local tInfo = io.stat(pFile);
-    return tInfo and tInfo.Identity or pFile;
+    return io.normalizepath(FS.GetResourceRoot().."/"..table.concat(tParts, "/"));
 end
 
 --[[!
@@ -317,298 +293,17 @@ local function imageStamp(pFile)
     return tostring(oTime:GetTicks())..":"..tostring(oTime:GetMillisecond())..":"..oFile:GetSize():ToString();
 end
 
---Native pixels are estimated at four bytes per pixel, including each retained graphics copy.
---The budget controls retained image-cache resources, not transient renders or process memory.
-local function imageBitmaps(tImage)
-    local tBitmaps = {[tImage.bitmap] = true};
-    local oCircle = _tCircularImages[tImage];
-    if (oCircle) then tBitmaps[oCircle] = true; end
-    for _, tCache in ipairs({_tOvalImages, _tCroppedImages, _tTintedImages}) do
-        for sKey, oBitmap in pairs(tCache[tImage] or {}) do
-            if (sKey ~= "count") then tBitmaps[oBitmap] = true; end
-        end
-    end
-    return tBitmaps;
-end
-
-local function releaseImageBitmap(oBitmap)
-    local oSurface = _tGraphicsBitmaps[oBitmap];
-    if (oSurface) then _tGraphicsBitmaps[oBitmap] = nil; oSurface:delete(); end
-    oBitmap:delete();
-end
-
-local function releaseImage(pFile)
-    local tImage = _tImages[pFile];
-    if (not tImage) then return; end
-    for oBitmap in pairs(imageBitmaps(tImage)) do releaseImageBitmap(oBitmap); end
-    _tCircularImages[tImage], _tOvalImages[tImage], _tCroppedImages[tImage], _tTintedImages[tImage] = nil, nil, nil, nil;
-    _tImages[pFile] = nil;
-end
-
-local function imageCacheUsage()
-    local nBytes, nCount = 0, 0;
-    for _, tImage in pairs(_tImages) do
-        nCount = nCount + 1;
-        for oBitmap in pairs(imageBitmaps(tImage)) do
-            nBytes = nBytes + oBitmap:GetWidth() * oBitmap:GetHeight() * 4 * (_tGraphicsBitmaps[oBitmap] and 2 or 1);
-        end
-    end
-    return nBytes, nCount;
-end
-
-local function trimImageCache(nLimit)
-    --Retired variants can still be referenced by the current graphics context until its render ends.
-    for _, tVariants in ipairs(_tRetiredVariants) do
-        for sKey, oBitmap in pairs(tVariants) do
-            if (sKey ~= "count") then releaseImageBitmap(oBitmap); end
-        end
-    end
-    _tRetiredVariants = {};
-    local nBytes = imageCacheUsage();
-    if (nBytes <= nLimit) then return; end
-    local tFiles = {};
-    for pFile, tImage in pairs(_tImages) do tFiles[#tFiles + 1] = {path = pFile, use = tImage.use or 0}; end
-    table.sort(tFiles, function(tLeft, tRight)
-        if (tLeft.use == tRight.use) then return tLeft.path < tRight.path; end
-        return tLeft.use < tRight.use;
-    end);
-    for _, tFile in ipairs(tFiles) do
-        local tImage = _tImages[tFile.path];
-        local nReleased = 0;
-        for oBitmap in pairs(imageBitmaps(tImage)) do
-            nReleased = nReleased + oBitmap:GetWidth() * oBitmap:GetHeight() * 4 * (_tGraphicsBitmaps[oBitmap] and 2 or 1);
-        end
-        releaseImage(tFile.path); nBytes = nBytes - nReleased;
-        if (nBytes <= nLimit) then break; end
-    end
-end
-
---[[!
-@fqxn CFS.Modules.Forge.Functions.GetImagePrecacheSettings
-@desc Reads this card set's Info.ini. An absent folder count defaults to the set root; a saved zero means an intentionally empty list. No settings are written here.
-!]]
-function Forge.GetImagePrecacheSettings()
-    local pInfo = FS.CardSet and FS.CardSet.Info;
-    local function value(sKey)
-        return pInfo and pInfo ~= "" and INIFile.GetValue(pInfo, "SETTINGS", sKey) or "";
-    end
-    local tFolders = {};
-    local sCount = value("ImagePrecacheFolderCount");
-    if (sCount == "") then
-        if (FS.CardSet and FS.CardSet.Root and FS.CardSet.Root ~= "") then tFolders[1] = FS.CardSet.Root; end
-    else
-        local nCount = tonumber(sCount);
-        assert(nCount and nCount >= 0 and nCount < math.huge and nCount % 1 == 0 and
-            nCount <= #INIFile.GetValueNames(pInfo, "SETTINGS"), "Invalid precache folder count.");
-        for nFolder = 1, nCount do
-            local pFolder = value("ImagePrecacheFolder"..nFolder);
-            if (pFolder ~= "") then tFolders[#tFolders + 1] = pFolder; end
-        end
-    end
-    local nGB = tonumber(value("ImagePrecacheGB")) or 1;
-    assert(nGB == nGB and nGB >= 0 and nGB <= 214748364.6, "Invalid image-cache budget.");
-    for nFolder, pFolder in ipairs(tFolders) do
-        tFolders[nFolder] = FS.ResolvePrecachePath(pFolder, "directory");
-    end
-    return {enabled = value("ImagePrecacheEnabled") == "1", gb = nGB, folders = tFolders};
-end
-
-local function resetImagePrecache()
-    _oPrecacheFolder = nil;
-    _tPrecacheFiles, _tPrecacheFolders, _nPrecacheFile = {}, {}, 1;
-    _tPrecacheSeenFolders, _tPrecacheSeenFiles = {}, {};
-    _nPrecacheFailed, _nPrecacheMissing = 0, 0;
-    if (_bImagePrecache) then
-        for nFolder = #_tImageFolders, 1, -1 do
-            local _, pFolder = FS.ResolvePrecachePath(_tImageFolders[nFolder], "directory");
-            _tPrecacheFolders[#_tPrecacheFolders + 1] = pFolder;
-        end
-    end
-    _sPrecacheStatus = _bImagePrecache and (_nImageBudget == 0 and "Budget reached" or "Pending") or "Disabled";
-end
-
---[[!
-@fqxn CFS.Modules.Forge.Functions.ConfigureImagePrecache
-@desc Applies the retained image-cache budget in decimal GB. Shrinking evicts least-recently-used images; disabling releases cached images. Remaining files are reconsidered when enabled or the budget changes. Source files are never written.
-@param boolean bEnabled Enable image precaching.
-@param number nGB Retained image-cache budget; one GB is 1000000000 bytes.
-@param table tFolders Optional explicit VFS folder list; an empty table means no preload roots.
-!]]
-function Forge.ConfigureImagePrecache(bEnabled, nGB, tFolders)
-    assert(rawtype(nGB) == "number" and nGB == nGB and nGB >= 0 and nGB <= 214748364.6, "Invalid image-cache budget.");
-    assert(not _bDrawBusy, "Cannot change image-cache settings during rendering.");
-    tFolders = tFolders or Forge.GetImagePrecacheSettings().folders;
-    local tPaths, tSeen = {}, {};
-    for _, pFolder in ipairs(tFolders) do
-        assert(rawtype(pFolder) == "string" and pFolder ~= "" and not pFolder:find("[%z\r\n]"), "Invalid precache folder.");
-        local pPath = FS.ResolvePrecachePath(pFolder, "directory");
-        local sKey = package.config:sub(1, 1) == "\\" and pPath:lower() or pPath;
-        if (not tSeen[sKey]) then tSeen[sKey] = true; tPaths[#tPaths + 1] = pPath; end
-    end
-    local sFolders = table.concat(tPaths, "\0");
-    local sSettings = tostring(not not bEnabled).."\0"..tostring(nGB).."\0"..sFolders;
-    if (sSettings == _sImageSettings) then return; end
-    if (sFolders ~= table.concat(_tImageFolders, "\0")) then trimImageCache(0); end
-    _tImageFolders, _sImageSettings = tPaths, sSettings;
-    local bWasEnabled = _bImagePrecache;
-    _bImagePrecache, _nImageBudget = not not bEnabled, floor(nGB * 1000000000);
-    if (_bImagePrecache) then trimImageCache(_nImageBudget);
-    elseif (bWasEnabled) then trimImageCache(0); end
-    resetImagePrecache();
-end
-
---[[!
-@fqxn CFS.Modules.Forge.Functions.GetImageCacheState
-@desc Returns decimal-byte memory availability, configured budget and estimated retained image pixels, including variants and graphics copies.
-!]]
-function Forge.GetImageCacheState()
-    local nBytes, nCount = imageCacheUsage();
-    local nAvailable = tonumber(wx.wxGetFreeMemory():ToString());
-    return {enabled = _bImagePrecache, budget = _nImageBudget, bytes = nBytes, count = nCount,
-        available = nAvailable and nAvailable >= 0 and nAvailable or nil, status = _sPrecacheStatus,
-        failed = _nPrecacheFailed, missing = _nPrecacheMissing,
-        discovered = #_tPrecacheFiles, processed = math.min(#_tPrecacheFiles, _nPrecacheFile - 1),
-        scanning = _oPrecacheFolder ~= nil or #_tPrecacheFolders > 0,
-        finished = _sPrecacheStatus == "Budget reached" or
-            not _oPrecacheFolder and #_tPrecacheFolders == 0 and _nPrecacheFile > #_tPrecacheFiles};
-end
-
-local function preloadImage(bImmediate)
-    if (not _bImagePrecache or _nImageBudget == 0 or not bImmediate and (_oPrecacheClock:Time() < 100 or wx.wxGetMouseState():LeftIsDown())) then return; end
-    _oPrecacheClock:Start();
-    --Use existing nonrecursive filesystem listing; validate canonical targets before descending.
-    for nEntry = 1, 64 do
-        if (not _oPrecacheFolder) then
-            local pRequested = table.remove(_tPrecacheFolders);
-            if (not pRequested) then break; end
-            local bOK, _, pFolder = pcall(FS.ResolvePrecachePath, pRequested, "directory");
-            if (bOK) then
-                local sKey = package.config:sub(1, 1) == "\\" and pFolder:lower() or pFolder;
-                if (not _tPrecacheSeenFolders[sKey]) then
-                    _tPrecacheSeenFolders[sKey] = true;
-                    local tEntries = io.list(pFolder, false);
-                    if (tEntries) then _oPrecacheFolder = {entries = tEntries, index = 1};
-                    else _nPrecacheMissing = _nPrecacheMissing + 1; end
-                end
-            else _nPrecacheMissing = _nPrecacheMissing + 1; end
-        end
-        if (_oPrecacheFolder) then
-            local pEntry = _oPrecacheFolder.entries[_oPrecacheFolder.index];
-            _oPrecacheFolder.index = _oPrecacheFolder.index + 1;
-            if (not pEntry) then _oPrecacheFolder = nil;
-            else
-                local bOK, _, pPath, tInfo = pcall(FS.ResolvePrecachePath, pEntry);
-                if (bOK and tInfo.Kind == "directory") then
-                    _tPrecacheFolders[#_tPrecacheFolders + 1] = pPath;
-                elseif (bOK and tInfo.Kind == "file") then
-                    local sExtension = (pPath:match("%.([^%.]+)$") or ""):lower();
-                    if (sExtension == "png" or sExtension == "jpg" or sExtension == "jpeg" or sExtension == "bmp" or sExtension == "gif" or sExtension == "tif" or sExtension == "tiff") then
-                        local sKey = package.config:sub(1, 1) == "\\" and pPath:lower() or pPath;
-                        if (not _tPrecacheSeenFiles[sKey]) then
-                            _tPrecacheSeenFiles[sKey] = true;
-                            _tPrecacheFiles[#_tPrecacheFiles + 1] = pPath;
-                        end
-                    end
-                elseif (not bOK) then _nPrecacheMissing = _nPrecacheMissing + 1; end
-            end
-        end
-    end
-    local nUsed = imageCacheUsage();
-    if (nUsed >= _nImageBudget) then _sPrecacheStatus = "Budget reached"; return; end
-    local nAvailable = tonumber(wx.wxGetFreeMemory():ToString());
-    if (nAvailable and nAvailable >= 0 and nAvailable < 512000000) then _sPrecacheStatus = "Waiting for available memory"; return; end
-    --One decode per idle turn; native decoding itself cannot be interrupted.
-    for nEntry = 1, 64 do
-        local pFile = _tPrecacheFiles[_nPrecacheFile];
-        if (not pFile) then
-            _sPrecacheStatus = (_oPrecacheFolder or #_tPrecacheFolders > 0) and "Scanning" or "Finished within budget";
-            return;
-        end
-        _nPrecacheFile = _nPrecacheFile + 1;
-        local bContained, _, pTarget = pcall(FS.ResolvePrecachePath, pFile, "file");
-        if (not bContained) then _nPrecacheMissing = _nPrecacheMissing + 1; end
-        pFile = bContained and pTarget or pFile;
-        if (bContained and not _tImages[pFile]) then
-            --PNG dimensions permit rejecting over-budget artwork before allocating its pixels.
-            local nEstimate;
-            local oFile = io.open(pFile, "rb");
-            if (oFile) then
-                local sHeader = oFile:read(24); oFile:close();
-                if (sHeader and #sHeader == 24 and sHeader:sub(1, 8) == "\137PNG\r\n\26\n") then
-                    local nWidth, nHeight = string.unpack(">I4I4", sHeader, 17);
-                    nEstimate = nWidth * 1.0 * nHeight * 4;
-                end
-            end
-            if (nEstimate and nEstimate <= _nImageBudget - nUsed and nAvailable and nAvailable >= 0 and nEstimate * 2 > nAvailable - 512000000) then
-                _nPrecacheFile = _nPrecacheFile - 1;
-                _sPrecacheStatus = "Waiting for available memory";
-                return;
-            end
-            if (not nEstimate or nEstimate <= _nImageBudget - nUsed) then
-                local oQuiet = wx.wxLogNull();
-                local oBitmap = wx.wxBitmap(pFile, wx.wxBITMAP_TYPE_ANY);
-                oQuiet:delete();
-                if (not oBitmap:IsOk()) then _nPrecacheFailed = _nPrecacheFailed + 1; end
-                if (oBitmap:IsOk() and oBitmap:GetWidth() * oBitmap:GetHeight() * 4 <= _nImageBudget - nUsed) then
-                    _tImages[pFile] = {bitmap = oBitmap, stamp = imageStamp(pFile), use = 0};
-                else oBitmap:delete(); end
-                _sPrecacheStatus = "Loading";
-                return;
-            end
-        end
-    end
-end
-
---[[!
-@fqxn CFS.Modules.Forge.Functions.PrecacheImages
-@desc Completes the configured preload before editing resumes. The progress callback may service the UI; rendering and cache reconfiguration are blocked during the pass. Stops if the memory reserve is reached.
-@param function fProgress Receives current cache state after each bounded discovery/decode step.
-!]]
-function Forge.PrecacheImages(fProgress)
-    if (not _bImagePrecache or _bDrawBusy) then return; end
-    _bDrawBusy, _bImagePrecacheLoading = true, true;
-    local bOK, sError = xpcall(function()
-        while (true) do
-            preloadImage(true);
-            local tState = Forge.GetImageCacheState();
-            if (fProgress) then fProgress(tState); end
-            if (tState.finished or tState.status == "Waiting for available memory") then break; end
-        end
-    end, debug.traceback);
-    _bDrawBusy, _bImagePrecacheLoading = false, false;
-    if (bOK and Forge.GetImageCacheState().finished and _sPrecacheStatus ~= "Budget reached") then _sPrecacheStatus = "Finished within budget"; end
-    assert(bOK, sError);
-end
-
---[[!
-@fqxn CFS.Modules.Forge.Functions.IsImagePrecacheLoading
-@desc Reports whether the modal preload is servicing UI events, so the main timer can defer other work.
-!]]
-function Forge.IsImagePrecacheLoading()
-    return _bImagePrecacheLoading;
-end
-
 --[[!
 @fqxn CFS.Modules.Forge.Private.Functions.checkImages
 @desc Checks cached image signatures at the monitoring interval and requests redraw when artwork changes.
 @vis private
 !]]
 local function checkImages()
-    if (_nImageCheck > #_tImageChecks) then
-        if (_oAssetClock:Time() < PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL) then return; end
-        _oAssetClock:Start();
-        _tImageChecks, _nImageCheck = {}, 1;
-        for pFile in pairs(_tImages) do _tImageChecks[#_tImageChecks + 1] = pFile; end
-    end
-    --Spread file checks across timer turns instead of statting a whole precached set at once.
-    for nCheck = 1, 8 do
-        local pFile = _tImageChecks[_nImageCheck];
-        if (not pFile) then break; end
-        _nImageCheck = _nImageCheck + 1;
-        local tImage = _tImages[pFile];
-        if (tImage and imageStamp(pFile) ~= tImage.stamp) then
-            releaseImage(pFile);
-            _nPrecacheFile = 1;
+    if (_oAssetClock:Time() < PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL) then return end
+    _oAssetClock:Start();
+    for pFile, tImage in pairs(_tImages) do
+        if (imageStamp(pFile) ~= tImage.stamp) then
+            _tImages[pFile] = nil;
             Forge.RequestCardRedraw();
         end
     end
@@ -675,7 +370,6 @@ function Forge.DrawImage(sPath, nX, nY, nWidth, nHeight, nAngle)
         assert(oImage:IsOk(), "Could not decode card image: "..pImage);
         _tImages[pImage] = {bitmap = oImage, stamp = imageStamp(pImage),};
     end
-    _nImageUse = _nImageUse + 1; _tImages[pImage].use = _nImageUse;
 
     if (nAngle and nAngle ~= 0) then
         local nDrawWidth  = nWidth or oImage:GetWidth();
@@ -689,7 +383,7 @@ function Forge.DrawImage(sPath, nX, nY, nWidth, nHeight, nAngle)
 end
 
 -- Circular variants follow the source cache lifetime and never alter source artwork.
-
+local _tCircularImages = setmetatable({}, {__mode = "k"});
 
 --[[!
 @fqxn CFS.Modules.Forge.Functions.DrawImageCircular
@@ -724,7 +418,6 @@ function Forge.DrawImageCircular(sPath, nX, nY, nDiameter)
         tImage = {bitmap = oBitmap, stamp = imageStamp(pImage),};
         _tImages[pImage] = tImage;
     end
-    _nImageUse = _nImageUse + 1; tImage.use = _nImageUse;
 
     local oBitmap = _tCircularImages[tImage];
 
@@ -772,7 +465,7 @@ end
 
 
 -- Oval variants share source-cache lifetime; each source keeps at most 16 crop ratios.
-
+local _tOvalImages = setmetatable({}, {__mode = "k"});
 
 --[[!
 @fqxn CFS.Modules.Forge.Functions.DrawImageOval
@@ -809,7 +502,6 @@ function Forge.DrawImageOval(sPath, nX, nY, nWidth, nHeight)
         tImage = {bitmap = oBitmap, stamp = imageStamp(pImage),};
         _tImages[pImage] = tImage;
     end
-    _nImageUse = _nImageUse + 1; tImage.use = _nImageUse;
 
     -- 2. Compute the largest centered source crop matching the requested ratio.
     local nSourceWidth  = tImage.bitmap:GetWidth();
@@ -821,7 +513,6 @@ function Forge.DrawImageOval(sPath, nX, nY, nWidth, nHeight)
     local tVariants     = _tOvalImages[tImage];
 
     if (not tVariants or tVariants.count >= 16 and not tVariants[sKey]) then
-        if (tVariants) then _tRetiredVariants[#_tRetiredVariants + 1] = tVariants; end
         tVariants = {count = 0};
         _tOvalImages[tImage] = tVariants;
     end
@@ -872,7 +563,7 @@ end
 
 
 -- Rectangular cover crops follow source-cache lifetime; each source retains 16 ratios.
-
+local _tCroppedImages = setmetatable({}, {__mode = "k"});
 
 --[[!
 @fqxn CFS.Modules.Forge.Functions.DrawImageCropped
@@ -907,7 +598,6 @@ function Forge.DrawImageCropped(sPath, nX, nY, nWidth, nHeight)
         tImage = {bitmap = oBitmap, stamp = imageStamp(pImage),};
         _tImages[pImage] = tImage;
     end
-    _nImageUse = _nImageUse + 1; tImage.use = _nImageUse;
 
     -- 2. Keep the largest centered crop matching the destination proportions.
     local nSourceWidth  = tImage.bitmap:GetWidth();
@@ -919,7 +609,6 @@ function Forge.DrawImageCropped(sPath, nX, nY, nWidth, nHeight)
     local tVariants     = _tCroppedImages[tImage];
 
     if (not tVariants or tVariants.count >= 16 and not tVariants[sKey]) then
-        if (tVariants) then _tRetiredVariants[#_tRetiredVariants + 1] = tVariants; end
         tVariants = {count = 0};
         _tCroppedImages[tImage] = tVariants;
     end
@@ -948,7 +637,7 @@ end
 
 -- Experimental image tinting is isolated here; existing DrawImage calls are unchanged.
 -- Weak source keys release variants after normal image invalidation or game/set changes.
-
+local _tTintedImages = setmetatable({}, {__mode = "k"});
 
 --[[!
 @fqxn CFS.Modules.Forge.Private.Functions.selectiveTintWeight
@@ -1018,7 +707,6 @@ function Forge.DrawImageTinted(sPath, nX, nY, nWidth, nHeight, oTint, vSelective
         tImage = {bitmap = oBitmap, stamp = imageStamp(pImage),};
         _tImages[pImage] = tImage;
     end
-    _nImageUse = _nImageUse + 1; tImage.use = _nImageUse;
 
     local nRed, nGreen, nBlue, nAlpha = oTint:Red(), oTint:Green(), oTint:Blue(), oTint:Alpha();
     local tSelection;
@@ -1040,7 +728,6 @@ function Forge.DrawImageTinted(sPath, nX, nY, nWidth, nHeight, oTint, vSelective
     local tVariants = _tTintedImages[tImage];
 
     if (not tVariants or tVariants.count >= 64 and not tVariants[sKey]) then
-        if (tVariants) then _tRetiredVariants[#_tRetiredVariants + 1] = tVariants; end
         tVariants = {count = 0};
         _tTintedImages[tImage] = tVariants;
     end
@@ -1070,7 +757,7 @@ function Forge.DrawImageTinted(sPath, nX, nY, nWidth, nHeight, oTint, vSelective
                                 floor(nB + (nBlue * nFactor - nB) * nWeight + 0.5)
                             );
                         end
-                        if (nColors < 4096) then
+                        if (nColors < 65536) then
                             rawset(t, sRGB, sTint);
                             tWeights[sRGB] = nWeight;
                             nColors = nColors + 1;
@@ -1111,7 +798,7 @@ function Forge.DrawImageTinted(sPath, nX, nY, nWidth, nHeight, oTint, vSelective
                 local tColors = setmetatable({}, {
                     __index = function(t, sRGB)
                         local sTint = tRed[sRGB:sub(1, 1)]..tGreen[sRGB:sub(2, 2)]..tBlue[sRGB:sub(3, 3)];
-                        if (nColors < 4096) then
+                        if (nColors < 65536) then
                             rawset(t, sRGB, sTint);
                             nColors = nColors + 1;
                         end
@@ -1294,19 +981,15 @@ end
 --[[!
 @fqxn CFS.Modules.Forge.Functions.SetActiveCardSet
 @pulsarlua function Forge.SetActiveCardSet
-@desc Loads card dimensions and this set's precache settings. A set switch clears cached images; metadata refresh can preserve images when settings are unchanged. Selects the front and requests redraw.
+@desc Loads card dimensions, clears image and bitmap caches, selects the front, and requests redraw.
 @param CardSet oCardSet Card set supplying the native card width and height.
-@param boolean bPreserveImages Preserve cached images during a same-set metadata refresh.
 @ret void none No values returned.
 
 !]]
-function Forge.SetActiveCardSet(oCardSet, bPreserveImages)
+function Forge.SetActiveCardSet(oCardSet)
     _nWidth, _nHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
     assert(_nWidth > 0 and _nHeight > 0, "Invalid card dimensions.");
-    if (not bPreserveImages) then trimImageCache(0); _sImageSettings = nil; end
-    _tImageChecks, _nImageCheck = {}, 1;
-    local tSettings = Forge.GetImagePrecacheSettings();
-    Forge.ConfigureImagePrecache(tSettings.enabled, tSettings.gb, tSettings.folders);
+    _tImages = {};
     _oBitmap = nil;
     _bDrawBack = false;
     Forge.RequestCardRedraw();
@@ -1383,10 +1066,9 @@ end
 
 !]]
 function Forge.OnTimer()
-    if (_bDrawBusy or _bDrawBlocked) then return false; end
     checkImages();
-    if (not _bRedrawCanvas) then return false; end
-    if ((not _tActiveRow and not _fPreviewRenderer) or not _fDraw) then return false; end
+    if (_bDrawBusy or _bDrawBlocked or not _bRedrawCanvas) then return false end
+    if ((not _tActiveRow and not _fPreviewRenderer) or not _fDraw) then return false end
     _bDrawBusy = true;
     local oDC, oGC;
     local bOK, sError = xpcall(function()
@@ -1425,7 +1107,6 @@ function Forge.OnTimer()
     if (oGC) then oGC:delete(); end
     if (oDC) then oDC:SelectObject(wx.wxNullBitmap); oDC:delete(); end
     _bDrawBusy = false;
-    trimImageCache(_bImagePrecache and _nImageBudget or math.huge);
     _bRedrawCard, _bRedrawUtil, _bRedrawCanvas = false, false, false;
     assert(bOK, sError);
     return true;
@@ -1467,7 +1148,6 @@ function Forge.ExportPNG(sFace, pFile, nPercent)
     if (oGC) then oGC:delete(); end
     if (oDC) then oDC:SelectObject(wx.wxNullBitmap); oDC:delete(); end
     _D, _Object, _InternalDC = table.unpack(tContext, 1, 3); _bDrawBusy = false;
-    trimImageCache(_bImagePrecache and _nImageBudget or math.huge);
     assert(bOK, sError);
 end
 
@@ -1479,13 +1159,10 @@ end
 
 !]]
 function Forge.Release()
-    trimImageCache(0);
-    _bImagePrecache = false; _sImageSettings = nil; _tImageFolders = {}; resetImagePrecache();
-    _tImageChecks, _nImageCheck = {}, 1;
     _tImages, _tActiveRow, _oBitmap = {}, nil, nil;
     _fPreviewRenderer = nil;
-    _tGraphicsBitmaps = setmetatable({}, {__mode = "k"});
     require("TextEffects").Clear();
+    _tGraphicsBitmaps = setmetatable({}, {__mode = "k"});
     _bRedrawCard, _bRedrawUtil, _bRedrawCanvas = false, false, false;
 end
 --[[!
@@ -1591,6 +1268,10 @@ Forge.DrawText = function(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, vAngl
 end
 --Named material processors share native font layout and a bounded bitmap cache.
 local TextEffects = require("TextEffects");
+TextEffects.SetReleaseHandler(function(oBitmap)
+    local oSurface = _tGraphicsBitmaps[oBitmap];
+    if (oSurface) then oSurface:delete(); _tGraphicsBitmaps[oBitmap] = nil; end
+end);
 
 --[[!
 @fqxn CFS.Modules.Forge.Functions.DrawTextEffect
@@ -1871,6 +1552,7 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
     local nPadX = 1; -- preserve the existing spacing between style runs
 
     -- Both public calls measure the same styled runs, including effect bounds.
+    local tMeasurements = {};
     local function MeasureLine(tSegs)
         local nX = 0;
 
@@ -1883,11 +1565,14 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
             local oStyle = GetFontStyle(seg.Style) or GetFontStyle(sStyle);
             local sPart  = seg.Text;
 
-            -- ensure correct font set
-            oStyle.Prep(_D, sPart, false);
-
-            -- true ink bounds (includes your shadow/outline/etc via Prep)
-            local nTotalW, nTotalH, nMinX, nMinY = oStyle.Prep(_D, sPart, true);
+            local tStyleMeasurements = tMeasurements[oStyle];
+            if (not tStyleMeasurements) then tStyleMeasurements = {}; tMeasurements[oStyle] = tStyleMeasurements; end
+            local tMeasurement = tStyleMeasurements[sPart];
+            if (not tMeasurement) then
+                tMeasurement = {oStyle.Prep(_D, sPart, false)};
+                tStyleMeasurements[sPart] = tMeasurement;
+            end
+            local nTotalW, nTotalH, nMinX, nMinY = table.unpack(tMeasurement);
 
             -- LAYOUT RULE:
             -- place ink-box start at nX (so negative nMinX can't backtrack into previous segment)
@@ -2086,9 +1771,7 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
             local oStyle = GetFontStyle(seg.Style) or GetFontStyle(sStyle);
             local sPart  = seg.Text;
 
-            oStyle.Prep(_D, sPart, false);
-
-            local nTotalW, nTotalH, nMinX, nMinY = oStyle.Prep(_D, sPart, true);
+            local nTotalW, nTotalH, nMinX, nMinY = oStyle.Prep(_D, sPart, false);
 
             -- KEY FIX:
             -- draw so that the ink-box starts at nX (neutralizes negative bearings / kerning tuck)

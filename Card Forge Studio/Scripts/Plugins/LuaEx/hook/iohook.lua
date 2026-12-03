@@ -671,24 +671,6 @@ function io.list(sPath, bRecursive, fCallback, ...)
     return tDirectories;
 end
 
---[[!
-@fqxn LuaEx.Lua Hooks.io.stat
-@desc Returns existing native filesystem metadata without enumerating a directory.
-    Identity is the canonical UTF-8 path; Kind is file, directory, link (dangling),
-    or other. Link identifies symbolic links and Windows reparse points.
-    Permissions retains the native operation's permission bits.
-    Missing/inaccessible paths return nil, reason, native error code.
-    Uses the same Windows, Linux and macOS backend selected by the other I/O methods.
-@param string sPath Path to inspect.
-@ret table|nil tInfo Native metadata.
-@ret string|nil sReason Failure reason.
-@ret number|nil nCode Native error code.
-!]]
-function io.stat(sPath)
-    pathArgument(sPath, "io.stat");
-    return _tNative.stat(sPath);
-end
-
 function io.exists(sPath)
     pathArgument(sPath, "io.exists");
     local tInfo, sReason, nCode = _tNative.stat(sPath);

@@ -6,6 +6,11 @@ local TextEffects   = {};
 local tCache        = {};
 local tCacheOrigins = {};
 local nCacheCount   = 0;
+local nCacheBytes   = 0;
+local nCacheBudget  = 128000000;
+local tCacheBytes   = {};
+local oTransient;
+local fRelease;
 local tCacheUse     = {};
 local nCacheClock   = 0;
 local pLoadedFile;
@@ -21,8 +26,12 @@ local tBuiltIn = {
     Stamped = {
         Padding = 8,
         Shade = function(tMask, nX, nY)
-            local nAlpha = tMask.Alpha(nX, nY);
-            local nDistance = tMask.Distance(nX, nY);
+            --Built-in materials use the same threefold raster coordinates as their samplers.
+            local nRX, nRY = math.floor(nX * 3 + 0.5), math.floor(nY * 3 + 0.5);
+            local nW, nH, tAlpha, tDistance = tMask.RasterWidth, tMask.RasterHeight, tMask.RasterAlpha, tMask.RasterDistance;
+            local nIndex = nRY * nW + nRX + 1;
+            local nAlpha = tAlpha[nIndex];
+            local nDistance = ((nRX + (0) >= 0 and nRX + (0) < nW and nRY + (0) >= 0 and nRY + (0) < nH) and tDistance[nIndex + (0) + (0) * nW] / 3 or 0);
             local tSteel = tMask.Steel;
             local tColumn, tRow = tSteel.Columns[nX], tSteel.Rows[nY];
             local nBevel = tSteel.Bevel;
@@ -35,11 +44,14 @@ local tBuiltIn = {
             if (nAlpha < 255) then
                 for nStep = 1, 8 do
                     local nOffset = tSteel.Offsets[nStep];
-                    local nSample = tMask.Alpha(nX - nOffset * 0.6, nY - nOffset);
+                    local nSX, nSY = tColumn.Samples[nStep], tRow.Samples[nStep];
+                    local nSample = nSX and nSY and tAlpha[nSY + nSX + 1] or 0;
                     if (nSample > nWallAlpha) then nWallAlpha, nWallDepth = nSample, nOffset; end
                 end
-                nShadow = (tMask.Alpha(nX - nDepth * 0.6 - 1, nY - nDepth - 1)
-                    + tMask.Alpha(nX - nDepth * 0.6 - 2, nY - nDepth - 2)) * 0.28;
+                local nSX1, nSY1 = tColumn.Samples[9], tRow.Samples[9];
+                local nSX2, nSY2 = tColumn.Samples[10], tRow.Samples[10];
+                nShadow = ((nSX1 and nSY1 and tAlpha[nSY1 + nSX1 + 1] or 0)
+                    + (nSX2 and nSY2 and tAlpha[nSY2 + nSX2 + 1] or 0)) * 0.28;
                 local nWallLight = 42 + 19 * (1 - nWallDepth / nDepth);
                 if (tSteel.Neutral) then
                     nWallR, nWallG, nWallB = nWallLight, nWallLight, nWallLight;
@@ -52,10 +64,10 @@ local tBuiltIn = {
 
             if (nAlpha > 0) then
                 --Average edge gradients across neighboring rows/columns to suppress pixel steps.
-                local nDX = (tMask.Distance(nX + 1, nY - 1) + 2 * tMask.Distance(nX + 1, nY) + tMask.Distance(nX + 1, nY + 1)
-                    - tMask.Distance(nX - 1, nY - 1) - 2 * tMask.Distance(nX - 1, nY) - tMask.Distance(nX - 1, nY + 1)) / 8;
-                local nDY = (tMask.Distance(nX - 1, nY + 1) + 2 * tMask.Distance(nX, nY + 1) + tMask.Distance(nX + 1, nY + 1)
-                    - tMask.Distance(nX - 1, nY - 1) - 2 * tMask.Distance(nX, nY - 1) - tMask.Distance(nX + 1, nY - 1)) / 8;
+                local nDX = (((nRX + (3) >= 0 and nRX + (3) < nW and nRY + (-3) >= 0 and nRY + (-3) < nH) and tDistance[nIndex + (3) + (-3) * nW] / 3 or 0) + 2 * ((nRX + (3) >= 0 and nRX + (3) < nW and nRY + (0) >= 0 and nRY + (0) < nH) and tDistance[nIndex + (3) + (0) * nW] / 3 or 0) + ((nRX + (3) >= 0 and nRX + (3) < nW and nRY + (3) >= 0 and nRY + (3) < nH) and tDistance[nIndex + (3) + (3) * nW] / 3 or 0)
+                    - ((nRX + (-3) >= 0 and nRX + (-3) < nW and nRY + (-3) >= 0 and nRY + (-3) < nH) and tDistance[nIndex + (-3) + (-3) * nW] / 3 or 0) - 2 * ((nRX + (-3) >= 0 and nRX + (-3) < nW and nRY + (0) >= 0 and nRY + (0) < nH) and tDistance[nIndex + (-3) + (0) * nW] / 3 or 0) - ((nRX + (-3) >= 0 and nRX + (-3) < nW and nRY + (3) >= 0 and nRY + (3) < nH) and tDistance[nIndex + (-3) + (3) * nW] / 3 or 0)) / 8;
+                local nDY = (((nRX + (-3) >= 0 and nRX + (-3) < nW and nRY + (3) >= 0 and nRY + (3) < nH) and tDistance[nIndex + (-3) + (3) * nW] / 3 or 0) + 2 * ((nRX + (0) >= 0 and nRX + (0) < nW and nRY + (3) >= 0 and nRY + (3) < nH) and tDistance[nIndex + (0) + (3) * nW] / 3 or 0) + ((nRX + (3) >= 0 and nRX + (3) < nW and nRY + (3) >= 0 and nRY + (3) < nH) and tDistance[nIndex + (3) + (3) * nW] / 3 or 0)
+                    - ((nRX + (-3) >= 0 and nRX + (-3) < nW and nRY + (-3) >= 0 and nRY + (-3) < nH) and tDistance[nIndex + (-3) + (-3) * nW] / 3 or 0) - 2 * ((nRX + (0) >= 0 and nRX + (0) < nW and nRY + (-3) >= 0 and nRY + (-3) < nH) and tDistance[nIndex + (0) + (-3) * nW] / 3 or 0) - ((nRX + (3) >= 0 and nRX + (3) < nW and nRY + (-3) >= 0 and nRY + (-3) < nH) and tDistance[nIndex + (3) + (-3) * nW] / 3 or 0)) / 8;
                 local nLight = (nDX + nDY) / math.sqrt(2 * (nDX * nDX + nDY * nDY + 0.25));
                 --Broad environment reflections cross the complete text run, never repeat per letter.
                 local nPosition = math.max(0, math.min(1, tRow.Position + tColumn.Tilt));
@@ -126,18 +138,55 @@ tBuiltIn.StampedSilver = {
     Shade = tBuiltIn.Stamped.Shade,
 };
 
+local function release(oBitmap)
+    if (fRelease) then fRelease(oBitmap); end
+    oBitmap:delete();
+end
+
+local function evict()
+    local sOldest, nOldest;
+    for sKey, nUse in pairs(tCacheUse) do
+        if (not nOldest or nUse < nOldest) then sOldest, nOldest = sKey, nUse; end
+    end
+    if (not sOldest) then return; end
+    release(tCache[sOldest]);
+    nCacheBytes = nCacheBytes - tCacheBytes[sOldest];
+    tCache[sOldest], tCacheUse[sOldest], tCacheOrigins[sOldest], tCacheBytes[sOldest] = nil, nil, nil, nil;
+    nCacheCount = nCacheCount - 1;
+end
+
+function TextEffects.SetReleaseHandler(fHandler)
+    fRelease = fHandler;
+end
+
+-- Budget estimates eight bytes per output pixel: the bitmap and its optional
+-- native graphics copy. Native object overhead and active rendering are extra.
+function TextEffects.SetCacheBudget(nBytes)
+    assert(rawtype(nBytes) == "number" and nBytes >= 0 and nBytes < math.huge and nBytes == math.floor(nBytes), "Text cache budget must be a nonnegative whole byte count.");
+    nCacheBudget = nBytes;
+    while (nCacheBytes > nCacheBudget) do evict(); end
+end
+
+function TextEffects.GetCacheBudget()
+    return nCacheBudget;
+end
+
+function TextEffects.GetCacheUsage()
+    return nCacheBytes, nCacheCount;
+end
+
 --[[!
 @fqxn CFS.Modules.TextEffects.Functions.Clear
 @desc Releases cached material bitmaps and game processor references.
 @ret void none No values returned.
 !]]
 function TextEffects.Clear()
-    for _, oBitmap in pairs(tCache) do oBitmap:delete(); end
+    for _, oBitmap in pairs(tCache) do release(oBitmap); end
+    if (oTransient) then release(oTransient); oTransient = nil; end
     tCache, nCacheCount, tCacheUse, nCacheClock = {}, 0, {}, 0;
-    tCacheOrigins = {};
+    tCacheOrigins, tCacheBytes, nCacheBytes = {}, {}, 0;
     pLoadedFile, sLoadedStamp, tUserEffects = nil, nil, {};
 end
-
 --[[!
 @fqxn CFS.Modules.TextEffects.Functions.Get
 @desc Resolves a named built-in or game processor, reloading changed game source in UserEnv. Failed loads are not cached.
@@ -172,7 +221,7 @@ end
 
 --[[!
 @fqxn CFS.Modules.TextEffects.Functions.Render
-@desc Renders a complete native text run to an antialiased mask, derives inside-edge distances and shades the padded raster. Zero Style letter spacing retains native run shaping; nonzero spacing follows FontStyle's individual-code-point spacing. Whole-run centering never repositions individual glyphs. The built-in Stamped material uses threefold internal sampling and downsamples the finished material without changing font size or custom processor coordinates. The 32-entry cache evicts only the least recently used bitmap. Cached bitmaps are owned by this module.
+@desc Renders a complete native text run to an antialiased mask, derives inside-edge distances and shades the padded raster. Zero Style letter spacing retains native run shaping; nonzero spacing follows FontStyle's individual-code-point spacing. Whole-run centering never repositions individual glyphs. The built-in Stamped material uses threefold internal sampling and downsamples the finished material without changing font size or custom processor coordinates. The byte-budgeted cache evicts least recently used bitmaps. Oversized results remain valid until the next Render or Clear call and are not retained for reuse. Cached bitmaps are owned by this module.
 @param wxFont oFont Style font used as-is.
 @param number nSpacing Style letter spacing in pixels.
 @param string sText Valid UTF-8 text without line breaks.
@@ -185,6 +234,7 @@ end
 @ret number nOffsetY Cropped raster origin relative to the original text draw Y. Offsets are also returned on cache hits; the cached bitmap remains owned by TextEffects.
 !]]
 function TextEffects.Render(oFont, nSpacing, sText, sName, tEffect)
+    if (oTransient) then release(oTransient); oTransient = nil; end
     local sKey = table.concat({oFont:GetNativeFontInfoDesc(), tostring(nSpacing), sName, sText}, "\0");
     if (tEffect.NeedsSignedDistance) then sKey = sKey.."\0signed"; end
     local oCached = tCache[sKey];
@@ -376,7 +426,27 @@ function TextEffects.Render(oFont, nSpacing, sText, sName, tEffect)
                 Brush = 0.9 * math.sin(nPosition * 17.3),
             };
         end
+        --Resolve sidewall and shadow samples once per column/row, preserving sampler rounding.
+        --False marks an out-of-bounds coordinate; zero remains a valid raster coordinate.
+        for nPosition, tColumn in pairs(tSteel.Columns) do
+            tColumn.Samples = {};
+            for nStep = 1, 10 do
+                local nX = nStep <= 8 and nPosition - tSteel.Offsets[nStep] * 0.6 or nPosition - tSteel.Depth * 0.6 - (nStep - 8);
+                nX = math.floor(nX * nRasterScale + 0.5);
+                tColumn.Samples[nStep] = nX >= 0 and nX < nW and nX or false;
+            end
+        end
+        for nPosition, tRow in pairs(tSteel.Rows) do
+            tRow.Samples = {};
+            for nStep = 1, 10 do
+                local nY = nStep <= 8 and nPosition - tSteel.Offsets[nStep] or nPosition - tSteel.Depth - (nStep - 8);
+                nY = math.floor(nY * nRasterScale + 0.5);
+                tRow.Samples[nStep] = nY >= 0 and nY < nH and nY * nW or false;
+            end
+        end
         tMask.Steel = tSteel;
+        tMask.RasterWidth, tMask.RasterHeight = nW, nH;
+        tMask.RasterAlpha, tMask.RasterDistance = tAlpha, tDistance;
     end
 
     local function fByte(nValue)
@@ -387,7 +457,12 @@ function TextEffects.Render(oFont, nSpacing, sText, sName, tEffect)
     for nY = 0, nH - 1 do
         for nX = 0, nW - 1 do
             local nR, nG, nB, nA = tEffect.Shade(tMask, nX / nRasterScale, nY / nRasterScale);
-            tRGB[#tRGB + 1] = string.char(fByte(nR), fByte(nG), fByte(nB));
+            if (nR == nG and nG == nB) then
+                local nByte = fByte(nR);
+                tRGB[#tRGB + 1] = string.char(nByte, nByte, nByte);
+            else
+                tRGB[#tRGB + 1] = string.char(fByte(nR), fByte(nG), fByte(nB));
+            end
             tOpacity[#tOpacity + 1] = string.char(fByte(nA));
         end
     end
@@ -398,16 +473,14 @@ function TextEffects.Render(oFont, nSpacing, sText, sName, tEffect)
         oResult:delete(); oResult = oSampled;
     end
     local oBitmap = wx.wxBitmap(oResult); oResult:delete();
-    --Keep the other 31 titles warm instead of flushing the complete cache.
-    if (nCacheCount >= 32) then
-        local sOldest, nOldest;
-        for sCandidate, nUse in pairs(tCacheUse) do
-            if (not nOldest or nUse < nOldest) then sOldest, nOldest = sCandidate, nUse; end
-        end
-        tCache[sOldest]:delete();
-        tCache[sOldest], tCacheUse[sOldest], tCacheOrigins[sOldest] = nil, nil, nil;
-        nCacheCount = nCacheCount - 1;
+    local nBytes = oBitmap:GetWidth() * oBitmap:GetHeight() * 8;
+    if (nBytes > nCacheBudget) then
+        oTransient = oBitmap;
+        return oBitmap, oBitmap:GetWidth(), oBitmap:GetHeight(), nLeft / nRasterScale - nGuard, nTop / nRasterScale - nGuard;
     end
+    while (nCacheBytes + nBytes > nCacheBudget) do evict(); end
+    tCacheBytes[sKey] = nBytes;
+    nCacheBytes = nCacheBytes + nBytes;
     nCacheClock = nCacheClock + 1;
     tCache[sKey], tCacheUse[sKey] = oBitmap, nCacheClock;
     tCacheOrigins[sKey] = {X = nLeft / nRasterScale - nGuard, Y = nTop / nRasterScale - nGuard};

@@ -575,6 +575,7 @@ function ProcSys.LoadCardSet(oCardSet, fProgress, bPreserveStack)
     assert(_oActiveGame, "Load a game first.");
     assert(not (_tSession and _tSession.editing), "Finish code editing first.");
 
+    require("Config").Release(FS.CardSet.Info);
     FS.CardSet.Prep(oCardSet);
     local ImportSystem = require("Globals.ImportSystem");
 
@@ -676,7 +677,6 @@ function ProcSys.LoadCardSet(oCardSet, fProgress, bPreserveStack)
 
     require("Autocomplete").SetHeaders(tHeaders);
     require("Autocomplete").Flush();
-    if (_tSession and _tSession.options.onImagePrecache) then _tSession.options.onImagePrecache(); end
     return tData;
 end
 
@@ -744,6 +744,7 @@ function ProcSys.OnTimer()
 
         -- Refresh metadata and logical card dimensions before reprocessing rows.
         if (tChanged.Info) then
+            require("Config").Refresh(FS.CardSet.Info);
             _oActiveCardSet.RefreshInfo();
             UserEnv.ProcSysUpdateRoot({
                 _sCardSetName = _oActiveCardSet.GetName(),
@@ -751,8 +752,7 @@ function ProcSys.OnTimer()
                 _nCardHeight  = _oActiveCardSet.GetCardHeight(),
             });
 
-            Forge.SetActiveCardSet(_oActiveCardSet, true);
-            if (_tSession and _tSession.options.onImagePrecache) then _tSession.options.onImagePrecache(); end
+            Forge.SetActiveCardSet(_oActiveCardSet);
 
             if (_tSession and _tSession.options.onMetadataChanged) then
                 _tSession.options.onMetadataChanged(_oActiveCardSet);
@@ -853,7 +853,13 @@ function ProcSys.OnTimer()
     end, debug.traceback);
     _bLiveBusy = false;
 
-    if (bOK) then require("Autocomplete").Flush(); end
+    if (bOK) then
+        local Autocomplete = require("Autocomplete");
+        if (tChanged.Environment or tChanged.Styles or tChanged.Columns or tChanged.Draw or tChanged.DrawBack or tChanged.RowProc) then
+            Autocomplete.MarkDirty();
+        end
+        Autocomplete.Flush();
+    end
 
     if (not bOK) then
         CFS.Log.Error(sError);
@@ -878,18 +884,11 @@ function ProcSys.PrepGame(oGame)
     UserEnv = UserEnv or require("Globals.UserEnv");
     UserEnv.Refresh();
 
+    _oActiveGame = oGame;
     require("Autocomplete").SetActive(true);
-    require("Autocomplete").Flush();
-    if (_tSession) then _tSession.setData({}, {}, {}, {}); end
-    _oActiveGame                        = oGame;
-    _oActiveCardSet, _tData, _nSelectedRow = false, nil, nil;
-    _pActiveCSV, _pActiveBackup, _sCSVOriginal = nil, nil, nil;
+    -- Complete the existing card-set lifecycle before notifying bound views.
+    ProcSys.CloseCardSet();
     CFS.Log.Note("ProcSys: active game prepared.");
-    captureWatchFiles();
-
-    if (Forge) then
-        Forge.Release();
-    end
     -- Metadata changes are applied through the live-file timer.
 end
 
@@ -914,12 +913,13 @@ function ProcSys.CloseCardSet()
     _oActiveCardSet, _tData, _nSelectedRow = false, nil, nil;
     _pActiveCSV, _pActiveBackup, _sCSVOriginal, _sColumnsOriginal = nil, nil, nil, nil;
     if (UserEnv) then UserEnv.ProcSysUpdateRoot({}, true); end
+    require("Config").Release(FS.CardSet.Info);
     FS.CardSet.Clear();
     if (Forge) then Forge.Release(); end
-    if (_tSession) then _tSession.setData({}, {}, {}, {}); end
     if (_oActiveGame) then captureWatchFiles(); else ProcSys.Shutdown(); end
     require("Autocomplete").SetHeaders({});
     if (_oActiveGame) then require("Autocomplete").Flush(); end
+    if (_tSession) then _tSession.setData({}, {}, {}, {}); end
     CFS.Log.Note("Card set closed: no active card set.");
 end
 

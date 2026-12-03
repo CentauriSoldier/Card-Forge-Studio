@@ -26,6 +26,10 @@ function Autocomplete.MarkDirty()
 end
 
 function Autocomplete.SetHeaders(tInput)
+    tInput = tInput or {};
+    local bSame = #tHeaders == #tInput;
+    for nIndex, sHeader in ipairs(tInput) do if (tHeaders[nIndex] ~= sHeader) then bSame = false; break; end; end
+    if (bSame) then return; end
     tHeaders = {};
     for nIndex, sHeader in ipairs(tInput or {}) do tHeaders[nIndex] = sHeader; end
     bDirty = true;
@@ -33,11 +37,18 @@ end
 
 function Autocomplete.SetActive(bValue)
     bActive = bValue;
+    bDirty = true;
     Autocomplete.SetHeaders({});
 end
 
-function Autocomplete.Flush()
-    if (not bDirty or not bActive or not UserEnv or not FS.Game.Root) then return; end
+-- Rebuild only for an explicit reader or a visible registered editor/reference view.
+function Autocomplete.Flush(bRequested)
+    if (not bDirty or not bActive or not UserEnv or not FS.Game.Root or FS.Game.Root == "") then return; end
+    if (not bRequested) then
+        local bVisible = false;
+        for oControl in pairs(tControls) do if (oControl:IsShownOnScreen()) then bVisible = true; break; end; end
+        if (not bVisible) then return; end
+    end
     local bOK, sError = xpcall(function()
         local tItems = UserEnv.GetCompletionEntries();
         if (#tHeaders > 0) then tItems[#tItems + 1] = {name = "_tRow", kind = "table"}; end
@@ -91,7 +102,8 @@ function Autocomplete.Flush()
 end
 
 function Autocomplete.Read()
-    if (not bActive or not FS.Game.Root) then return {}; end
+    if (not bActive or not FS.Game.Root or FS.Game.Root == "") then return {}; end
+    Autocomplete.Flush(true);
     local hFile = io.open(FS.Game.Root.."/autocomplete.lua", "rb");
     if (not hFile) then return {}; end
     local sText = hFile:read("a"); hFile:close();
@@ -426,6 +438,19 @@ local function resolveAlias(tAliases, sName, nPosition)
     if (tAlias and nPosition >= tAlias.first and nPosition < tAlias.scope.last) then return tAlias.resolved; end
 end
 
+--[[!
+@fqxn CFS.Modules.Autocomplete.Watch
+@desc Registers an editor or reference consumer. Opening ensures a current snapshot; hidden or destroyed consumers do not cause background rebuilds. No additional timer is installed.
+!]]
+function Autocomplete.Watch(oControl, fDismiss)
+    tControls[oControl] = fDismiss or function() end;
+    oControl:Connect(wx.wxEVT_DESTROY, function(oEvent)
+        if (oEvent:GetId() == oControl:GetId()) then tControls[oControl] = nil; end
+        oEvent:Skip();
+    end);
+    Autocomplete.Flush(true);
+end
+
 function Autocomplete.Attach(oCode, bRowProcessor)
     local dPanel = wx.wxPanel(oCode, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(460, 300), wx.wxBORDER_SIMPLE);
     local oList = wx.wxListBox(dPanel, wx.wxID_ANY);
@@ -443,7 +468,7 @@ function Autocomplete.Attach(oCode, bRowProcessor)
     local function dismiss()
         dPanel:Hide(); oTimer:Stop(); bHover = false; bAliasHover = false; oList:Show();
     end
-    tControls[oCode] = dismiss;
+    Autocomplete.Watch(oCode, dismiss);
     local appearance;
     local function help()
         local nSelection = oList:GetSelection() + 1;

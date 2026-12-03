@@ -365,12 +365,14 @@ namespace CFS
         !]]
         private static BevelShader(tBevel)
         {
-            local nAzimuth		= math.rad(tBevel.LightAngle);
-            local nElevation	= math.rad(tBevel.LightElevation);
-            local nLightX		= math.cos(nAzimuth) * math.cos(nElevation);
-            local nLightY		= -math.sin(nAzimuth) * math.cos(nElevation);
-            local nLightZ		= math.sin(nElevation);
-            local nHalfLength	= math.sqrt(nLightX * nLightX + nLightY * nLightY + (nLightZ + 1) ^ 2);
+            local tMath          = math;
+            local fClamp         = FontStyle.clamp;
+            local nAzimuth		= tMath.rad(tBevel.LightAngle);
+            local nElevation	= tMath.rad(tBevel.LightElevation);
+            local nLightX		= tMath.cos(nAzimuth) * tMath.cos(nElevation);
+            local nLightY		= -tMath.sin(nAzimuth) * tMath.cos(nElevation);
+            local nLightZ		= tMath.sin(nElevation);
+            local nHalfLength	= tMath.sqrt(nLightX * nLightX + nLightY * nLightY + (nLightZ + 1) ^ 2);
             local nHalfX		= nLightX / nHalfLength;
             local nHalfY		= nLightY / nHalfLength;
             local nHalfZ		= (nLightZ + 1) / nHalfLength;
@@ -380,44 +382,44 @@ namespace CFS
                 local nAlpha	= tMask.Alpha(nX, nY) / 255;
                 local nInside	= nAlpha > 0;
                 if (not nInside and not tBevel.Outside) then return 0, 0, 0, 0; end
-                local nD = math.abs(nDistance);
-                if (nInside) then nD = math.max(0, nDistance); end
-                local nFade = FontStyle.clamp((tBevel.Width + tBevel.Softness / 2 - nD) / math.max(0.5, tBevel.Softness), 0, 1);
+                local nD = tMath.abs(nDistance);
+                if (nInside) then nD = tMath.max(0, nDistance); end
+                local nFade = fClamp((tBevel.Width + tBevel.Softness / 2 - nD) / tMath.max(0.5, tBevel.Softness), 0, 1);
                 if (nFade <= 0) then return 0, 0, 0, 0; end
                 local nDX = (tMask.SignedDistance(nX + 1, nY - 1) + 2 * tMask.SignedDistance(nX + 1, nY) + tMask.SignedDistance(nX + 1, nY + 1)
                     - tMask.SignedDistance(nX - 1, nY - 1) - 2 * tMask.SignedDistance(nX - 1, nY) - tMask.SignedDistance(nX - 1, nY + 1)) / 8;
                 local nDY = (tMask.SignedDistance(nX - 1, nY + 1) + 2 * tMask.SignedDistance(nX, nY + 1) + tMask.SignedDistance(nX + 1, nY + 1)
                     - tMask.SignedDistance(nX - 1, nY - 1) - 2 * tMask.SignedDistance(nX, nY - 1) - tMask.SignedDistance(nX + 1, nY - 1)) / 8;
-                local nNormalLength = math.sqrt(nDX * nDX + nDY * nDY);
+                local nNormalLength = tMath.sqrt(nDX * nDX + nDY * nDY);
                 if (nNormalLength < 0.0001) then return 0, 0, 0, 0; end
                 local nOutX		= -nDX / nNormalLength;
                 local nOutY		= -nDY / nNormalLength;
-                local nSelected	= (tBevel.EdgeLeft and math.max(0, -nOutX) or 0) + (tBevel.EdgeRight and math.max(0, nOutX) or 0)
-                    + (tBevel.EdgeTop and math.max(0, -nOutY) or 0) + (tBevel.EdgeBottom and math.max(0, nOutY) or 0);
-                nSelected = nSelected / (math.abs(nOutX) + math.abs(nOutY));
+                local nSelected	= (tBevel.EdgeLeft and tMath.max(0, -nOutX) or 0) + (tBevel.EdgeRight and tMath.max(0, nOutX) or 0)
+                    + (tBevel.EdgeTop and tMath.max(0, -nOutY) or 0) + (tBevel.EdgeBottom and tMath.max(0, nOutY) or 0);
+                nSelected = nSelected / (tMath.abs(nOutX) + tMath.abs(nOutY));
                 if (nSelected <= 0) then return 0, 0, 0, 0; end
-                local nPosition	= FontStyle.clamp(nD / tBevel.Width, 0, 1);
+                local nPosition	= fClamp(nD / tBevel.Width, 0, 1);
                 local nSlope	= tBevel.Depth / tBevel.Width;
-                if (tBevel.Profile == "Round") then nSlope = nSlope * math.pi / 2 * math.cos(nPosition * math.pi / 2);
+                if (tBevel.Profile == "Round") then nSlope = nSlope * tMath.pi / 2 * tMath.cos(nPosition * tMath.pi / 2);
                 elseif (tBevel.Profile == "Sharp") then nSlope = nSlope * 3 * (1 - nPosition) ^ 2; end
                 nSlope				= nSlope * nSign;
-                local nLength		= math.sqrt(nSlope * nSlope + 1);
+                local nLength		= tMath.sqrt(nSlope * nSlope + 1);
                 local nNX			= nOutX * nSlope / nLength;
                 local nNY			= nOutY * nSlope / nLength;
                 local nNZ			= 1 / nLength;
                 local nDiffuse		= nNX * nLightX + nNY * nLightY + nNZ * nLightZ - nLightZ;
-                local nSpecular		= math.max(0, nNX * nHalfX + nNY * nHalfY + nNZ * nHalfZ) ^ tBevel.SpecularPower;
+                local nSpecular		= tMath.max(0, nNX * nHalfX + nNY * nHalfY + nNZ * nHalfZ) ^ tBevel.SpecularPower;
                 local nCoverage		= (nInside and nAlpha or 1 - nAlpha) * nFade * nSelected * tBevel.Opacity / 255;
-                local nHighlight	= FontStyle.clamp((math.max(0, nDiffuse) * tBevel.HighlightStrength + nSpecular * tBevel.SpecularStrength) / 255, 0, 1)
+                local nHighlight	= fClamp((tMath.max(0, nDiffuse) * tBevel.HighlightStrength + nSpecular * tBevel.SpecularStrength) / 255, 0, 1)
                     * (tBevel.HighlightColor & 255) / 255 * nCoverage;
-                local nShadow = FontStyle.clamp(math.max(0, -nDiffuse) * tBevel.ShadowStrength / 255, 0, 1)
+                local nShadow = fClamp(tMath.max(0, -nDiffuse) * tBevel.ShadowStrength / 255, 0, 1)
                     * (tBevel.ShadowColor & 255) / 255 * nCoverage;
                 local nTotal = nHighlight + nShadow * (1 - nHighlight);
                 if (nTotal <= 0) then return 0, 0, 0, 0; end
                 local function channel(nShift)
                     local nLight	= (tBevel.HighlightColor >> nShift) & 255;
                     local nDark		= (tBevel.ShadowColor >> nShift) & 255;
-                    return FontStyle.clamp((nLight * nHighlight + nDark * nShadow * (1 - nHighlight)) / nTotal, 0, 255);
+                    return fClamp((nLight * nHighlight + nDark * nShadow * (1 - nHighlight)) / nTotal, 0, 255);
                 end
                 return channel(24), channel(16), channel(8), nTotal * 255;
             end;

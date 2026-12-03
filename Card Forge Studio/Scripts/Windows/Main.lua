@@ -71,6 +71,17 @@ function Main.create(tOptions)
 
     local dFrame = wx.wxFrame(wx.NULL, wx.wxID_ANY, sTitle, wx.wxDefaultPosition, wx.wxSize(760, 940));
     local oWindowState = WindowState.bind(dFrame, "Main");
+    local Config = require("Config");
+    local function updateTextCache(oSettings)
+        local nMB = tonumber(oSettings.GetValue("Settings", "TextCacheMB"));
+        if (not nMB or nMB < 0 or nMB == math.huge or nMB ~= nMB) then nMB = 128; end
+        local nBytes = math.floor(nMB / 128) * 128000000;
+        if (nBytes == math.huge) then nBytes = 128000000; end
+        require("TextEffects").SetCacheBudget(nBytes);
+    end
+    updateTextCache(Config.Get(FS.AppCFG));
+    Config.Subscribe(FS.AppCFG, updateTextCache);
+    Config.Start();
     local oIcon = wx.wxIcon(_pRuntime.."icon.ico", wx.wxBITMAP_TYPE_ICO);
 
     if (oIcon:IsOk()) then
@@ -129,7 +140,6 @@ function Main.create(tOptions)
 	local dManualWindow, dManualExportWindow;
     local showPage;
     local bDataLoaded = false;
-    local bLoadingCardSet = false;
     local sActiveCardSetName = "";
     --[[!
     @fqxn CFS.Windows.Main.Private.Functions.tDataSession_options_getCardSetName
@@ -137,13 +147,6 @@ function Main.create(tOptions)
     @vis private
     !]]
     tDataSession.options.getCardSetName = function() return bDataLoaded and sActiveCardSetName or ""; end
-    --All card-set load/metadata paths share the same progress UI, including live reloads.
-    tDataSession.options.onImagePrecache = function()
-        bLoadingCardSet = true;
-        local bOK, sError = xpcall(function() require("Windows.Options").precacheImages(dFrame); end, debug.traceback);
-        bLoadingCardSet = false;
-        assert(bOK, sError);
-    end;
     ProcSys.BindSession(tDataSession);
 
     oBack:Enable(true);
@@ -1290,6 +1293,12 @@ function Main.create(tOptions)
         end
         tMenuItems["Help:Build Release..."] = {item = oBuildReleaseItem, action = buildRelease};
         dFrame:Connect(nBuildReleaseID, wx.wxEVT_COMMAND_MENU_SELECTED, protect(buildRelease));
+        tMenus["Help"]:AppendSeparator();
+        local nProfilingID = wx.wxNewId();
+        local oProfilingItem = tMenus["Help"]:Append(nProfilingID, "Profiling...");
+        local function showProfiling() require("Utilities.Profiler").show(); end
+        tMenuItems["Help:Profiling..."] = {item = oProfilingItem, action = showProfiling};
+        dFrame:Connect(nProfilingID, wx.wxEVT_COMMAND_MENU_SELECTED, protect(showProfiling));
     end
 
     --[[!
@@ -1347,7 +1356,6 @@ function Main.create(tOptions)
 
     local oRenderTimer = wx.wxTimer(dFrame, wx.wxNewId());
     dFrame:Connect(oRenderTimer:GetId(), wx.wxEVT_TIMER, protect(function()
-        if (bLoadingCardSet or Forge and Forge.IsImagePrecacheLoading()) then return; end
         ProcSys.OnTimer();
         local bRendered = false;
         if (Forge and bDataLoaded and not tDataSession.editing and not tDataSession.exporting) then
@@ -1405,6 +1413,7 @@ function Main.create(tOptions)
         oWindowState.close();
         oRenderTimer:Stop();
         ProcSys.Shutdown();
+        Config.Stop();
         if (Forge) then Forge.Release(); end
         if (dBaseWindow) then dBaseWindow.close(); end
         if (dFinalWindow) then dFinalWindow.close(); end

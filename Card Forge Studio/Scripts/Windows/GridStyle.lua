@@ -24,6 +24,7 @@ local setmetatable  = setmetatable;
 local string        = string;
 local wx            = require("wx");
 
+local Config = require("Config");
 local GridStyle = {};
 local tViews    = setmetatable({}, {__mode = "k"});
 
@@ -52,7 +53,7 @@ function GridStyle.get()
     local tColors = {};
 
     for _, tDefinition in ipairs(GridStyle.definitions) do
-        local sSaved = INIFile.GetValue(FS.AppCFG, "Grids", tDefinition.key);
+        local sSaved = Config.Get(FS.AppCFG).GetValue("Grids", tDefinition.key);
         local sDefault = tDefinition.default;
 
         if (tDefinition.system) then
@@ -84,9 +85,7 @@ function GridStyle.save(tColors)
         INIFile.SetValue(FS.AppCFG, "Grids", tDefinition.key, tColors[tDefinition.key]);
     end
 
-    for fRefresh in pairs(tViews) do
-        fRefresh();
-    end
+    Config.Refresh(FS.AppCFG);
 end
 
 
@@ -99,5 +98,16 @@ end
 function GridStyle.subscribe(fRefresh)
     tViews[fRefresh] = true;
 end
+
+local tPrevious = GridStyle.get();
+Config.Subscribe(FS.AppCFG, function()
+    local tCurrent = GridStyle.get();
+    local bChanged = false;
+    for _, tDefinition in ipairs(GridStyle.definitions) do
+        if (tPrevious[tDefinition.key] ~= tCurrent[tDefinition.key]) then bChanged = true; end
+    end
+    tPrevious = tCurrent;
+    if (bChanged) then for fRefresh in pairs(tViews) do fRefresh(); end; end
+end);
 
 return GridStyle;

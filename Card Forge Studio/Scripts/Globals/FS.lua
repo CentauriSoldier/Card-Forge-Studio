@@ -262,39 +262,6 @@ tFS.GetResourceRoot = function()
     return tGame.Root;
 end
 
---[[!
-@fqxn CFS.Modules.FS.Functions.ResolvePrecachePath
-@desc Resolves a precache file/folder against the active game's VFS root. Physical input is converted with native path APIs; the canonical target must remain inside the root. Reuses ImportSystem sanitation. Dot denotes the game root itself. No files are read or directories traversed.
-@param string sPath Virtual relative path or physical path from the folder picker/settings.
-@param string sKind Optional required native kind (directory or file).
-@ret string sRelative Canonical game-relative VFS path.
-@ret string pPhysical Canonical physical target.
-@ret table tInfo Existing native metadata.
-!]]
-tFS.ResolvePrecachePath = function(sPath, sKind)
-    assert(rawtype(sPath) == "string" and sPath ~= "", "Enter a VFS folder path.");
-    local tRoot, sRootError = io.stat(tGame.Root);
-    assert(tRoot and tRoot.Kind == "directory", sRootError or "No active game resource root.");
-    local sanitize = require("Globals.ImportSystem").SanitizePath;
-    local pInput;
-    if (wx.wxIsAbsolutePath(sPath)) then
-        pInput = sPath;
-    else
-        local sRelative = sPath == "." and "." or sanitize(sPath);
-        pInput = tRoot.Identity.."/"..sRelative;
-    end
-    local tInfo, sError = io.stat(pInput);
-    assert(tInfo and tInfo.Kind ~= "link", sError or "The selected path is a dangling link.");
-    assert(not sKind or tInfo.Kind == sKind, "The selected VFS path is not a "..tostring(sKind)..".");
-    local oTarget = tInfo.Kind == "directory" and wx.wxFileName.DirName(tInfo.Identity) or wx.wxFileName(tInfo.Identity);
-    local bRelative = oTarget:MakeRelativeTo(tRoot.Identity);
-    local sRelative = tInfo.Kind == "directory" and oTarget:GetPath(0, wx.wxPATH_UNIX) or oTarget:GetFullPath(wx.wxPATH_UNIX); oTarget:delete();
-    assert(bRelative, "Folder target is outside the active game's VFS root.");
-    if (sRelative == "") then sRelative = "."; end
-    if (sRelative ~= ".") then sRelative = sanitize(sRelative); end
-    return sRelative, tInfo.Identity, tInfo;
-end
-
 --[[
 ██╗      ██████╗  ██████╗ █████╗ ██╗
 ██║     ██╔═══██╗██╔════╝██╔══██╗██║
