@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Tutorials · Card Forge Studio</title>
+    <link rel="stylesheet" href="Vendor/bootstrap.min.css">
+    <link rel="stylesheet" href="Vendor/prism-okaidia.min.css">
+    <link rel="stylesheet" href="tutorials.css">
+    <script src="Vendor/prism.min.js" defer></script>
+    <script src="Vendor/prism-lua.min.js" defer></script>
+    <script src="tutorials.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to tutorials</a>
+<div class="shell">
+    <aside>
+        <div class="brand"><div class="emblem" aria-hidden="true">◇</div><div><strong>CARD FORGE STUDIO</strong><small>Field guide</small></div></div>
+        <label for="search">Find a lesson</label>
+        <input class="form-control" id="search" type="search" placeholder="Search the tutorials…" autocomplete="off" aria-controls="results">
+        <nav class="topic-navigation" aria-label="Tutorial topics">
+{{NAVIGATION}}
+        </nav>
+        <p class="side-note"><strong>Your next card starts here.</strong><br>Available offline. No game needs to be loaded.</p>
+    </aside>
+    <main id="main" tabindex="-1">
+{{CONTENT}}
+        <section id="search-view" hidden>
+            <p class="eyebrow">Find your next step</p>
+            <h1>Search the tutorials.</h1>
+            <p id="status" role="status" aria-live="polite"></p>
+            <div id="results"></div>
+        </section>
+        <footer aria-label="Step navigation" hidden>
+            <a id="previous" href="#">← Previous step</a>
+            <span id="position" role="status" aria-live="polite"></span>
+            <a id="next" href="#">Next step →</a>
+        </footer>
+        <noscript><p class="callout">All lessons are shown below their topic headings. Enable JavaScript for step navigation, search and code highlighting.</p></noscript>
+    </main>
+</div>
+</body>
+</html>

@@ -136,7 +136,7 @@ function Main.create(tOptions)
     local tWelcome = Welcome.create(_pRuntime);
     local sPage = "Welcome";
     local tDataSession = tOptions.dataSession or DataSession.create();
-    local dBaseWindow, dFinalWindow, dStyleWindow, dSourceWindow, dGameEditorWindow, dWikiWindow, dTutorialsWindow, dManualGuideWindow;
+    local dBaseWindow, dFinalWindow, dStyleWindow, dSourceWindow, dGameEditorWindow, dWikiWindow, dManualGuideWindow;
 	local dManualWindow, dManualExportWindow;
     local showPage;
     local bDataLoaded = false;
@@ -1225,10 +1225,7 @@ function Main.create(tOptions)
             openDocument(APP_PATH.."/Docs/index.html");
         end,},
         {"Tutorials", function()
-            if (dTutorialsWindow) then dTutorialsWindow.show(); return; end
-            dTutorialsWindow = require("Windows.Tutorials").create(dFrame, {
-                onClose = function() dTutorialsWindow = nil; end,
-            });
+            openDocument(_Tutorials.."/index.html");
         end,},
         {"Manual Editor Guide", function()
             if (dManualGuideWindow) then dManualGuideWindow.show(); return; end
@@ -1269,6 +1266,15 @@ function Main.create(tOptions)
         end
         tMenuItems["Help:Build API Docs"] = {item = oBuildDocsItem, action = buildAPIDocs};
         dFrame:Connect(nBuildDocsID, wx.wxEVT_COMMAND_MENU_SELECTED, protect(buildAPIDocs));
+        local nBuildTutorialsID = wx.wxNewId();
+        local oBuildTutorialsItem = tMenus["Help"]:Append(nBuildTutorialsID, "Build Tutorials");
+        local function buildTutorials()
+            CFS.Log.Note("Building tutorials");
+            local pIndex, nTopics, nSteps = require("Utilities.BuildTutorials").build(_Tutorials, _TutorialsSRC);
+            CFS.Log.Note("Tutorial build complete: "..nTopics.." topics, "..nSteps.." steps. "..pIndex);
+        end
+        tMenuItems["Help:Build Tutorials"] = {item = oBuildTutorialsItem, action = buildTutorials};
+        dFrame:Connect(nBuildTutorialsID, wx.wxEVT_COMMAND_MENU_SELECTED, protect(buildTutorials));
         local nBuildReleaseID = wx.wxNewId();
         local oBuildReleaseItem = tMenus["Help"]:Append(nBuildReleaseID, "Build Release...");
         --[[!

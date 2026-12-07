@@ -60,7 +60,7 @@ function Bridge.create(tService)
 		if (not sID or #sID > 9) then return nil; end
 		if (sLength and tonumber(sLength) ~= #sData) then
 			tBridge.close();
-			return "window.CFSManual.receive("..sID..",decodeURIComponent('"..encodeText(JSON.encode({ok = false, message = "The browser truncated an editor message. No request was executed; restart Studio before retrying."})).."'));";
+			return "window.CFSManual.receive("..sID..",decodeURIComponent('"..encodeText(JSON.encode({ok = false, message = "The browser truncated an editor message. No request was executed; restart Card Forge Studio before retrying."})).."'));";
 		end
 		nPart, nCount = tonumber(sPart), tonumber(sCount);
 		-- Replayed chunks receive their original acknowledgement/result. Never

@@ -41,6 +41,8 @@ These 17 rules were approved by the user for all interactions. Preserve their nu
 18. **Do not lie.** Never claim that work was performed, files were changed, or tests passed unless it actually happened and was verified. If something is unfinished, uncertain, or untested, say so plainly.
 
 
+19. **Required reading for the master chat and every newly created chat; standing authorization for mandated chats.** Before starting the requested work, the master chat AND every newly created chat must read all applicable AI rules, every capitalized Markdown file throughout the project including all subfolders (including title-case filenames and treating the .md extension case-insensitively), and LuaEx's README.md for coding, formatting, variable encoding/naming and other conventions. Read every required file all the way through, with no skimming or skipping. Each chat must explicitly confirm completion of this reading, identifying the files read; if any required file cannot be found or read, report the missing or unreadable file instead of claiming completion. If a higher-priority instruction requires creating or using another project chat, this rule explicitly authorizes creating or using that chat for the requested task without asking me for confirmation again. This is a specific exception to rule 14; it does not authorize optional delegation or expand file-edit permissions. The master chat must instruct every newly created chat to perform this full reading and obtain its explicit completion confirmation. Only after receiving that confirmation may the master chat report that the new chat is up to date on all the rules and Markdown files.
+
 ## Technical Notes
 
 ### wxLua pen construction

@@ -68,6 +68,19 @@ constant("_ExeFolder",    pRoot);
 !]]
 constant("_Docs",         pRoot.."/Docs");
 
+--[[!
+@fqxn CFS.Constants._Tutorials
+@pulsarlua string _Tutorials
+@desc Path to the bundled static tutorial website.
+!]]
+constant("_Tutorials",    _Docs.."/Tutorials");
+--[[!
+@fqxn CFS.Constants._TutorialsSRC
+@pulsarlua string _TutorialsSRC
+@desc Path to the tutorial Markdown sources, ordered metadata and HTML template.
+!]]
+constant("_TutorialsSRC", _Tutorials.."/SRC");
+
 local nTimerID = 99;
 --[[!
 @fqxn CFS.Modules.Constants.Private.Functions.GetNextTimerID

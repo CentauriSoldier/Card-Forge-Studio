@@ -246,7 +246,7 @@ function Adapter.create(dParent, pManual, tOptions)
 	@vis private
 	!]]
 	fClose = function(oEvent)
-		if (not bClosePending and bDispatching and oEvent:CanVeto() and wx.wxMessageBox("An export or another editor operation is still running. Close this window? The operation will continue in the background unless Studio is shutting down.", "Manual Editor", wx.wxYES_NO + wx.wxNO_DEFAULT + wx.wxICON_WARNING, dFrame) ~= wx.wxYES) then oEvent:Veto(); return; end
+		if (not bClosePending and bDispatching and oEvent:CanVeto() and wx.wxMessageBox("An export or another editor operation is still running. Close this window? The operation will continue in the background unless Card Forge Studio is shutting down.", "Manual Editor", wx.wxYES_NO + wx.wxNO_DEFAULT + wx.wxICON_WARNING, dFrame) ~= wx.wxYES) then oEvent:Veto(); return; end
 		if (not bClosePending and oEvent:CanVeto() and tService.dirty and wx.wxMessageBox("Discard unsaved manual-editor changes?", "Manual Editor", wx.wxYES_NO + wx.wxNO_DEFAULT + wx.wxICON_WARNING, dFrame) ~= wx.wxYES) then oEvent:Veto(); return; end
 		if (bDispatching and oEvent:CanVeto()) then
 			bClosePending = true;

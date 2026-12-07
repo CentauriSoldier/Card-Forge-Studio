@@ -116,7 +116,7 @@
 			if (item.retries < 2) { item.retries++; send(); return; }
 			active = null;
 			document.title = 'Manual Editor';
-			item.reject(new Error('Studio did not acknowledge ' + item.operation + ' request ' + item.id + ', chunk ' + (item.index + 1) + '/' + item.chunks.length + ' after 3 attempts. Completion is unconfirmed.'));
+			item.reject(new Error('Card Forge Studio did not acknowledge ' + item.operation + ' request ' + item.id + ', chunk ' + (item.index + 1) + '/' + item.chunks.length + ' after 3 attempts. Completion is unconfirmed.'));
 			pump();
 		}, item.operation === 'export' && item.index === item.chunks.length - 1 ? 300000 : 15000);
 		const chunk = item.chunks[item.index];
@@ -131,7 +131,7 @@
 		const item = active; active = null;
 		clearTimeout(item.timeout);
 		document.title = 'Manual Editor';
-		try { const result = JSON.parse(json); if (!result.ok) throw new Error(result.message || 'Studio operation failed.'); if (result.snapshot && item.operation !== 'live-snapshot') snapshot = result.snapshot;
+		try { const result = JSON.parse(json); if (!result.ok) throw new Error(result.message || 'Card Forge Studio operation failed.'); if (result.snapshot && item.operation !== 'live-snapshot') snapshot = result.snapshot;
             if (result.delta) {
                 const {files, removed, ...metadata} = result.delta;
                 const merged = {...snapshot.files, ...files};
@@ -402,7 +402,7 @@
 		} else if(name.startsWith('glossary-')) {
 			result = await request({action: 'glossary-edit', operation: name, ...values});
 			result.glossary = glossaryState();
-		} else if(name==='run') throw new Error('PDF export is not connected to the Studio editor yet.');
+		} else if(name==='run') throw new Error('PDF export is not connected to the Card Forge Studio editor yet.');
 		else throw new Error('This operation is not connected yet: '+name);
 		setTimeout(reportDirty,0);return result;
 	}

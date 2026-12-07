@@ -25,7 +25,7 @@
             ['Bold', '**bold text**'], ['Italic', '*italic text*'],
             ['Underline', '<u>underlined text</u>'],
             ['Bold italic', '***bold italic text***'], ['Strikethrough', '~~deleted text~~'],
-            ['Formatting shortcuts', 'See Studio Options > Key Map > Manual Editor for current formatting shortcuts. Use Command instead of Ctrl on Mac.'],
+            ['Formatting shortcuts', 'See Card Forge Studio Options > Key Map > Manual Editor for current formatting shortcuts. Use Command instead of Ctrl on Mac.'],
             ['Bulleted list', '- First item\n- Second item'],
             ['Numbered list', '1. First item\n2. Second item'],
             ['Nested list', '- First item\n  - Nested item'],
@@ -41,10 +41,10 @@
             ['Line break', 'End a line with two spaces,\nthen start the next line.'],
             ['Glossary entry', '(( Bun ))\n[[ Bunny | Buns | Bunnies ]]\n\nAny Markdown definition content, until the next ((Entry Name)).\nThe alias line is optional; use the separator set in this glossary.'],
             ['Glossary settings (current defaults)', window.CFSManual.snapshot().glossaryTemplate],
-            ['Glossary link (Studio)', '<G>Bun</G>\n<G text="this definition">Bun</G>'],
+            ['Glossary link (Card Forge Studio)', '<G>Bun</G>\n<G text="this definition">Bun</G>'],
             ['Exclude automatic glossary links', '<GX>Dog</GX>\nDisplays Dog without an automatic glossary link.'],
-            ['Named text style (Studio)', '<StyleName>text</StyleName>\n<:StyleName>text</:StyleName>'],
-            ['Anchor (Studio)', '<a id="my-anchor"></a>'],
+            ['Named text style (Card Forge Studio)', '<StyleName>text</StyleName>\n<:StyleName>text</:StyleName>'],
+            ['Anchor (Card Forge Studio)', '<a id="my-anchor"></a>'],
             ['Link to an anchor', '[Jump here](#my-anchor)\n[Another page](chapter.md#my-anchor)']
         ];
         for (const [name, example] of examples) {

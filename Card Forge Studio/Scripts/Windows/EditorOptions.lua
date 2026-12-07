@@ -89,7 +89,7 @@ function EditorOptions.create(dParent)
     end
     local tBindingKeys = {};
     local oBlock = block("Bindings");
-    oBlock:Add(wx.wxStaticText(dBody, wx.wxID_ANY, "Keyboard bindings are in Studio Options > Key Map > Script Editor."), 0, wx.wxALL, 6);
+    oBlock:Add(wx.wxStaticText(dBody, wx.wxID_ANY, "Keyboard bindings are in Card Forge Studio Options > Key Map > Script Editor."), 0, wx.wxALL, 6);
     oBlock = block("Indentation");
     tControls.useTabs = wx.wxChoice(dBody, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, {"Soft tabs (spaces)", "Hard tabs (tab characters)"});
     tControls.useTabs:SetSelection(tState.useTabs and 1 or 0); row(oBlock, "Indent with", tControls.useTabs);
