@@ -1364,7 +1364,8 @@ function Main.create(tOptions)
     dFrame:Connect(oRenderTimer:GetId(), wx.wxEVT_TIMER, protect(function()
         ProcSys.OnTimer();
         local bRendered = false;
-        if (Forge and bDataLoaded and not tDataSession.editing and not tDataSession.exporting) then
+        -- Render accepted data while modal drafts remain protected by the session editing guard.
+        if (Forge and bDataLoaded and not tDataSession.exporting) then
             local bOK, vResult = xpcall(Forge.OnTimer, debug.traceback);
             if (bOK) then bRendered = vResult;
             else require("Errors").report(vResult, true); end

@@ -1045,6 +1045,20 @@ function DataGrid.create(tSession, bFinal)
     oSave:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(fSaveData));
     if (not bFinal) then
         dFrame:Connect(wx.wxEVT_CHAR_HOOK, protect(function(oEvent)
+            -- Keep text-editing shortcuts in the focused cell, ahead of grid navigation.
+            if (oGrid:IsCellEditControlEnabled() and oEvent:ControlDown() and
+                not oEvent:AltDown() and not oEvent:ShiftDown()) then
+                local nKey = oEvent:GetKeyCode();
+                local oControl = wx.wxWindow.FindFocus();
+                if ((nKey == 65 or nKey == 90) and oControl and
+                    oControl:GetParent() == oGrid:GetGridWindow() and
+                    oControl:IsKindOf(wx.wxClassInfo.FindClass("wxTextCtrl"))) then
+                    local oText = oControl:DynamicCast("wxTextCtrl");
+                    if (nKey == 65) then oText:SelectAll();
+                    elseif (oText:CanUndo()) then oText:Undo(); end
+                    return;
+                end
+            end
             if (CFS.Keybinds.Matches("Data Grid", "Save", oEvent)) then fSaveData();
             else oEvent:Skip(); end
         end));

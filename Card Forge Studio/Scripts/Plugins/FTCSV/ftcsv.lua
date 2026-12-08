@@ -132,9 +132,11 @@ local function generateHeadersMetamethod(finalHeaders)
             return nil
         end
     end
-    local rawSetup = "local t, k, _ = ... \
-    rawset(t, k, {[ [[%s]] ]=true})"
-    rawSetup = rawSetup:format(table.concat(finalHeaders, "]] ]=true, [ [["))
+    local fields = {}
+    for i, header in ipairs(finalHeaders) do
+        fields[i] = "[" .. string.format("%q", header) .. "]=true"
+    end
+    local rawSetup = "local t, k, _ = ...; rawset(t, k, {" .. table.concat(fields, ",") .. "})"
     return luaCompatibility.load(rawSetup)
 end
 
@@ -150,10 +152,10 @@ local function parseString(inputString, i, options)
     local fieldNum = 1
     local lineNum = 1
     local lineStart = i
-    local doubleQuoteEscape, emptyIdentified = false, false
+    local doubleQuoteEscape, quotedField = false, false
 
     local skipIndex
-    local charPatternToSkip = "[" .. options.delimiter .. "\r\n]"
+    local charPatternToSkip = "[" .. options.delimiter:gsub("(%W)", "%%%1") .. "\r\n]"
 
     --bytes
     local CR = sbyte("\r")
@@ -191,7 +193,7 @@ local function parseString(inputString, i, options)
         if fieldsToKeep == nil or fieldsToKeep[headerField[fieldNum]] then
 
             -- create new field
-            if ignoreQuotes == false and sbyte(inputString, i-1) == quote then
+            if quotedField then
                 field = ssub(inputString, fieldStart, i-2)
             else
                 field = ssub(inputString, fieldStart, i-1)
@@ -200,10 +202,6 @@ local function parseString(inputString, i, options)
                 field = field:gsub('""', '"')
             end
 
-            -- reset flags
-            doubleQuoteEscape = false
-            emptyIdentified = false
-
             -- assign field in output
             if headerField[fieldNum] ~= nil then
                 outResults[lineNum][headerField[fieldNum]] = field
@@ -211,6 +209,8 @@ local function parseString(inputString, i, options)
                 error('ftcsv: too many columns in row ' .. options.rowOffset + lineNum)
             end
         end
+        -- Skipped fields must not leak quoting state into the next column.
+        doubleQuoteEscape, quotedField = false, false
     end
 
     while i <= inputLength do
@@ -218,26 +218,20 @@ local function parseString(inputString, i, options)
         --  currentChar is set at the bottom.
         nextChar = sbyte(inputString, i+1)
 
-        -- empty string
-        if ignoreQuotes == false and currentChar == quote and nextChar == quote then
-            skipChar = 1
-            fieldStart = i + 2
-            emptyIdentified = true
-
-        -- escape toggle.
-        -- This can only happen if fields have quotes around them
-        -- so the current "start" has to be where a quote character is.
-        elseif ignoreQuotes == false and currentChar == quote and nextChar ~= quote and fieldStart == i then
+        -- Scan every quoted field from its opening quote, including empty fields
+        -- and fields beginning with escaped quotes. Skipping an initial pair
+        -- loses quote-only values and fails to unescape some leading quotes.
+        if ignoreQuotes == false and currentChar == quote and fieldStart == i then
+            quotedField = true
             fieldStart = i + 1
-            -- if an empty field was identified before assignment, it means
-            -- that this is a quoted field that starts with escaped quotes
-            -- ex: """a"""
-            if emptyIdentified then
-                fieldStart = fieldStart - 2
-                emptyIdentified = false
-            end
             skipChar = 1
             i, doubleQuoteEscape = luaCompatibility.findClosingQuote(i+1, inputLength, inputString, quote, doubleQuoteEscape)
+            if i ~= nil then
+                local afterQuote = sbyte(inputString, i+2)
+                if afterQuote ~= nil and afterQuote ~= delimiterByte and afterQuote ~= LF and afterQuote ~= CR then
+                    error("ftcsv: unexpected text after closing quote in row " .. options.rowOffset + lineNum)
+                end
+            end
 
         -- create some fields
         elseif currentChar == delimiterByte then
@@ -310,6 +304,12 @@ local function parseString(inputString, i, options)
         return outResults, lineStart
     end
 
+    -- A terminating newline starts no additional record, even with one column.
+    if fieldNum == 1 and lineStart > inputLength then
+        outResults[lineNum] = nil
+        return outResults, i, totalColumnCount
+    end
+
     -- create last new field
     assignValueToField()
 
@@ -371,7 +371,7 @@ end
 
 -- load an entire file into memory
 local function loadFile(textFile, amount)
-    local file = io.open(textFile, "r")
+    local file = io.open(textFile, "rb")
     if not file then error("ftcsv: File not found at " .. textFile) end
     local lines = file:read(amount)
     if amount == "*all" then
@@ -687,7 +687,7 @@ local function generateDelimitAndQuoteField(delimiter, customToString)
         field = customToString(field)
         if field:find('"') then
             return '"' .. field:gsub('"', '""') .. '"'
-        elseif field:find('[\n' .. delimiter .. ']') then
+        elseif field:find('\n', 1, true) or field:find('\r', 1, true) or field:find(delimiter, 1, true) then
             return '"' .. field .. '"'
         else
             return field
@@ -699,11 +699,7 @@ end
 local function escapeHeadersForLuaGenerator(headers)
     local escapedHeaders = {}
     for i = 1, #headers do
-        if headers[i]:find('"') then
-            escapedHeaders[i] = headers[i]:gsub('"', '\\"')
-        else
-            escapedHeaders[i] = headers[i]
-        end
+        escapedHeaders[i] = string.format("%q", headers[i]):sub(2, -2)
     end
     return escapedHeaders
 end

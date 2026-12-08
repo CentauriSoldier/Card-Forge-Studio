@@ -92,7 +92,11 @@ function Save.write(pFile, pBackup, tHeaders, tRows, sExpected, tCodeFile)
     assert(#tCheck == #tRows and #tCheckHeaders == #tHeaders, "CSV save validation failed.");
     for nColumn, sHeader in ipairs(tHeaders) do
         assert(tCheckHeaders[nColumn] == sHeader, "CSV header order changed while saving.");
-        for nRow, tRow in ipairs(tRows) do assert(tCheck[nRow][sHeader] == tRow[sHeader], "CSV cell changed while saving."); end
+        for nRow, tRow in ipairs(tRows) do
+            assert(tCheck[nRow][sHeader] == tRow[sHeader],
+                "CSV save validation failed at row "..nRow..", column "..nColumn.." ("..sHeader..
+                "): encoded data did not read back identically. Save aborted; your edits have been retained.");
+        end
     end
 
     assert(wx.wxDirExists(pBackup) or wx.wxFileName.Mkdir(pBackup, 511, wx.wxPATH_MKDIR_FULL), "Cannot create the CSV backup folder.");
