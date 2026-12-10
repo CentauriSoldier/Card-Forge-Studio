@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+	<meta charset="utf-8">
+	<base href="{{ASSET_BASE}}">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Manual Editor</title>
+	<link rel="stylesheet" href="css/bootstrap.min.css">
+	<link rel="stylesheet" href="css/intro-preview.css">
+	<style id="manual-appearance-styles"></style>
+	<style id="game-font-styles">{{GAME_CSS}}</style>
+	<link rel="stylesheet" href="css/glossary.css">
+	<script src="vendor/markdown-it/markdown-it.min.js?v={{ASSET_REVISION}}" defer></script>
+	<script src="js/Appearance.js?v={{ASSET_REVISION}}" defer></script>
+	<script src="js/Containers.js?v={{ASSET_REVISION}}" defer></script>
+	<script src="js/host.js?v={{ASSET_REVISION}}" defer></script>
+	<script src="js/glossary.js?v={{ASSET_REVISION}}" defer></script>
+	<link rel="stylesheet" href="css/admin.css">
+	<script src="js/bootstrap.bundle.min.js?v={{ASSET_REVISION}}" defer></script>
+	<script src="js/admin.js?v={{ASSET_REVISION}}" defer></script>
+	<script src="js/Editing.js?v={{ASSET_REVISION}}" defer></script>
+	<script src="js/MarkdownTools.js?v={{ASSET_REVISION}}" defer></script>
+	<script src="js/EditorTools.js?v={{ASSET_REVISION}}" defer></script>
+	<script src="js/Export.js?v={{ASSET_REVISION}}" defer></script>
+</head>
+<body>
+<script id="studio-bootstrap" type="application/json">{{BOOTSTRAP}}</script>
+<div class="container-xxl manual-shell admin-shell" id="admin-app" data-csrf="studio" data-file="{{FILE}}" data-version="{{VERSION}}">
+
+	<h1 class="visually-hidden">Manual Admin</h1>
+	<header class="admin-topbar">
+	<ul class="nav nav-tabs" role="tablist">
+		<li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#editor-tab" type="button" role="tab" aria-selected="true">Content Editor</button></li>
+		<li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#document-order-tab" type="button" role="tab" aria-selected="false">Document Order</button></li>
+		<li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#glossary-tab" type="button" role="tab" aria-selected="false">Glossary</button></li>
+	</ul>
+	<div class="admin-status-bar metal-panel">
+		<div class="admin-message-slot"><div id="admin-notice" class="alert d-none" role="status" aria-live="polite"></div></div>
+	</div>
+	</header>
+	<div class="tab-content">
+		<section class="tab-pane fade show active" id="editor-tab" role="tabpanel">
+			<div class="admin-editor-layout">
+			<aside class="tag-reference" aria-label="Style Tags and Reference"><h2>Style Tags &amp; Reference <button type="button" class="glossary-help" data-glossary-help aria-label="Style tags and reference help" data-bs-content="Wrap text with a style tag: &lt;Ability&gt;RADAR&lt;/Ability&gt;. Tags keep the surrounding text size. Headings still need their section markers. Save with Ctrl+S or the Save content button.">?</button></h2>
+				<label class="visually-hidden" for="tag-search">Filter styles</label><input id="tag-search" class="form-control mb-3" type="search" placeholder="Find a style…">
+				<div class="tag-grid">{{STYLE_TAGS}}</div>
+			</aside>
+			<div class="admin-editor-main">
+			<div class="editor-tools-bar" role="toolbar" aria-label="Markdown and favorite styles">
+			<div class="admin-editor-toolbar">
+				<div class="editor-file-actions" role="group" aria-label="File actions">
+				<label for="content-file">Markdown file</label>
+				<select id="content-file" class="form-select" aria-label="Markdown file">{{FILE_OPTIONS}}</select>
+				<button class="btn btn-outline-light" id="previous-content" type="button" title="Previous file" aria-label="Previous file"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 6-6 6 6"/></svg></button><button class="btn btn-outline-light" id="next-content" type="button" title="Next file" aria-label="Next file"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 10 6 6 6-6"/></svg></button>
+				<button class="btn btn-outline-light" id="new-content" type="button" title="New file" aria-label="New file"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H5v18h14V8l-5-5v5h5M8 14h8M12 10v8"/></svg></button><button class="btn btn-outline-light" id="rename-content" type="button" title="Rename file" aria-label="Rename file"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L20 8l-4-4L4 16v4Zm10-14 4 4M12 20h8"/></svg></button><button class="btn btn-warning" id="save-content" type="button" title="Save content (Ctrl+S)" aria-label="Save content (Ctrl+S)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h13l4 4v14H3V3h1ZM7 3v6h10V3M7 21v-8h10v8"/></svg></button><button class="btn btn-outline-danger" id="delete-content" type="button" title="Delete file" aria-label="Delete file"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></button><button class="btn btn-outline-light" id="browse-content" type="button" title="Browse Content folder" aria-label="Browse Content folder"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V4h6l2 3h10v4M3 7v13h16l3-9H7l-4 9"/></svg></button>
+
+
+				</div>
+				<div class="editor-preview-actions" role="group" aria-label="Preview and export">
+				<button class="btn btn-outline-light" id="preview-content" type="button" title="Refresh preview" aria-label="Refresh preview"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/></svg></button>
+				<button class="btn btn-outline-light" type="button" id="back-to-manual" title="Full Preview" aria-label="Full Preview"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h7l3 2 3-2h7v16h-7l-3 2-3-2H2V4Zm10 2v16"/></svg></button>
+				<button class="btn btn-outline-light" type="button" id="preview-quicksheets" title="View saved Quicksheets" aria-label="View saved Quicksheets"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="14" height="16" rx="2"/><path d="M17 19v2H3V7h4m4 0h6m-6 4h6m-6 4h4"/></svg></button>
+				<button class="btn btn-outline-light" type="button" id="open-manual-export" title="Export manual" aria-label="Export manual"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V2m-5 5 5-5 5 5M4 13v8h16v-8"/></svg></button>
+				</div>
+				<div class="toolbar-help-section" role="group" aria-label="File help"><button type="button" class="glossary-help" data-glossary-help aria-label="File and preview help" data-bs-content="Choose a Markdown file or use the arrows to switch files. Create, rename, or delete files with the file buttons. Save or press Ctrl+S to save content; Save is highlighted when changes need saving and ghosted when there are none. Refresh preview updates the current preview. Full Preview shows the saved manual; Export opens export settings.">?</button></div>
+			</div>
+
+				<div class="markdown-tools"><span class="small">Markdown</span><button type="button" class="btn btn-sm btn-outline-light" data-wrap-markdown="bold">Bold</button><button type="button" class="btn btn-sm btn-outline-light" data-wrap-markdown="italic">Italic</button><button type="button" class="btn btn-sm btn-outline-light" data-wrap-markdown="code">Code</button><button type="button" class="btn btn-sm btn-outline-light" data-wrap-markdown="strike">Strike</button><button type="button" class="btn btn-sm btn-outline-light" data-wrap-markdown="bullet">List</button><button type="button" class="btn btn-sm btn-outline-light" data-wrap-markdown="quote">Quote</button><button type="button" class="btn btn-sm btn-outline-light" data-wrap-style="G" data-glossary-tag>Glossary link</button><button type="button" class="btn btn-sm btn-outline-light" id="insert-anchor">Anchor</button><button type="button" class="btn btn-sm btn-outline-light" id="insert-anchor-link">Link to anchor</button><div class="toolbar-help-section" role="group" aria-label="Formatting help"><button type="button" class="glossary-help" id="selection-help" aria-label="Selection and tag help" data-bs-content="Hold Ctrl (Command on Mac) while selecting more passages, then click a tag to wrap each. Typing edits only the active selection. Click without Ctrl to start a new selection. Drag styles into Favorites; drag favorites back into the style list to remove them.">?</button></div></div>
+				<div class="favorite-tools"><span class="small">Favorites</span><div id="favorite-tags" aria-label="Drop favorite styles here"></div><span id="favorite-status" class="small" aria-live="polite"></span></div>
+			</div>
+
+			<div class="editor-grid">
+				<div><div class="markdown-editor-stack"><div id="markdown-selections" aria-hidden="true"></div><textarea id="markdown-editor" aria-label="Manual Markdown" spellcheck="false" aria-describedby="selection-help selection-status">{{CONTENT}}</textarea></div><span id="selection-status" class="small" aria-live="polite"></span></div>
+				<div><div id="markdown-preview" aria-label="Manual preview" class="markdown-preview"></div></div>
+			</div>
+			</div>
+			</div>
+		</section>
+		<section class="tab-pane fade" id="document-order-tab" role="tabpanel">
+			<div class="admin-card document-order-card"><h2>Document Order</h2><p>Drag a document to change its position. Each drop saves _ORDER_.txt and refreshes the navigation. The arrows also move a document. Use the Content Editor to add, rename or delete Markdown files; unlisted files appear at the end until you arrange them.</p>
+			<ol id="document-order-list" class="document-order-list" aria-label="Markdown document order">{{ORDER_ROWS}}</ol>
+			<p id="document-order-status" aria-live="polite">Saved</p></div>
+			<script id="document-order-data" type="application/json">{{ORDER_STATE}}</script>
+		</section>
+		<section class="tab-pane fade" id="glossary-tab" role="tabpanel">
+			<form id="glossary-global-form" class="admin-card glossary-global-settings" data-glossary-help data-bs-content="Settings are stored at the top of the glossary file. Missing or invalid settings use the application defaults. The separator is one punctuation character, excluding brackets, parentheses and backslash. Saving a separator change rewrites alias lines without changing definitions. This delay applies to every glossary popup. Automatic linking matches terms and alternatives in body text in Card Forge Studio and Web exports, without changing your Markdown. Headings, table headers, code, existing links and references to an entry inside its own definition are skipped. Explicit glossary tags still work when automatic linking is off."><button type="button" class="btn btn-outline-light" id="insert-glossary-settings">Insert Glossary Settings</button><label for="glossary-separator">Alias separator</label><input id="glossary-separator" class="form-control" type="text" maxlength="1"><label for="glossary-delay">Global hover delay <span class="small">(milliseconds)</span></label><input id="glossary-delay" class="form-control" type="text" inputmode="numeric"><label class="form-check-label" for="glossary-auto-link"><input id="glossary-auto-link" class="form-check-input me-2" type="checkbox">Automatically link glossary terms</label><button type="submit" class="btn btn-outline-light" id="save-glossary-delay" disabled>Save settings</button><span id="glossary-global-status" aria-live="polite">Saved</span></form>
+			<div class="glossary-editor-layout">
+				<form id="glossary-form" class="admin-card">
+					<div class="glossary-document-actions"><button id="glossary-new" type="button" class="btn btn-outline-light">New entry</button><button id="glossary-delete" type="button" class="btn btn-outline-danger">Delete entry</button><button type="button" class="glossary-help" data-glossary-help data-bs-content="Select an entry to edit it. Change its name and save to rename it; its former name is retained as an alias. New and renamed entries are saved alphabetically. Definitions support Markdown, styles and images. Aliases match complete strings without regard to capitalization. Source format: (( Entry Name )), then an optional [[ Alias One | Alias Two ]] line, then any Markdown definition until the next entry marker. Escape literal markers with a backslash or use fenced code." aria-label="Glossary editor help">?</button></div>
+					<label class="form-label" for="glossary-filter">Find an entry</label><input id="glossary-filter" class="form-control mb-2" type="search" placeholder="Find an entry…"><label class="visually-hidden" for="glossary-entry">Glossary entry</label><select id="glossary-entry" class="form-select glossary-entry-list mb-3" size="12"></select>
+					<label class="form-label" for="glossary-alternatives">Alternative strings — one per line</label><textarea id="glossary-alternatives" class="form-control mb-3" spellcheck="false"></textarea>
+					<button class="btn btn-outline-light" type="submit" id="save-glossary">Save alternatives</button><span class="ms-2" id="glossary-save-status" aria-live="polite">Saved</span>
+				</form>
+				<div class="admin-card glossary-document-editor"><label class="form-label" for="glossary-definition-title">Entry name</label><input id="glossary-definition-title" class="form-control glossary-entry-title" type="text" required>
+					<div class="glossary-document-actions"><button type="button" class="btn btn-warning" id="save-glossary-document">Save entry</button><button type="button" class="btn btn-outline-light" id="preview-glossary-document">Refresh preview</button><button type="button" class="btn btn-outline-light" id="glossary-insert-image">Insert image</button><span id="glossary-document-status" aria-live="polite">Saved</span></div>
+					<div class="glossary-document-actions"><label for="glossary-document-style">Style</label><select id="glossary-document-style" class="form-select">{{STYLE_OPTIONS}}</select><button type="button" class="btn btn-outline-light" id="glossary-apply-style">Apply style</button></div>
+					<div class="glossary-entry-columns"><div><label class="form-label" for="glossary-document">Definition Markdown</label><textarea id="glossary-document" class="form-control" spellcheck="false"></textarea></div><div><h3>Preview</h3><div id="glossary-document-preview" class="glossary-document-preview"></div></div></div>
+				</div>
+			</div>
+			<script id="glossary-data" type="application/json">{{GLOSSARY_STATE}}</script>
+		</section>
+
+
+	</div>
+</div>
+</body>
+</html>

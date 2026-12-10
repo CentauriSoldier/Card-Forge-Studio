@@ -17,6 +17,10 @@
 
 -- Shared source draft, saving, and editor controls for the two source windows.
 local wx = require("wx");
+
+-- Keyboard bindings are defined in CFS.Keybinds, under Script Editor.
+
+
 local wxstc = wxstc;
 local EditorSettings = require("Windows.EditorSettings");
 local WindowState = require("Windows.WindowState");
@@ -135,6 +139,34 @@ function Common.model(tFiles)
         for _, tSave in ipairs(tPending) do tSave.file.original = tSave.file.text; end
         return true;
     end
+
+    --[[!
+    @fqxn CFS.Windows.Editors.Common.Model.restore
+    @desc Restores an explicitly requested missing file from its retained draft. Stages bytes beside the destination and never overwrites a file that has reappeared.
+    @param number nIndex File index.
+    !]]
+    function tModel.restore(nIndex)
+        local tFile = assert(tModel.files[nIndex], "Unknown source file.");
+        assert(tFile.missing, "Source file is not marked missing.");
+        assert(not wx.wxFileExists(tFile.path) and not wx.wxDirExists(tFile.path), "The file has reappeared; it was not overwritten. Refresh the file list before saving.");
+        if (tFile.kind == "lua") then
+            local fChunk, sError = load(tFile.text:gsub("^\239\187\191", ""), "@"..tFile.path, "t", {});
+            assert(fChunk, sError);
+        end
+        local pStage = temporary(tFile.path, ".source-restore-");
+        local bOK, sError = pcall(function()
+            local hFile = assert(io.open(pStage, "wb"));
+            local bWritten, sWriteError = hFile:write(tFile.text);
+            local bClosed, sCloseError = hFile:close();
+            assert(bWritten, sWriteError); assert(bClosed, sCloseError);
+            assert(wx.wxRenameFile(pStage, tFile.path, false), "Could not restore "..tFile.name..". The destination was not overwritten.");
+        end);
+        if (not bOK) then
+            if (wx.wxFileExists(pStage)) then wx.wxRemoveFile(pStage); end
+            error(sError, 0);
+        end
+        tFile.original = tFile.text; tFile.missing = false;
+    end
     return tModel;
 end
 --[[!
@@ -159,7 +191,7 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
     local tBooks, tBarIndicators = {}, {};
     for nIndex = 1, #(tOptions.groups or {"Source"}) do
         tBooks[nIndex] = tOptions.groups and wxaui.wxAuiNotebook(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize,
-            wxaui.wxAUI_NB_TOP + wxaui.wxAUI_NB_SCROLL_BUTTONS) or wx.wxNotebook(dPanel, wx.wxID_ANY);
+            wxaui.wxAUI_NB_TOP + wxaui.wxAUI_NB_SCROLL_BUTTONS + (tOptions.liveFiles and wxaui.wxAUI_NB_CLOSE_ON_ACTIVE_TAB or 0)) or wx.wxNotebook(dPanel, wx.wxID_ANY);
         if (tOptions.groups) then tBooks[nIndex]:SetArtProvider(wxaui.wxAuiDefaultTabArt()); end
     end
     local dBook = tBooks[1];
@@ -167,6 +199,11 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
     local dEditingArea = tOptions.groups and wx.wxPanel(dPanel, wx.wxID_ANY) or nil;
     local oEditingLayout = dEditingArea and wx.wxBoxSizer(wx.wxVERTICAL) or nil;
     local nActiveFile;
+    local bRefreshingFiles = false;
+    local bResolvingFiles = false;
+    local tDismissedFiles = {};
+    local tListedFiles = tFiles;
+    local oMissingBitmap = wx.wxArtProvider.GetBitmap(wx.wxART_ERROR, wx.wxART_OTHER, wx.wxSize(14, 14));
     local openFile;
     local tNewButtons = {};
     if (dEditingArea) then dEditingArea:SetSizer(oEditingLayout); end
@@ -175,6 +212,10 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
     local oClose = wx.wxButton(dPanel, wx.wxID_CLOSE, "Close");
     local oTimer = wx.wxTimer(dFrame, wx.wxNewId());
     local bClosed = false;
+    local tFindBar = EditorSettings.findBar(dPanel, function()
+        local nIndex = tOptions.groups and nActiveFile or (tBooks[1]:GetSelection() + 1);
+        return nIndex and tFileEditors[nIndex];
+    end);
     --[[!
     @fqxn CFS.Windows.Editors.Common.Private.Functions.pull
     @desc Copies text from instantiated editor controls into their source drafts.
@@ -191,12 +232,15 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
     local function refresh()
         pull();
         local bValid, sError = tModel.check();
-        oStatus:SetLabel(bValid and "" or sError);
-        oStatus:Show(not bValid);
-        oSave:Enable(bValid and tModel.dirty());
+        local bMissing = false;
+        for _, tFile in ipairs(tModel.files) do bMissing = bMissing or tFile.missing == true; end
+        oStatus:SetLabel(not bValid and sError or bMissing and "Missing files are retained for recovery. Save restores them; closing offers Save, Discard, or Cancel." or "");
+        oStatus:Show(not bValid or bMissing);
+        oSave:Enable(bValid and (tModel.dirty() or bMissing));
         for nIndex, tFile in ipairs(tModel.files) do
             local tPage = tPages[nIndex];
-            tPage.book:SetPageText(tPage.index, tFile.name..(tFile.text ~= tFile.original and " *" or ""));
+            tPage.book:SetPageText(tPage.index, tFile.name..(tFile.missing and " [missing]" or "")..(tFile.text ~= tFile.original and " *" or ""));
+            if (tOptions.groups) then tPage.book:SetPageBitmap(tPage.index, tFile.missing and oMissingBitmap or wx.wxNullBitmap); end
         end
         local sFile = nActiveFile and (" - "..tOptions.groups[tModel.files[nActiveFile].group].." / "..tModel.files[nActiveFile].name) or "";
         dFrame:SetTitle((sTitle or "Source Editor")..sFile..(tModel.dirty() and " *" or ""));
@@ -229,7 +273,7 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
     local function createCode(nIndex, dParent)
         local tFile = tModel.files[nIndex];
         local oCode = wxstc.wxStyledTextCtrl(dParent, wx.wxID_ANY);
-        EditorSettings.configure(oCode, tFile.kind);
+        EditorSettings.configure(oCode, tFile.kind, tFindBar.focus);
         if (tFile.kind == "lua") then require("Autocomplete").Attach(oCode, (tFile.path or ""):find("RowProc", 1, true) ~= nil); end
         oCode:SetText(tFile.text); oCode:EmptyUndoBuffer();
         oCode:Connect(wxstc.wxEVT_STC_CHANGE, function() oTimer:StartOnce(250); end);
@@ -242,7 +286,7 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
         tPages[nIndex] = {book = oBook, index = oBook:GetPageCount(), panel = dPage};
         oBook:AddPage(dPage, tFile.name);
     end
-    local oBar, oTheme, oFontSize, unregister = EditorSettings.bar(dPanel, tEditors);
+    local oBar, oTheme, oFontSize, unregister = EditorSettings.bar(dPanel, tEditors, tFindBar);
     oLayout:Add(oBar, 0, wx.wxEXPAND + wx.wxALL, 8);
     --[[!
     @fqxn CFS.Windows.Editors.Common.Private.Functions.ensurePage
@@ -251,6 +295,7 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
     @param any oBook Book.
     !]]
     local function ensurePage(oBook)
+        if (bRefreshingFiles) then return; end
         for _, oOther in ipairs(tBooks) do
             tBarIndicators[oOther]:SetBackgroundColour(wx.wxColour(oOther == oBook and "#4598D5" or "#173451"));
             tBarIndicators[oOther]:Refresh();
@@ -319,6 +364,7 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
     @param any tFile File.
     !]]
     openFile = function(tFile)
+        tDismissedFiles[tFile.path] = nil;
         local oBook = assert(tBooks[tFile.group], "Unknown source group.");
         for nIndex, tExisting in ipairs(tModel.files) do
             if (tExisting.path:gsub("\\", "/"):lower() == tFile.path:gsub("\\", "/"):lower()) then
@@ -336,6 +382,103 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
         tPages[nIndex] = {book = oBook, index = oBook:GetPageCount(), panel = dPage};
         oBook:AddPage(dPage, tFile.name); oBook:SetSelection(tPages[nIndex].index); ensurePage(oBook);
         return nIndex;
+    end
+    --[[!
+    @fqxn CFS.Windows.Editors.Common.Private.Functions.refreshFiles
+    @desc Reconciles grouped file tabs without replacing surviving editor controls or drafts. The recovery preference controls retention of deleted files. All new files are read before changing the UI.
+    @param table tFiles Current ordered source-file records.
+    !]]
+    local function refreshFiles(tFiles)
+        if (bResolvingFiles) then return false; end
+        if (bClosed) then return; end
+        tListedFiles = tFiles;
+        assert(tOptions.groups, "Live file reconciliation requires grouped source tabs.");
+        pull();
+        local function key(pFile)
+            local sPath = io.normalizepath(pFile):gsub("\\", "/");
+            return package.config:sub(1, 1) == "\\" and sPath:lower() or sPath;
+        end
+        local tExisting, tSelected = {}, {};
+        local tActive = nActiveFile and tModel.files[nActiveFile];
+        for nIndex, tFile in ipairs(tModel.files) do
+            local tPage = tPages[nIndex];
+            tExisting[key(tFile.path)] = {file = tFile, page = tPage, editor = tFileEditors[nIndex]};
+            if (tPage.book:GetSelection() == tPage.index) then tSelected[tPage.book] = tFile; end
+        end
+        local tNext, tSeen = {}, {};
+        for _, tFile in ipairs(tFiles) do
+            assert(tBooks[tFile.group], "Unknown source group.");
+            local sKey = key(tFile.path);
+            assert(not tSeen[sKey], "Duplicate source file: "..tFile.path);
+            tSeen[sKey] = true;
+            if (not tDismissedFiles[tFile.path]) then
+                local tEntry = tExisting[sKey] or {file = Common.model({tFile}).files[1]};
+                tNext[#tNext + 1] = {entry = tEntry, source = tFile, missing = false};
+            end
+        end
+        for _, tFile in ipairs(tModel.files) do
+            if (not tSeen[key(tFile.path)] and not tDismissedFiles[tFile.path] and EditorSettings.get().keepDeletedFiles) then
+                tNext[#tNext + 1] = {entry = tExisting[key(tFile.path)], missing = true};
+            end
+        end
+        for pFile in pairs(tDismissedFiles) do
+            if (not tSeen[key(pFile)]) then tDismissedFiles[pFile] = nil; end
+        end
+        local bChanged = #tNext ~= #tModel.files;
+        for nIndex, tItem in ipairs(tNext) do
+            if (tItem.entry.file ~= tModel.files[nIndex] or (tItem.entry.file.missing == true) ~= tItem.missing) then bChanged = true; end
+            if (tItem.source and (tItem.source.name ~= tItem.entry.file.name or tItem.source.path ~= tItem.entry.file.path)) then bChanged = true; end
+        end
+        if (not bChanged) then return; end
+
+        bRefreshingFiles = true;
+        dFrame:Freeze();
+        local bOK, sError = xpcall(function()
+            for _, oBook in ipairs(tBooks) do
+                while (oBook:GetPageCount() > 0) do assert(oBook:RemovePage(0), "Could not detach source tab."); end
+            end
+            local tKeep = {};
+            for _, tItem in ipairs(tNext) do tKeep[tItem.entry.file] = true; end
+            for _, tEntry in pairs(tExisting) do
+                if (not tKeep[tEntry.file]) then
+                    if (tEntry.editor) then
+                        oEditingLayout:Detach(tEntry.editor);
+                        for nIndex = #tEditors, 1, -1 do
+                            if (tEditors[nIndex] == tEntry.editor) then table.remove(tEditors, nIndex); end
+                        end
+                        tEntry.editor:Destroy();
+                    end
+                    tEntry.page.panel:Destroy();
+                end
+            end
+            tModel.files = {};
+            for nIndex in pairs(tFileEditors) do tFileEditors[nIndex] = nil; end
+            tPages = {}; nActiveFile = nil;
+            for nIndex, tItem in ipairs(tNext) do
+                local tEntry, tFile = tItem.entry, tItem.entry.file;
+                if (tItem.source) then tFile.name = tItem.source.name; tFile.path = tItem.source.path; end
+                tFile.missing = tItem.missing;
+                tModel.files[nIndex] = tFile;
+                tFileEditors[nIndex] = tEntry.editor;
+                local oBook = tBooks[tFile.group];
+                local dPage = tEntry.page and tEntry.page.panel or wx.wxPanel(oBook, wx.wxID_ANY);
+                tPages[nIndex] = {book = oBook, index = oBook:GetPageCount(), panel = dPage};
+                oBook:AddPage(dPage, tFile.name);
+                if (tFile == tActive) then nActiveFile = nIndex; end
+            end
+            for nIndex, tFile in ipairs(tModel.files) do
+                local tPage = tPages[nIndex];
+                if (tSelected[tPage.book] == tFile) then tPage.book:SetSelection(tPage.index); end
+            end
+            if (not nActiveFile) then nActiveFile = #tModel.files > 0 and 1 or nil; end
+            if (nActiveFile) then
+                local tPage = tPages[nActiveFile]; tPage.book:SetSelection(tPage.index);
+            end
+        end, debug.traceback);
+        bRefreshingFiles = false; dFrame:Thaw();
+        if (not bOK) then error(sError, 0); end
+        if (nActiveFile) then ensurePage(tPages[nActiveFile].book); else refresh(); end
+        dFrame:Layout();
     end
     if (dEditingArea) then
         oLayout:Add(dEditingArea, 1, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 8);
@@ -359,8 +502,53 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
         for nIndex, tFile in ipairs(tModel.files) do
             tFile.text = tFileEditors[nIndex] and EditorSettings.cleanControl(tFileEditors[nIndex]) or EditorSettings.prepareSave(tFile.text);
         end
+        local bValid, sError = tModel.check(); assert(bValid, sError);
+        for nIndex, tFile in ipairs(tModel.files) do
+            if (tFile.missing) then tModel.restore(nIndex); end
+        end
         tModel.save(); refresh();
-        Log.Note(tOptions.savedMessage or "Card-set source saved. Live file monitoring will apply the changes.");
+        CFS.Log.Note(tOptions.savedMessage or "Card-set source saved. Live file monitoring will apply the changes.");
+    end
+    -- Resolve one tab before removing its retained draft. Folder reconciliation
+    -- pauses during modal prompts so indices and editor controls remain stable.
+    local function closeFile(nIndex)
+        if (bResolvingFiles) then return false; end
+        bResolvingFiles = true;
+        local bOK, bClose = pcall(function()
+            pull();
+            local tFile = assert(tModel.files[nIndex], "Unknown source file.");
+            if (not wx.wxFileExists(tFile.path)) then tFile.missing = true; end
+            if ((tFile.missing and EditorSettings.get().keepDeletedFiles) or (not tFile.missing and tFile.text ~= tFile.original)) then
+                local nAnswer;
+                if (tFile.missing) then
+                    nAnswer = tOptions.confirmMissing and tOptions.confirmMissing(tFile) or wx.wxMessageBox(tFile.name.." no longer exists on disk. Save the retained contents to restore it? No discards this tab.", "Missing source file", wx.wxYES_NO + wx.wxCANCEL + wx.wxICON_WARNING, dFrame);
+                else
+                    nAnswer = tOptions.confirm and tOptions.confirm() or wx.wxMessageBox("Save changes to "..tFile.name.."? No discards this tab.", "Source Editor", wx.wxYES_NO + wx.wxCANCEL + wx.wxICON_QUESTION, dFrame);
+                end
+                if (nAnswer ~= wx.wxYES and nAnswer ~= wx.wxNO) then return false; end
+                if (nAnswer == wx.wxYES) then
+                    if (tFile.missing) then tModel.restore(nIndex); else
+                        local tSingle = Common.model({}); tSingle.files = {tFile}; tSingle.save();
+                    end
+                end
+            end
+            tDismissedFiles[tFile.path] = true;
+            return true;
+        end);
+        bResolvingFiles = false;
+        if (not bOK) then error(bClose, 0); end
+        if (bClose) then refreshFiles(tOptions.listFiles and tOptions.listFiles() or tListedFiles); else refresh(); end
+        return bClose;
+    end
+    if (tOptions.liveFiles) then
+        for _, oBook in ipairs(tBooks) do
+            oBook:Connect(wxaui.wxEVT_COMMAND_AUINOTEBOOK_PAGE_CLOSE, protect(function(oEvent)
+                oEvent:Veto();
+                for nIndex, tPage in ipairs(tPages) do
+                    if (tPage.book == oBook and tPage.index == oEvent:GetSelection()) then closeFile(nIndex); break; end
+                end
+            end));
+        end
     end
     --[[!
     @fqxn CFS.Windows.Editors.Common.Private.Functions.allowClose
@@ -369,22 +557,39 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
     !]]
     local function allowClose()
         pull();
+        if (tOptions.liveFiles) then
+            for nIndex = #tModel.files, 1, -1 do
+                if (tModel.files[nIndex].missing or not wx.wxFileExists(tModel.files[nIndex].path)) then
+                    if (not closeFile(nIndex)) then return false; end
+                end
+            end
+        end
         if (not tModel.dirty()) then return true; end
-        local nAnswer = tOptions.confirm and tOptions.confirm() or wx.wxMessageBox("Save your source changes? No discards the draft.", "Source Editor", wx.wxYES_NO + wx.wxCANCEL + wx.wxICON_QUESTION, dFrame);
+        bResolvingFiles = true;
+        local bOK, nAnswer = pcall(function()
+            return tOptions.confirm and tOptions.confirm() or wx.wxMessageBox("Save your source changes? No discards the draft.", "Source Editor", wx.wxYES_NO + wx.wxCANCEL + wx.wxICON_QUESTION, dFrame);
+        end);
+        bResolvingFiles = false;
+        if (not bOK) then error(nAnswer, 0); end
         if (nAnswer == wx.wxYES) then save(); return true; end
         return nAnswer == wx.wxNO;
     end
     oSave:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(save));
+    dFrame:Connect(wx.wxEVT_CHAR_HOOK, protect(function(oEvent)
+        if (CFS.Keybinds.Matches("Script Editor", "Save", oEvent)) then save();
+        else oEvent:Skip(); end
+    end));
     oClose:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function() dFrame:Close(); end);
     dFrame:Connect(oTimer:GetId(), wx.wxEVT_TIMER, protect(refresh));
     dFrame:Connect(wx.wxEVT_CLOSE_WINDOW, function(oEvent)
+        if (bResolvingFiles) then oEvent:Veto(); return; end
         local bOK, bContinue = pcall(allowClose);
         if (not bOK or not bContinue) then
             if (oEvent:CanVeto()) then oEvent:Veto(); end
             if (not bOK) then require("Errors").report(bContinue); oStatus:SetLabel(tostring(bContinue)); oStatus:Show(true); dPanel:Layout(); end
             return;
         end
-        if (tOptions.navigationFile) then
+        if (tOptions.navigationFile and #tModel.files > 0) then
             local nFile = nActiveFile or (dBook:GetSelection() + 1);
             local tFile = tModel.files[nFile];
             local bSaved, sError = pcall(function()
@@ -429,12 +634,13 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
         end
     end
     refresh(); dFrame:Show(true); dFrame:Layout();
-    return {frame = dFrame, book = dBook, books = tBooks, barIndicators = tBarIndicators, newButtons = tNewButtons, openFile = openFile, editors = tEditors, fileEditors = tFileEditors, editingArea = dEditingArea, model = tModel, theme = oTheme, fontSize = oFontSize, refresh = refresh, save = save,
+    return {frame = dFrame, book = dBook, books = tBooks, barIndicators = tBarIndicators, newButtons = tNewButtons, openFile = openFile, refreshFiles = refreshFiles, editors = tEditors, fileEditors = tFileEditors, editingArea = dEditingArea, findBar = tFindBar, model = tModel, theme = oTheme, fontSize = oFontSize, refresh = refresh, save = save,
         --[[!
         @fqxn CFS.Windows.Editors.Common.Private.Functions.close
         @desc Closes through unsaved-draft protection; returns immediately if already closed.
         @vis private
         !]]
+        closeFile = closeFile,
         close = function() if (bClosed) then return true; end return dFrame:Close(); end,
         --[[!
         @fqxn CFS.Windows.Editors.Common.Private.Functions.show

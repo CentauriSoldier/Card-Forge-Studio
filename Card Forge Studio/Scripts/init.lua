@@ -25,7 +25,6 @@ local wx;
 local _dMain, _oTestTimer;
 
 package.path = _pScripts.."?.lua;".._pScripts.."?/init.lua;"..package.path;
-package.cpath = _pRuntime.."Bin/?.dll;"..package.cpath;
 
 --[[!
 @fqxn CFS.Modules.init.Private.Functions.initialize

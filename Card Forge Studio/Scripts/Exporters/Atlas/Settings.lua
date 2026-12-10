@@ -14,6 +14,7 @@ local INIFile   = INIFile;
 @desc Stores independent atlas options and the selected grid exporter in the card-set metadata. Saves preserve other sections and reject external changes.
 @vis private
 !]]
+local Config = require("Config");
 local Settings  = {};
 local tFormats  = {PNG = true, Atlas = true, CSV = true, JSON = true, Lua = true, HTML = true, Zip = true};
 local tDefaults = {
@@ -51,7 +52,7 @@ local tKeys = {
 function Settings.load(pInfo)
     local tResult = {};
     for sKey, vDefault in pairs(tDefaults) do
-        local sValue = INIFile.GetValue(pInfo, "Export.Atlas", tKeys[sKey]);
+        local sValue = Config.Get(pInfo).GetValue("Export.Atlas", tKeys[sKey]);
         tResult[sKey] = sValue ~= "" and sValue or vDefault;
     end
     tResult.type = "Atlas";
@@ -81,6 +82,7 @@ end
 !]]
 function Settings.model(pInfo)
     local tModel = Common.model({{path = pInfo, name = "Card-set export options", kind = "ini"}});
+    Config.Refresh(pInfo);
     local tValues = Settings.load(pInfo);
     --[[!
     @fqxn CFS.Modules.Exporter.Exporters.ExporterAtlas.Settings.Functions.model.saveOptions
@@ -142,6 +144,7 @@ function Settings.model(pInfo)
         -- Commit through the shared source model for conflict checks and rollback.
         tModel.files[1].text = table.concat(tLines, sNewline)..sNewline;
         tModel.save();
+        Config.Refresh(pInfo);
         for sKey, vValue in pairs(tNew) do tValues[sKey] = vValue; end
     end
     tModel.options = tValues;

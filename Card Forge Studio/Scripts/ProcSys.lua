@@ -25,7 +25,7 @@
 local ProcSys = {};
 
 -- Dependencies.
-local LiveFileRepo  = require("LiveFileRepo");
+local LiveFolderRepo = CFS.LiveFolderRepo;
 local wx            = require("wx");
 
 -- Active game and card-set objects.
@@ -40,25 +40,25 @@ local _tSession = nil;
 local _pActiveBackup;
 local _pActiveCSV;
 local _sCSVOriginal;
-local _sCodeColumnsOriginal;
+local _sColumnsOriginal;
 
 -- Card currently selected for rendering.
 local _nSelectedRow;
 
 -- Live-file processing state.
 local _bLiveBusy    = false;
-local _oLiveFiles   = LiveFileRepo();
+local _oLiveFolders = LiveFolderRepo();
 local _tLiveChanges = {};
 
 
 --[[!
 @fqxn CFS.Modules.ProcSys.Private.Functions.captureWatchFiles
-@desc Rebuilds the active game and card-set watch list and starts its LiveFileRepo timers.
+@desc Rebuilds active game and card-set folder watches and their managed file timers.
 @note Watcher callbacks queue changes by category; OnTimer applies those changes separately.
 !]]
 local function captureWatchFiles()
     -- Stop the previous watch list before registering the new game and card-set files.
-    _oLiveFiles.Reset();
+    _oLiveFolders.Reset();
     _tLiveChanges = {};
 
     local tFiles = {
@@ -69,7 +69,7 @@ local function captureWatchFiles()
         tFiles[FS.CardSet.Draw]         = "Draw";
         tFiles[FS.CardSet.DrawBack]     = "DrawBack";
         tFiles[FS.CardSet.RowProc]      = "RowProc";
-        tFiles[FS.CardSet.CodeColumns]  = "CodeColumns";
+        tFiles[FS.CardSet.Columns]      = "Columns";
         tFiles[FS.CardSet.Data]         = "Data";
 
         if (FS.CardSet.Info) then
@@ -78,49 +78,64 @@ local function captureWatchFiles()
 
     end
 
-    -- Include Lua scripts recursively so edits to ENV and CFG helpers trigger a reload.
-    --[[!
-    @fqxn CFS.Modules.ProcSys.Private.Functions.scripts
-    @desc Collects Lua source records from a native directory.
-    @param any pFolder Folder.
-    @vis private
-    !]]
-    local function scripts(pFolder)
-        local oFolder = wx.wxDir(pFolder);
-
-        if (oFolder:IsOpened()) then
-            local bFound, sName = oFolder:GetFirst("*.lua", wx.wxDIR_FILES);
-
-            while (bFound) do
-                tFiles[pFolder.."/"..sName] = "Environment";
-                bFound, sName = oFolder:GetNext();
-            end
-
-            local bDirectory, sDirectory = oFolder:GetFirst("", wx.wxDIR_DIRS);
-
-            while (bDirectory) do
-                scripts(pFolder.."/"..sDirectory);
-                bDirectory, sDirectory = oFolder:GetNext();
+    -- Fixed source files are filtered within their parent folders. A missing file
+    -- remains eligible for registration when it is created again.
+    local tFolders = {};
+    local function pathKey(pPath)
+        local sKey = io.normalizepath(pPath):gsub("\\", "/");
+        return package.config:sub(1, 1) == "\\" and sKey:lower() or sKey;
+    end
+    for pFile, sCategory in pairs(tFiles) do
+        local sKey = pathKey(pFile);
+        local pFolder = io.normalizepath(pFile):gsub("\\", "/"):match("^(.*)/[^/]+$");
+        local sFolderKey = pathKey(pFolder);
+        tFolders[sFolderKey] = tFolders[sFolderKey] or {Path = pFolder, Files = {}};
+        tFolders[sFolderKey].Files[sKey:match("([^/]+)$")] = sCategory;
+    end
+    local function membership(tFolder, tAdded, tRemoved, fCategory)
+        for _, tEntry in ipairs(tRemoved) do
+            if (not tEntry.IsDirectory) then
+                local sCategory = fCategory(tEntry.Path);
+                if (sCategory) then
+                    _tLiveChanges[sCategory] = "";
+                    CFS.Log.Warning("Watched source removed: "..tEntry.Path);
+                end
             end
         end
-        oFolder:delete();
+        for _, tEntry in ipairs(tAdded) do
+            if (not tEntry.IsDirectory) then
+                local sCategory = fCategory(tEntry.Path);
+                if (sCategory) then
+                    local hFile, sError = io.open(tEntry.Path, "rb");
+                    if (hFile) then
+                        local sText, sReadError = hFile:read("a");
+                        hFile:close();
+                        if (sText) then _tLiveChanges[sCategory] = sText;
+                        else CFS.Log.Error(sReadError); end
+                    else CFS.Log.Error(sError); end
+                end
+            end
+        end
+    end
+    for sID, tFolder in pairs(tFolders) do
+        local tCategories = tFolder.Files;
+        local function category(pFile) return tCategories[pathKey(pFile):match("([^/]+)$")]; end
+        _oLiveFolders.Add(sID, tFolder.Path, PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL, {
+            IncludeDirectories = false,
+            Filter = function(pFile) return category(pFile) ~= nil; end,
+            WatchFiles = true,
+            OnFileChanged = function(tFile, sOldText, sNewText) _tLiveChanges[category(tFile.Path)] = sNewText; end,
+        }, function(tState, tAdded, tRemoved) membership(tState, tAdded, tRemoved, category); end);
     end
 
-    scripts((FS.GetResourceRoot().."/Scripts"));
-
-    -- File timers only queue changes; the application timer performs the actual update.
-    local nID = 0;
-
-    for pFile, sKind in pairs(tFiles) do
-        nID             = nID + 1;
-        local sCategory = sKind;
-
-        _oLiveFiles.Add(tostring(nID), pFile, PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL, function(tFile, sOldText, sNewText)
-            _tLiveChanges[sCategory] = sNewText;
-        end);
-    end
-
-    _oLiveFiles.StartAll();
+    -- Reconcile the full helper tree, including folders created after startup.
+    _oLiveFolders.Add("game-scripts", FS.GetResourceRoot().."/Scripts", PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL, {
+        Recursive = true, IncludeDirectories = false, Pattern = "*.lua", WatchFiles = true,
+        OnFileChanged = function(tFile, sOldText, sNewText) _tLiveChanges.Environment = sNewText; end,
+    }, function(tState, tAdded, tRemoved)
+        membership(tState, tAdded, tRemoved, function() return "Environment"; end);
+    end);
+    _oLiveFolders.StartAll();
 end
 
 
@@ -150,6 +165,42 @@ end
 !]]
 function ProcSys.BindSession(tSession)
     _tSession = tSession;
+    tSession.options.onPreviewChanged = function() Forge.RequestCardRedraw(); end
+
+    --[[!
+    @fqxn CFS.Modules.ProcSys.Private.Functions.tSession_options_onGetColumnTypes
+    @desc Returns detached column settings and its metadata revision for the Columns window.
+    @vis private
+    !]]
+    tSession.options.onGetColumnTypes = function()
+        assert(_tData, "No card set is loaded.");
+        return _tData.getColumns(), _sColumnsOriginal;
+    end
+
+    --[[!
+    @fqxn CFS.Modules.ProcSys.Private.Functions.tSession_options_onSaveColumnTypes
+    @desc Validates and saves a settings draft without writing Data.csv, then publishes the replacement cache and processed rows. Rejects stale metadata drafts and pending card-data changes.
+    @param table tTypes Column settings draft.
+    @param string sExpected Metadata revision captured by the editor.
+    @vis private
+    !]]
+    tSession.options.onSaveColumnTypes = function(tTypes, sExpected)
+        assert(_tData and not tSession.dirty, "Save pending card-data changes before column types.");
+        assert(sExpected == _sColumnsOriginal, "Column metadata changed while this window was open. Reopen Columns before changing types.");
+        local tCandidate = _tData.rebuild(_tData.headers, _tData.base, tTypes);
+        local sColumns = require("ProcSys.Save").columns(FS.CardSet.Columns, tCandidate.headers, tCandidate.getColumns(), sExpected);
+        _tData, _sColumnsOriginal = tCandidate, sColumns;
+        tSession.codeColumns = tCandidate.codeColumns;
+        for nRow, tRow in ipairs(tCandidate.final) do
+            for _, sHeader in ipairs(tCandidate.headers) do
+                tSession.final[nRow][sHeader] = tostring(tRow[sHeader] or "");
+            end
+        end
+        tSession.refresh();
+        if (tSession.selected and not tSession.isStacked(tSession.selected)) then tCandidate.select(tSession.selected); end
+        Forge.RequestCardRedraw();
+        return sColumns;
+    end
 
     -- Export status state shared by the bound grid windows.
     local sExportStatus     = "";
@@ -215,9 +266,7 @@ function ProcSys.BindSession(tSession)
     tSession.options.onEdit = function(nRow, sHeader, sValue)
         local tResult = assert(_tData, "No card set is loaded.").edit(nRow, sHeader, sValue);
 
-        if (tSession.selected == nRow) then
-            _tData.select(nRow);
-        end
+        if (tSession.previewRow == nRow or tSession.isStacked(nRow)) then Forge.RequestCardRedraw(); end
 
         return tResult;
     end
@@ -239,7 +288,6 @@ function ProcSys.BindSession(tSession)
 
         local service   = require("Exporter").get(tSettings.type);
         local tContext  = tSession.options.exportContext();
-        local nRestore  = _nSelectedRow;
 
         -- Shared busy state blocks both grids; cleanup runs after every export outcome.
         tSession.exporting = true;
@@ -249,8 +297,7 @@ function ProcSys.BindSession(tSession)
             local tPlan = service.plan(tRows, tSettings, tContext.names, #_tData.final, tContext.width, tContext.height, tContext);
 
             return service.run(pDirectory, tPlan, function(nRow, sFace, pFile)
-                _tData.select(nRow);
-                service.render(sFace, pFile, tSettings.scale or 100);
+                _tData.withRow(nRow, function() service.render(sFace, pFile, tSettings.scale or 100); end);
             end, function(sPhase, nDone, nTotal, tFile)
                 local sCard         = tFile and tFile.row and (" | Row "..tFile.row.." - "..tContext.names[tFile.row].." | "..tFile.face) or "";
                 local nCompleted    = sPhase == "Writing" and (nTotal + nDone) or nDone;
@@ -260,12 +307,8 @@ function ProcSys.BindSession(tSession)
             end);
         end, debug.traceback);
 
-        local bRestored, sRestoreError = pcall(function()
-            if (nRestore) then _tData.select(nRestore); end
-        end);
         tSession.exporting = false;
         tSession.refresh();
-        if (bOK and not bRestored) then bOK, nCount = false, sRestoreError; end
 
         if (not bOK) then
 
@@ -275,7 +318,7 @@ function ProcSys.BindSession(tSession)
         end
 
         exportStatus("Export complete: "..nCount.." "..tSettings.type.." output files.");
-        Log.Note(tSettings.type.." export completed: "..nCount.." output files.");
+        CFS.Log.Note(tSettings.type.." export completed: "..nCount.." output files.");
 
         return nCount;
     end
@@ -295,9 +338,7 @@ function ProcSys.BindSession(tSession)
             tSession.final[nRow][sHeader] = tostring(tFinalRow[sHeader] or "");
         end
 
-        if (tSession.selected == nRow) then
-            _tData.select(nRow);
-        end
+        if (tSession.previewRow == nRow or tSession.isStacked(nRow)) then Forge.RequestCardRedraw(); end
 
         tSession.refresh();
     end
@@ -312,25 +353,25 @@ function ProcSys.BindSession(tSession)
     !]]
     tSession.options.onSave = function(tRows)
         assert(_oActiveCardSet and _pActiveCSV, "No card set is loaded.");
-        _sCSVOriginal = require("ProcSys.Save").write(_pActiveCSV, _pActiveBackup, tSession.headers, tRows, _sCSVOriginal, {path = FS.CardSet.CodeColumns, original = _sCodeColumnsOriginal, columns = tSession.codeColumns});
-        _sCodeColumnsOriginal = readFile(FS.CardSet.CodeColumns);
-        pcall(Log.Note, "Card set saved: ".._oActiveCardSet.GetName().." ("..#tRows.." rows).");
+        _sCSVOriginal = require("ProcSys.Save").write(_pActiveCSV, _pActiveBackup, tSession.headers, tRows, _sCSVOriginal, {path = FS.CardSet.Columns, original = _sColumnsOriginal, columns = _tData.getColumns()});
+        _sColumnsOriginal = readFile(FS.CardSet.Columns);
+        pcall(CFS.Log.Note, "Card set saved: ".._oActiveCardSet.GetName().." ("..#tRows.." rows).");
 
         return true;
     end
 
 
-    -- Keep the renderer's active row in sync with grid selection.
+    -- Grid selection and the temporary preview composition are independent.
     --[[!
     @fqxn CFS.Modules.ProcSys.Private.Functions.tSession_options_onSelection
-    @desc Updates the selected source row and drawing environment when selection changes.
+    @desc Tracks grid selection separately from preview state. Selecting a stacked card does not redraw, reorder, or replace the temporary unstacked preview.
     @param any nRow Row.
     @vis private
     !]]
     tSession.options.onSelection = function(nRow)
         if (_tData and _nSelectedRow ~= nRow) then
             _nSelectedRow = nRow;
-            _tData.select(nRow);
+            if (nRow and not tSession.isStacked(nRow)) then _tData.select(nRow); end
         end
     end
 
@@ -338,13 +379,13 @@ function ProcSys.BindSession(tSession)
     -- Reload saved structural changes and restore a valid card selection.
     --[[!
     @fqxn CFS.Modules.ProcSys.Private.Functions.tSession_options_onReloadStructure
-    @desc Reloads the active set after structural changes and restores a valid previous row selection.
+    @desc Reloads saved in-Studio column changes, preserving the stack and temporary preview because this operation retains source-row order. Restores a valid previous grid selection.
     @vis private
     !]]
     tSession.options.onReloadStructure = function()
         local nSelected = tSession.selected;
 
-        ProcSys.LoadCardSet(_oActiveCardSet);
+        ProcSys.LoadCardSet(_oActiveCardSet, nil, true);
 
         if (nSelected and tSession.base[nSelected]) then
             tSession.select(nSelected, 1);
@@ -365,15 +406,11 @@ function ProcSys.BindSession(tSession)
         if (not _tData) then error("No card set is loaded.", 2); end
 
         local tBase    = {};
-        local tCodes   = {};
         local tHeaders = {};
+        local tColumnTypes = _tData.getColumns();
 
         for nColumn, sHeader in ipairs(_tData.headers) do
             tHeaders[nColumn] = sHeader;
-        end
-
-        for sHeader, bCode in pairs(_tData.codeColumns) do
-            tCodes[sHeader] = bCode;
         end
 
         for nRow, tRow in ipairs(_tData.base) do
@@ -409,7 +446,8 @@ function ProcSys.BindSession(tSession)
                 local tRow = {};
 
                 for _, sHeader in ipairs(tHeaders) do
-                    tRow[sHeader] = "";
+                    local tColumn = tColumnTypes[sHeader];
+                    tRow[sHeader] = (tColumn.Type == "TOGGLE" or tColumn.Type == "CHECKLIST") and tColumn.Off or "";
                 end
                 tRow[sNameHeader] = sName;
                 tNames[sName] = true;
@@ -456,11 +494,11 @@ function ProcSys.BindSession(tSession)
 
                 if (sAction == "rename") then
                     tHeaders[nExisting] = sNewHeader;
-                    tCodes[sNewHeader] = tCodes[vHeader];
+                    tColumnTypes[sNewHeader] = tColumnTypes[vHeader];
                 else
                     table.remove(tHeaders, nExisting);
                 end
-                tCodes[vHeader] = nil;
+                tColumnTypes[vHeader] = nil;
 
                 for _, tRow in ipairs(tBase) do
                     if (sAction == "rename") then tRow[sNewHeader] = tRow[vHeader]; end
@@ -469,9 +507,10 @@ function ProcSys.BindSession(tSession)
             end
         end
 
-        local tCandidate = _tData.rebuild(tHeaders, tBase, tCodes);
+        local tCandidate = _tData.rebuild(tHeaders, tBase, tColumnTypes);
 
         _tData = tCandidate;
+        Forge.RequestCardRedraw();
         require("Autocomplete").SetHeaders(tCandidate.headers);
         _nSelectedRow = nil;
 
@@ -529,31 +568,34 @@ end
 @param CardSet oCardSet Card set to activate.
 @param function|nil fProgress Optional processing progress callback.
 @return table tData Processed CSV model.
-@note Requires an active game and refuses to replace an active code-editing session.
+@param boolean bPreserveStack Internal saved-column reload flag; only valid when source-row order is unchanged.
+@note Requires an active game and refuses to replace an active code-editing session. Ordinary loads and accepted external CSV reloads clear all temporary stack entries.
 !]]
-function ProcSys.LoadCardSet(oCardSet, fProgress)
+function ProcSys.LoadCardSet(oCardSet, fProgress, bPreserveStack)
     assert(_oActiveGame, "Load a game first.");
     assert(not (_tSession and _tSession.editing), "Finish code editing first.");
 
+    require("Config").Release(FS.CardSet.Info);
     FS.CardSet.Prep(oCardSet);
     local ImportSystem = require("Globals.ImportSystem");
 
     Import = ImportSystem.Import;
 
-    FontStyle = FontStyle or require("FontStyle");
-    FontStyle.UpdateINI((FS.GetResourceRoot().."/Styles.ini"));
+    CFS.FontStyle.UpdateINI((FS.GetResourceRoot().."/Styles.ini"));
 
     Forge = Forge or require("Forge");
 
     UserEnv = UserEnv or require("Globals.UserEnv");
     UserEnv.UserUpdateENV({});
     UserEnv.ProcSysUpdateRoot({
-        STYLE        = STYLE,
-        _TABLE       = PROCSYS_TO_TABLE,
-        _NUMBER      = PROCSYS_TO_NUMBER,
-        _sCardSetName = oCardSet.GetName(),
-        _nCardWidth   = oCardSet.GetCardWidth(),
-        _nCardHeight  = oCardSet.GetCardHeight(),
+        STYLE        	= STYLE,
+        _TABLE       	= PROCSYS_TO_TABLE,
+        _NUMBER      	= PROCSYS_TO_NUMBER,
+		_pCardSet		= FOLDER_CARD_SETS.."/"..oCardSet.GetUUID(),
+		_sCardSetID 	= oCardSet.GetUUID(),
+        _sCardSetName 	= oCardSet.GetName(),
+        _nCardWidth   	= oCardSet.GetCardWidth(),
+        _nCardHeight  	= oCardSet.GetCardHeight(),
     }, true);
 
     --[[!
@@ -593,46 +635,45 @@ function ProcSys.LoadCardSet(oCardSet, fProgress)
         tBase = {};
     end
 
-    local tCodeColumns      = {};
-    local sColumns          = readFile(FS.CardSet.CodeColumns);
-
-    for sColumn in sColumns:gmatch("[^\r\n]+") do
-        sColumn = sColumn:match("^%s*(.-)%s*$");
-
-        for _, sHeader in ipairs(tHeaders) do
-
-            if (sHeader:upper() == sColumn:upper()) then
-                tCodeColumns[sHeader] = true;
-            end
-
-        end
-
-    end
+    local CSV = require("ProcSys.CSV");
+    assert(not wx.wxDirExists(FS.CardSet.Columns), "Columns.csv path is a directory.");
+    local sColumns = wx.wxFileExists(FS.CardSet.Columns) and readFile(FS.CardSet.Columns) or nil;
+    local tColumnTypes = CSV.readColumns(tHeaders, sColumns or "");
 
     Forge.SetActiveCardSet(oCardSet);
     Forge.SetDrawFunction(runFile(FS.CardSet.Draw));
     Forge.SetDrawBackFunction(runFile(FS.CardSet.DrawBack));
 
-    local CSV   = require("ProcSys.CSV");
-    local tData = CSV.create(tHeaders, tBase, fRowProc, tCodeColumns, UserEnv, fProgress);
-
-    if (_tSession) then
-        _tSession.setData(tHeaders, tBase, tData.final, tCodeColumns);
-    end
+    local tData = CSV.create(tHeaders, tBase, fRowProc, tColumnTypes, UserEnv, fProgress);
+    sColumns = require("ProcSys.Save").columns(FS.CardSet.Columns, tHeaders, tColumnTypes, sColumns);
 
     _tData, _oActiveCardSet   = tData, oCardSet;
     _pActiveCSV, _sCSVOriginal = FS.CardSet.Data, sCSVOriginal;
-    _sCodeColumnsOriginal   = sColumns;
+    _sColumnsOriginal       = sColumns;
     _pActiveBackup           = FS.Game.CSVBackup.."/"..oCardSet.GetUUID();
 
-    captureWatchFiles();
-    Log.Note("Card set loaded: "..oCardSet.GetName().." ("..#tBase.." rows).");
-
-    _nSelectedRow = #tBase > 0 and 1 or nil;
-
-    if (_nSelectedRow) then
-        tData.select(_nSelectedRow);
+    if (_tSession) then
+        _tSession.setData(tHeaders, tBase, tData.final, tData.codeColumns, bPreserveStack);
     end
+
+    captureWatchFiles();
+    CFS.Log.Note("Card set loaded: "..oCardSet.GetName().." ("..#tBase.." rows).");
+
+    _nSelectedRow = not bPreserveStack and #tBase > 0 and 1 or nil;
+    if (_tSession and not bPreserveStack) then _tSession.previewRow = _nSelectedRow; end
+    Forge.SetActiveRow(nil, true);
+    Forge.SetPreviewRenderer(function(fDrawCard)
+        if (_tSession) then
+            for _, nRow in ipairs(_tSession.stack) do
+                if (_tData.final[nRow]) then _tData.withRow(nRow, fDrawCard); end
+            end
+            local nRow = _tSession.previewRow;
+            if (nRow and _tData.final[nRow]) then _tData.withRow(nRow, fDrawCard); end
+        elseif (_nSelectedRow) then
+            _tData.withRow(_nSelectedRow, fDrawCard);
+        end
+    end);
+    if (_nSelectedRow) then tData.select(_nSelectedRow); end
 
     require("Autocomplete").SetHeaders(tHeaders);
     require("Autocomplete").Flush();
@@ -644,13 +685,13 @@ end
 @fqxn CFS.Modules.ProcSys.Functions.OnTimer
 @pulsarlua function ProcSys.OnTimer
 @desc Applies queued file changes to the active data, user environment, metadata, and Forge renderer.
-@note Skips processing while busy or editing. External CSV reload follows the session policy; errors are logged and the busy flag is cleared.
+@note Skips processing while busy, exporting, or editing. Accepted external CSV reload clears the temporary preview stack because CSV records have no persistent row IDs; outside edits cannot safely preserve source-row identity. Declined reload preserves the composition and current data. Errors are logged and the busy flag is cleared.
 !]]
 function ProcSys.OnTimer()
     if (not _bLiveBusy and not (_tSession and (_tSession.editing or _tSession.exporting))) then
         require("Autocomplete").Flush();
     end
-    if (_bLiveBusy or (_tSession and _tSession.editing) or next(_tLiveChanges) == nil) then
+    if (_bLiveBusy or (_tSession and (_tSession.editing or _tSession.exporting)) or next(_tLiveChanges) == nil) then
         return;
     end
     _bLiveBusy = true;
@@ -693,15 +734,17 @@ function ProcSys.OnTimer()
 
                 end
 
-                Log.Note("External CSV changes loaded.");
+                CFS.Log.Note("External CSV changes loaded.");
 
                 return;
             end
-            Log.Warning("External CSV changed; current edits were retained.");
+            CFS.Log.Warning("External CSV changed; current edits were retained.");
+            return;
         end
 
         -- Refresh metadata and logical card dimensions before reprocessing rows.
         if (tChanged.Info) then
+            require("Config").Refresh(FS.CardSet.Info);
             _oActiveCardSet.RefreshInfo();
             UserEnv.ProcSysUpdateRoot({
                 _sCardSetName = _oActiveCardSet.GetName(),
@@ -715,12 +758,12 @@ function ProcSys.OnTimer()
                 _tSession.options.onMetadataChanged(_oActiveCardSet);
             end
 
-            Log.Note("Card-set metadata updated: ".._oActiveCardSet.GetName());
+            CFS.Log.Note("Card-set metadata updated: ".._oActiveCardSet.GetName());
         end
 
-        if (tChanged.Styles and FontStyle) then
+        if (tChanged.Styles and CFS.FontStyle) then
 
-            FontStyle.UpdateINI((FS.GetResourceRoot().."/Styles.ini"));
+            CFS.FontStyle.UpdateINI((FS.GetResourceRoot().."/Styles.ini"));
 
         end
 
@@ -745,42 +788,39 @@ function ProcSys.OnTimer()
             _tData.setRowProcessor(runFile(FS.CardSet.RowProc));
         end
 
-        -- Rebuild the set of code-column headers from the edited text file.
-        if (tChanged.CodeColumns) then
-            local tCodeColumns = {};
-
-            for sColumn in tChanged.CodeColumns:gmatch("[^\\r\\n]+") do
-                sColumn = sColumn:match("^%s*(.-)%s*$");
-
-                for _, sHeader in ipairs(_tData.headers) do
-
-                    if (sHeader:upper() == sColumn:upper()) then
-                        tCodeColumns[sHeader] = true;
-                    end
-
-                end
-
+        -- Refresh the private type cache only when metadata changes. Build the
+        -- replacement before publishing it, preserving cell data and dirty edits.
+        local bColumnsProcessed = false;
+        if (tChanged.Columns and tChanged.Columns == _sColumnsOriginal and wx.wxFileExists(FS.CardSet.Columns)) then
+            tChanged.Columns = nil;
+        end
+        if (tChanged.Columns) then
+            local CSV = require("ProcSys.CSV");
+            assert(not wx.wxDirExists(FS.CardSet.Columns), "Columns.csv path is a directory.");
+            local sColumns = wx.wxFileExists(FS.CardSet.Columns) and readFile(FS.CardSet.Columns) or nil;
+            local tColumnTypes = sColumns == nil and _tData.getColumns() or CSV.readColumns(_tData.headers, sColumns);
+            local tCandidate = _tData.rebuild(_tData.headers, _tData.base, tColumnTypes);
+            if (not (_tSession and _tSession.dirty)) then
+                sColumns = require("ProcSys.Save").columns(FS.CardSet.Columns, _tData.headers, tColumnTypes, sColumns);
+            elseif (sColumns == nil) then
+                -- Recreate missing metadata for the saved data headers. Pending
+                -- structural edits stay in memory until the paired save commits.
+                local _, tSavedHeaders = FTCSV.parse(_sCSVOriginal, CSV_DELIMITER, {loadFromString = true});
+                sColumns = require("ProcSys.Save").columns(FS.CardSet.Columns, tSavedHeaders, tColumnTypes, nil);
             end
-
-            for sHeader in pairs(_tData.codeColumns) do
-                _tData.codeColumns[sHeader] = nil;
-            end
-
-            for sHeader in pairs(tCodeColumns) do
-                _tData.codeColumns[sHeader] = true;
-            end
-
-            if (_tSession) then
-                _tSession.codeColumns = _tData.codeColumns;
-            end
-
+            _tData = tCandidate;
+            _sColumnsOriginal = sColumns;
+            bColumnsProcessed = true;
+            if (_tSession) then _tSession.codeColumns = tCandidate.codeColumns; end
         end
 
         -- Reprocess affected rows, then copy their displayed values into the bound grid session.
-        if (tChanged.Environment or tChanged.RowProc or tChanged.Styles or tChanged.CodeColumns or tChanged.Info) then
+        if (tChanged.Environment or tChanged.RowProc or tChanged.Styles or tChanged.Columns or tChanged.Info) then
 
-            for nRow in ipairs(_tData.base) do
-                _tData.processRow(nRow);
+            if (not bColumnsProcessed) then
+                for nRow in ipairs(_tData.base) do
+                    _tData.processRow(nRow);
+                end
             end
 
             if (_tSession) then
@@ -807,22 +847,22 @@ function ProcSys.OnTimer()
             Forge.SetDrawBackFunction(runFile(FS.CardSet.DrawBack));
         end
 
-        local nRow = _tSession and _tSession.selected or 1;
-
-        if (nRow and _tData.final[nRow]) then
-            _tData.select(nRow);
-        end
-
         Forge.RequestCardRedraw();
-        Log.Note("Live card scripts or styles updated.");
+        CFS.Log.Note("Live card scripts or styles updated.");
 
     end, debug.traceback);
     _bLiveBusy = false;
 
-    if (bOK) then require("Autocomplete").Flush(); end
+    if (bOK) then
+        local Autocomplete = require("Autocomplete");
+        if (tChanged.Environment or tChanged.Styles or tChanged.Columns or tChanged.Draw or tChanged.DrawBack or tChanged.RowProc) then
+            Autocomplete.MarkDirty();
+        end
+        Autocomplete.Flush();
+    end
 
     if (not bOK) then
-        Log.Error(sError);
+        CFS.Log.Error(sError);
     end
 
 end
@@ -838,23 +878,17 @@ function ProcSys.PrepGame(oGame)
     assert(type(oGame) == "Game", "ProcSys.PrepGame requires a Game object.");
 
     Import = require("Globals.ImportSystem").Import;
-    FontStyle = FontStyle or require("FontStyle");
-    FontStyle.UpdateINI(FS.GetResourceRoot().."/Styles.ini");
+
+    CFS.FontStyle.UpdateINI(FS.GetResourceRoot().."/Styles.ini");
     Forge = Forge or require("Forge");
     UserEnv = UserEnv or require("Globals.UserEnv");
     UserEnv.Refresh();
 
+    _oActiveGame = oGame;
     require("Autocomplete").SetActive(true);
-    require("Autocomplete").Flush();
-    _oActiveGame                        = oGame;
-    _oActiveCardSet, _tData, _nSelectedRow = false, nil, nil;
-    _pActiveCSV, _pActiveBackup, _sCSVOriginal = nil, nil, nil;
-    Log.Note("ProcSys: active game prepared.");
-    captureWatchFiles();
-
-    if (Forge) then
-        Forge.Release();
-    end
+    -- Complete the existing card-set lifecycle before notifying bound views.
+    ProcSys.CloseCardSet();
+    CFS.Log.Note("ProcSys: active game prepared.");
     -- Metadata changes are applied through the live-file timer.
 end
 
@@ -865,7 +899,7 @@ end
 @desc Stops file monitoring and clears queued changes.
 !]]
 function ProcSys.Shutdown()
-    _oLiveFiles.Reset();
+    _oLiveFolders.Reset();
     _tLiveChanges = {};
 end
 
@@ -877,15 +911,16 @@ end
 function ProcSys.CloseCardSet()
     assert(not (_tSession and _tSession.exporting), "Wait for the export to finish before closing the card set.");
     _oActiveCardSet, _tData, _nSelectedRow = false, nil, nil;
-    _pActiveCSV, _pActiveBackup, _sCSVOriginal, _sCodeColumnsOriginal = nil, nil, nil, nil;
+    _pActiveCSV, _pActiveBackup, _sCSVOriginal, _sColumnsOriginal = nil, nil, nil, nil;
     if (UserEnv) then UserEnv.ProcSysUpdateRoot({}, true); end
+    require("Config").Release(FS.CardSet.Info);
     FS.CardSet.Clear();
     if (Forge) then Forge.Release(); end
-    if (_tSession) then _tSession.setData({}, {}, {}, {}); end
     if (_oActiveGame) then captureWatchFiles(); else ProcSys.Shutdown(); end
     require("Autocomplete").SetHeaders({});
     if (_oActiveGame) then require("Autocomplete").Flush(); end
-    Log.Note("Card set closed: no active card set.");
+    if (_tSession) then _tSession.setData({}, {}, {}, {}); end
+    CFS.Log.Note("Card set closed: no active card set.");
 end
 
 --[[!

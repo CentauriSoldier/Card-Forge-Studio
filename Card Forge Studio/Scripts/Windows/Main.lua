@@ -22,7 +22,6 @@ local _sSource = debug.getinfo(1, "S").source;
 local _pWindows = assert(_sSource:match("^@(.+[/\\])"));
 local _pRuntime = _pWindows.."../../";
 
-package.cpath = _pRuntime.."Bin/?.dll;"..package.cpath;
 local wx = require("wx");
 local Main = {};
 local WindowState = require("Windows.WindowState");
@@ -46,9 +45,10 @@ local _tDialogStates = {
 };
 for sName, tOptions in pairs(_tDialogStates) do WindowState.register(sName, tOptions); end
 local dLog = require("Windows.Log");
-local Log = require("Log");
+local Log = CFS.Log;
 local Welcome = require("Windows.Main.Welcome");
 local DataSession = require("Windows.DataSession");
+local PrintOverlays = require("PrintOverlays");
 local dBaseData = require("Windows.BaseData");
 local dFinalData = require("Windows.FinalData");
 
@@ -70,6 +70,17 @@ function Main.create(tOptions)
 
     local dFrame = wx.wxFrame(wx.NULL, wx.wxID_ANY, sTitle, wx.wxDefaultPosition, wx.wxSize(760, 940));
     local oWindowState = WindowState.bind(dFrame, "Main");
+    local Config = require("Config");
+    local function updateTextCache(oSettings)
+        local nMB = tonumber(oSettings.GetValue("Settings", "TextCacheMB"));
+        if (not nMB or nMB < 0 or nMB == math.huge or nMB ~= nMB) then nMB = 128; end
+        local nBytes = math.floor(nMB / 128) * 128000000;
+        if (nBytes == math.huge) then nBytes = 128000000; end
+        require("TextEffects").SetCacheBudget(nBytes);
+    end
+    updateTextCache(Config.Get(FS.AppCFG));
+    Config.Subscribe(FS.AppCFG, updateTextCache);
+    Config.Start();
     local oIcon = wx.wxIcon(_pRuntime.."icon.ico", wx.wxBITMAP_TYPE_ICO);
 
     if (oIcon:IsOk()) then
@@ -82,6 +93,26 @@ function Main.create(tOptions)
     local oFront = wx.wxButton(dPanel, wx.wxID_ANY, "Front");
     local oBack = wx.wxButton(dPanel, wx.wxID_ANY, "Back");
     local dCanvas = wx.wxPanel(dPanel, wx.wxID_ANY);
+    local oPreviewLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local dStack = wx.wxPanel(dPanel, wx.wxID_ANY);
+    local oStackLayout = wx.wxBoxSizer(wx.wxVERTICAL);
+    local oStackList = wx.wxListCtrl(dStack, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(230, -1), wx.wxLC_REPORT + wx.wxLC_SINGLE_SEL);
+    oStackList:InsertColumn(0, "Card (topmost first)", wx.wxLIST_FORMAT_LEFT, 150);
+    oStackList:InsertColumn(1, "Row", wx.wxLIST_FORMAT_RIGHT, 40);
+    oStackList:InsertColumn(2, "X", wx.wxLIST_FORMAT_CENTER, 26);
+    oStackList:SetToolTip("Drag to reorder. Click X to unstack a card, or select it and use the buttons below.");
+    oStackLayout:Add(oStackList, 1, wx.wxEXPAND);
+    local oStackActions = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local tStackActions = {};
+    for _, sLabel in ipairs({"Up", "Down", "Remove"}) do
+        local oButton = wx.wxButton(dStack, wx.wxID_ANY, sLabel, wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxBU_EXACTFIT);
+        oButton:SetToolTip(sLabel == "Remove" and "Unstack selected entry" or "Move selected entry "..sLabel:lower());
+        tStackActions[sLabel] = oButton;
+        oStackActions:Add(oButton, 1, wx.wxALL, 3);
+    end
+    oStackLayout:Add(oStackActions, 0, wx.wxEXPAND);
+    dStack:SetSizer(oStackLayout);
+    dStack:Hide();
     local tState = {horizontalGuide = nil, verticalGuide = nil, overlay = true, horizontalCenter = false, verticalCenter = false, face = "front"};
     for sKey, sSetting in pairs({backgroundColor = "ForgeBackgroundColor", canvasColor = "ForgeCanvasColor", horizontalColor = "HorizontalGuideColor", verticalColor = "VerticalGuideColor"}) do
         local sColor = INIFile.GetValue(FS.AppCFG, "Settings", sSetting);
@@ -104,8 +135,8 @@ function Main.create(tOptions)
     local tWelcome = Welcome.create(_pRuntime);
     local sPage = "Welcome";
     local tDataSession = tOptions.dataSession or DataSession.create();
-    local dBaseWindow, dFinalWindow, dStyleWindow, dSourceWindow, dGameEditorWindow, dWikiWindow, dTutorialsWindow;
-    -- local dManualWindow;
+    local dBaseWindow, dFinalWindow, dStyleWindow, dSourceWindow, dGameEditorWindow, dWikiWindow, dManualGuideWindow;
+	local dManualWindow, dManualExportWindow;
     local showPage;
     local bDataLoaded = false;
     local sActiveCardSetName = "";
@@ -123,6 +154,12 @@ function Main.create(tOptions)
     oControls:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT + wx.wxRIGHT, 8);
     local oGuides = wx.wxButton(dPanel, wx.wxID_ANY, "Options");
     oControls:Add(oGuides, 0, wx.wxALL, 4);
+    local bPrintOverlay = false;
+    local sPrintStatus = "";
+    local sMainStatus = "Welcome";
+    local tPrintCategories, tPrintErrors = PrintOverlays.load();
+    local tPrintProfile;
+    local sPrintSection, sMissingPrintProfile;
     local dCoordinates = wx.wxPanel(dPanel, wx.wxID_ANY);
     local oCoordinateLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oCoordinates = wx.wxStaticText(dCoordinates, wx.wxID_ANY, "-, -", wx.wxDefaultPosition, wx.wxSize(96, -1), wx.wxALIGN_RIGHT + wx.wxST_NO_AUTORESIZE);
@@ -151,12 +188,26 @@ function Main.create(tOptions)
     dCoordinates:Hide();
 
     oLayout:Add(oControls, 0, wx.wxEXPAND);
-    oLayout:Add(dCanvas, 1, wx.wxEXPAND);
+    oPreviewLayout:Add(dCanvas, 1, wx.wxEXPAND);
+    oPreviewLayout:Add(dStack, 0, wx.wxEXPAND + wx.wxALL, 4);
+    oLayout:Add(oPreviewLayout, 1, wx.wxEXPAND);
     dPanel:SetSizer(oLayout);
     oControls:ShowItems(false);
     dCanvas:SetBackgroundStyle(wx.wxBG_STYLE_PAINT);
     dFrame:CreateStatusBar(3);
-    dFrame:SetStatusText("Welcome", 0);
+    dFrame:SetStatusWidths({-1, 120, 120});
+    --[[!
+    @fqxn CFS.Windows.Main.Private.Functions.fSetMainStatus
+    @desc Keeps print-preview information beside the current status message while a card set is displayed.
+    @param string sMessage Main status text.
+    @vis private
+    !]]
+    local function fSetMainStatus(sMessage)
+        sMainStatus = sMessage;
+        local sOverlay = bDataLoaded and sPage == "Editor" and sPrintStatus ~= "" and " | "..sPrintStatus or "";
+        dFrame:SetStatusText(sMainStatus..sOverlay, 0);
+    end
+    fSetMainStatus("Welcome");
     dFrame:SetMinClientSize(wx.wxSize(360, 240));
 
     --[[!
@@ -188,16 +239,66 @@ function Main.create(tOptions)
         end;
     end
 
+    --[[!
+    @fqxn CFS.Windows.Main.Private.Functions.refreshPrintOverlay
+    @desc Updates print-preview compatibility and repaints without reprocessing card artwork.
+    @vis private
+    !]]
+    local function refreshPrintOverlay()
+        local sStatus = "Select a print profile in Options > Forge.";
+        if (sMissingPrintProfile) then
+            sStatus = "Saved overlay unavailable; select another.";
+        elseif (tPrintProfile) then
+            if (not PrintOverlays.matches(tPrintProfile, nCardWidth, nCardHeight)) then
+                sStatus = string.format("Size mismatch: %dx%d; needs %dx%d", nCardWidth, nCardHeight, tPrintProfile.Image.Width, tPrintProfile.Image.Height);
+            else
+                sStatus = bPrintOverlay and "Red: bleed/cut. Amber: margin. Blue: safe." or "Print overlay off.";
+            end
+        end
+        sPrintStatus = sStatus;
+        fSetMainStatus(sMainStatus);
+        dCanvas:Refresh(false);
+    end
+
+    local function savePrintOverlay()
+        if (sPrintSection) then
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Profile", tPrintProfile and tPrintProfile.ID or "");
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Enabled", bPrintOverlay and "1" or "0");
+        end
+        refreshPrintOverlay();
+    end
+
+    local function restorePrintOverlay(oCardSet)
+        sPrintSection = "PrintOverlay:"..oCardSet.GetGameUUID()..":"..oCardSet.GetUUID();
+        local sProfile = INIFile.GetValue(FS.AppCFG, sPrintSection, "Profile");
+        tPrintProfile, sMissingPrintProfile = nil, nil;
+        bPrintOverlay = INIFile.GetValue(FS.AppCFG, sPrintSection, "Enabled") == "1";
+        tState.printOpacity = math.max(0, math.min(100, tonumber(INIFile.GetValue(FS.AppCFG, sPrintSection, "Opacity")) or 100));
+        for _, tCategory in ipairs(tPrintCategories) do
+            for _, tProfile in ipairs(tCategory.Profiles) do
+                if (tProfile.ID == sProfile) then
+                    tPrintProfile = tProfile;
+                end
+            end
+        end
+        if (sProfile ~= "" and not tPrintProfile) then sMissingPrintProfile = sProfile; end
+        refreshPrintOverlay();
+    end
+
+    if (#tPrintErrors > 0) then reportError(table.concat(tPrintErrors, "\n")); end
+
     oGuides:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
         require("Windows.Options").show(dFrame, {
+            printOpacityChanged = function(nOpacity) tState.printOpacity = nOpacity; dCanvas:Refresh(false); end,
             category = "Forge", state = tState,
-            game = Game.GetActive(), cardSet = ProcSys.GetActiveCardSet(),
+            game = CFS.Game.GetActive(), cardSet = ProcSys.GetActiveCardSet(),
             --[[!
             @fqxn CFS.Windows.Main.Private.Functions.changed
             @desc Refreshes relevant preview or loading preferences after accepted option changes.
             @vis private
             !]]
             changed = function()
+                if (bDataLoaded) then restorePrintOverlay(ProcSys.GetActiveCardSet()); end
                 if (Forge) then Forge.RequestCardRedraw(); end
                 dCanvas:Refresh(false);
             end,
@@ -219,6 +320,85 @@ function Main.create(tOptions)
         oScaled = oImage and wx.wxBitmap(oImage:Scale(tView.width, tView.height, wx.wxIMAGE_QUALITY_HIGH)) or nil;
         dCanvas:Refresh(false);
     end
+
+    local nStackSelected, nStackDrag;
+    local sStackContents = "";
+    local bStackRefreshing = false;
+    --[[!
+    @fqxn CFS.Windows.Main.Private.Functions.refreshStack
+    @desc Lists live source-row names in reverse draw order. The sizer allocates panel width only while a stack exists, then the ordinary canvas resize path rescales and recenters the artwork.
+    !]]
+    local function refreshStack()
+        local tLabels = {};
+        for nIndex = #tDataSession.stack, 1, -1 do
+            local nRow = tDataSession.stack[nIndex];
+            local tRow = tDataSession.base[nRow];
+            local sName = "Card";
+            for _, sHeader in ipairs(tDataSession.headers) do
+                if (sHeader:upper() == "NAME") then sName = tostring(tRow and tRow[sHeader] or "Card"); break; end
+            end
+            tLabels[#tLabels + 1] = {row = nRow, name = sName};
+        end
+        local tSignature = {};
+        for _, tLabel in ipairs(tLabels) do tSignature[#tSignature + 1] = tLabel.row..":"..#tLabel.name..":"..tLabel.name; end
+        local sContents = table.concat(tSignature, "|");
+        if (sContents ~= sStackContents) then
+            bStackRefreshing = true;
+            oStackList:DeleteAllItems();
+            for nIndex, tLabel in ipairs(tLabels) do
+                oStackList:InsertItem(nIndex - 1, tLabel.name);
+                oStackList:SetItem(nIndex - 1, 1, tostring(tLabel.row));
+                oStackList:SetItem(nIndex - 1, 2, "X");
+                if (tLabel.row == nStackSelected) then oStackList:SetItemState(nIndex - 1, wx.wxLIST_STATE_SELECTED, wx.wxLIST_STATE_SELECTED); end
+            end
+            sStackContents = sContents;
+            bStackRefreshing = false;
+        end
+        local nPosition = tDataSession.isStacked(nStackSelected);
+        if (not nPosition) then nStackSelected = nil; end
+        local bAvailable = not tDataSession.exporting and not tDataSession.editing;
+        tStackActions.Up:Enable(bAvailable and nPosition ~= nil and nPosition < #tDataSession.stack);
+        tStackActions.Down:Enable(bAvailable and nPosition ~= nil and nPosition > 1);
+        tStackActions.Remove:Enable(bAvailable and nPosition ~= nil);
+        local bShow = #tDataSession.stack > 0 and sPage == "Editor";
+        if (dStack:IsShown() ~= bShow) then
+            dStack:Show(bShow); dPanel:Layout(); resizeCanvas();
+        end
+    end
+    oStackList:Connect(wx.wxEVT_SIZE, function(oEvent)
+        oStackList:SetColumnWidth(0, math.max(70, oStackList:GetClientSize():GetWidth() - 70));
+        oEvent:Skip();
+    end);
+    oStackList:Connect(wx.wxEVT_COMMAND_LIST_ITEM_SELECTED, protect(function(oEvent)
+        if (bStackRefreshing) then return; end
+        nStackSelected = tDataSession.stack[#tDataSession.stack - oEvent:GetIndex()];
+        refreshStack();
+    end));
+    for sLabel, oButton in pairs(tStackActions) do
+        oButton:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
+            local nPosition = tDataSession.isStacked(nStackSelected);
+            if (not nPosition) then return; end
+            if (sLabel == "Remove") then tDataSession.changeStack("remove", nStackSelected);
+            else tDataSession.changeStack("move", nStackSelected, nPosition + (sLabel == "Up" and 1 or -1)); end
+        end));
+    end
+    oStackList:Connect(wx.wxEVT_COMMAND_LIST_BEGIN_DRAG, protect(function(oEvent)
+        if (tDataSession.exporting or tDataSession.editing) then return; end
+        nStackDrag = tDataSession.stack[#tDataSession.stack - oEvent:GetIndex()];
+        if (nStackDrag and not oStackList:HasCapture()) then oStackList:CaptureMouse(); end
+    end));
+    oStackList:Connect(wx.wxEVT_LEFT_UP, protect(function(oEvent)
+        local nIndex = oStackList:HitTest(oEvent:GetPosition());
+        if (nStackDrag) then
+            local nRow = nStackDrag; nStackDrag = nil;
+            if (oStackList:HasCapture()) then oStackList:ReleaseMouse(); end
+            if (nIndex >= 0) then tDataSession.changeStack("move", nRow, #tDataSession.stack - nIndex); end
+        elseif (nIndex >= 0 and oEvent:GetX() >= oStackList:GetColumnWidth(0) + oStackList:GetColumnWidth(1)) then
+            tDataSession.changeStack("remove", tDataSession.stack[#tDataSession.stack - nIndex]);
+        else oEvent:Skip(); end
+    end));
+    oStackList:Connect(wx.wxEVT_MOUSE_CAPTURE_LOST, function() nStackDrag = nil; end);
+    tDataSession.subscribe(refreshStack);
 
     --[[!
     @fqxn CFS.Windows.Main.Private.Functions.drawCanvas
@@ -252,6 +432,9 @@ function Main.create(tOptions)
 
         if (oScaled) then
             oDC:DrawBitmap(oScaled, tView.x, tView.y, true);
+            if (bPrintOverlay and PrintOverlays.matches(tPrintProfile, nCardWidth, nCardHeight)) then
+                Forge.DrawOverlay(oDC, tPrintProfile, tView, nCardWidth, nCardHeight, tState.printOpacity);
+            end
         end
 
         if (tState.overlay) then
@@ -311,26 +494,20 @@ function Main.create(tOptions)
     @param any bShift Shift.
     @vis private
     !]]
-    local function applyClick(sButton, nX, nY, bControl, bShift)
+    local function applyClick(sButton, nX, nY, bControl, bShift, bAlt)
         local sText = sButton == "right" and (nX - nCardWidth)..", "..(nY - nCardHeight) or nX..", "..nY;
-
-        if (bControl) then
-            if (sButton == "left" or sButton == "middle") then
-                tState.horizontalGuide = not bShift and nY or nil;
-            end
-
-            if (sButton == "right" or sButton == "middle") then
-                tState.verticalGuide = not bShift and nX or nil;
-            end
-
-            if (not bShift and sButton == "left") then
-                sText = nY..", "..(nY - nCardHeight);
-
+        local sChord = (bControl and "Ctrl+" or "")..(bAlt and "Alt+" or "")..(bShift and "Shift+" or "")
+            ..({left = "MouseLeft", right = "MouseRight", middle = "MouseMiddle"})[sButton];
+        for _, sAction in ipairs({"Horizontal", "Vertical", "Both", "ClearHorizontal", "ClearVertical", "ClearBoth"}) do
+            if (sChord == CFS.Keybinds.Get("Forge Guides", sAction)) then
+                local bClear = sAction:sub(1, 5) == "Clear";
+                if (sAction:find("Horizontal", 1, true) or sAction:find("Both", 1, true)) then tState.horizontalGuide = not bClear and nY or nil; end
+                if (sAction:find("Vertical", 1, true) or sAction:find("Both", 1, true)) then tState.verticalGuide = not bClear and nX or nil; end
+                if (sAction == "Horizontal") then sText = nY..", "..(nY - nCardHeight); end
+                break;
             end
         end
-
         dCanvas:Refresh(false);
-
         return sText;
     end
 
@@ -379,7 +556,7 @@ function Main.create(tOptions)
             local nX, nY = cardPosition(oEvent);
 
             if (nX) then
-                local sCoordinates = applyClick(sWhichButton, nX, nY, oEvent:ControlDown(), oEvent:ShiftDown());
+                local sCoordinates = applyClick(sWhichButton, nX, nY, oEvent:ControlDown(), oEvent:ShiftDown(), oEvent:AltDown());
                 copyText(sCoordinates);
                 Log.Debug("Canvas "..sWhichButton.." click: "..sCoordinates);
             end
@@ -407,13 +584,20 @@ function Main.create(tOptions)
     dCanvas:Connect(wx.wxEVT_KEY_DOWN, protect(function(oEvent)
         local nKey = oEvent:GetKeyCode();
 
-        if (nKey == wx.WXK_LEFT) then
+        if (CFS.Keybinds.Matches("Forge", "Front", oEvent)) then
             selectFace("front");
-        elseif (nKey == wx.WXK_RIGHT) then
+        elseif (CFS.Keybinds.Matches("Forge", "Back", oEvent)) then
             selectFace("back");
         else
             oEvent:Skip();
         end
+    end));
+
+    dFrame:Connect(wx.wxEVT_CHAR_HOOK, protect(function(oEvent)
+        if (bDataLoaded and CFS.Keybinds.Matches("Forge", "PrintOverlay", oEvent)) then
+            bPrintOverlay = not bPrintOverlay;
+            savePrintOverlay();
+        else oEvent:Skip(); end
     end));
 
     local oMenuBar = wx.wxMenuBar();
@@ -526,7 +710,7 @@ function Main.create(tOptions)
     !]]
     local function saveCardSet()
         tDataSession.save();
-        dFrame:SetStatusText("Card set saved.", 0);
+        fSetMainStatus("Card set saved.");
     end
 
     --[[!
@@ -559,29 +743,33 @@ function Main.create(tOptions)
         if (dStyleWindow and not dStyleWindow.close()) then return; end
         if (dSourceWindow and not dSourceWindow.close()) then return; end
         if (dGameEditorWindow and not dGameEditorWindow.close()) then return; end
-        -- if (dManualWindow and not dManualWindow.close()) then return; end
+		if (dManualExportWindow and not dManualExportWindow.close()) then return; end
+		if (dManualWindow and not dManualWindow.close()) then return; end
         if (dWikiWindow and not dWikiWindow.close()) then return; end
 
-        local oGame = require("Windows.NewGame").Show(dFrame, Game.New);
+        local oGame = require("Windows.NewGame").Show(dFrame, CFS.Game.New);
         if (not oGame) then return; end
 
-        Game.Activate(oGame);
+        CFS.Game.Activate(oGame);
+        INIFile.SetValue(FS.AppCFG, "Settings", "LastGame", oGame.GetUUID());
         bDataLoaded = false;
         tDataSession.setData({}, {}, {}, {});
         showPage("Welcome");
         dFrame:SetTitle(APP_NAME.." - "..oGame.GetName());
-        dFrame:SetStatusText("Game created: "..oGame.GetName(), 0);
+        fSetMainStatus("Game created: "..oGame.GetName());
     end
 
 
+    local fRestoreLastCardSet;
+
     --[[!
     @fqxn CFS.Windows.Main.Private.Functions.selectGame
-    @desc Refreshes available games and opens the styled game loader.
+    @desc Refreshes available games, opens the styled game loader and restores the selected game's last card set when enabled.
     @vis private
     !]]
     local function selectGame()
-        Game.Refresh();
-        local tGames    = Game.GetAll();
+        CFS.Game.Refresh();
+        local tGames    = CFS.Game.GetAll();
         local tNames    = {};
 
         for nIndex, oGame in ipairs(tGames) do
@@ -602,14 +790,17 @@ function Main.create(tOptions)
             if (dSourceWindow and not dSourceWindow.close()) then return; end
             if (dGameEditorWindow and not dGameEditorWindow.close()) then return; end
             local oGame = tGames[nSelection + 1];
-            -- if (dManualWindow and not dManualWindow.close()) then return; end
+			if (dManualExportWindow and not dManualExportWindow.close()) then return; end
+			if (dManualWindow and not dManualWindow.close()) then return; end
             if (dWikiWindow and not dWikiWindow.close()) then return; end
-            Game.Activate(oGame);
+            CFS.Game.Activate(oGame);
+            INIFile.SetValue(FS.AppCFG, "Settings", "LastGame", oGame.GetUUID());
             bDataLoaded = false;
             tDataSession.setData({}, {}, {}, {});
             showPage("Welcome");
             dFrame:SetTitle(APP_NAME.." - "..oGame.GetName());
-            dFrame:SetStatusText("Game loaded: "..oGame.GetName(), 0);
+            fSetMainStatus("Game loaded: "..oGame.GetName());
+            fRestoreLastCardSet(oGame);
         end
     end
 
@@ -624,22 +815,39 @@ function Main.create(tOptions)
         if (not bDiscardChecked and not allowDiscard()) then return; end
         if (dSourceWindow and not dSourceWindow.close()) then return; end
         local tData = ProcSys.LoadCardSet(oCardSet, function(nRow, nTotal)
-            dFrame:SetStatusText("Processing row "..nRow.." of "..nTotal, 0);
+            fSetMainStatus("Processing row "..nRow.." of "..nTotal);
             dFrame:GetStatusBar():Update();
         end);
         nCardWidth, nCardHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
         tState.face = "front";
+        restorePrintOverlay(oCardSet);
         bDataLoaded = true;
         sActiveCardSetName = oCardSet.GetName();
         tDataSession.refresh();
         showPage("Editor");
-        dFrame:SetStatusText("Card set: "..oCardSet.GetName().." - "..#tData.base.." rows", 0);
+        fSetMainStatus("Card set: "..oCardSet.GetName().." - "..#tData.base.." rows");
         dBaseWindow = dBaseWindow or dBaseData.create(tDataSession);
         dFinalWindow = dFinalWindow or dFinalData.create(tDataSession);
         if (WindowState.isOpen("BaseData") ~= false) then dBaseWindow.show(); end
         if (WindowState.isOpen("FinalData") ~= false) then dFinalWindow.show(); end
+        INIFile.SetValue(FS.AppCFG, "Settings", "LastGame", oCardSet.GetGameUUID());
+        INIFile.SetValue(FS.AppCFG, "LastCardSets", oCardSet.GetGameUUID(), oCardSet.GetUUID());
         return tData;
     end
+
+    --[[!
+    @fqxn CFS.Windows.Main.Private.Functions.fRestoreLastCardSet
+    @desc Restores an activated game's remembered card set when enabled. Missing sets leave the game loaded. Callers have already handled pending edits.
+    @param any oGame Activated game.
+    @vis private
+    !]]
+    fRestoreLastCardSet = function(oGame)
+        if (INIFile.GetValue(FS.AppCFG, "Settings", "LoadLastCardSet") == "0") then return; end
+        local sCardSetUUID = INIFile.GetValue(FS.AppCFG, "LastCardSets", oGame.GetUUID());
+        if (sCardSetUUID == "") then return; end
+        local oCardSet = oGame.GetCardSet(sCardSetUUID);
+        if (oCardSet) then loadCardSet(oCardSet, true); end
+    end;
 
     --[[!
     @fqxn CFS.Windows.Main.Private.Functions.tDataSession_options_onMetadataChanged
@@ -652,7 +860,8 @@ function Main.create(tOptions)
         tDataSession.refresh();
         nCardWidth, nCardHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
         Forge.SetFace(tState.face);
-        dFrame:SetStatusText("Card set: "..oCardSet.GetName().." - "..#tDataSession.base.." rows", 0);
+        refreshPrintOverlay();
+        fSetMainStatus("Card set: "..oCardSet.GetName().." - "..#tDataSession.base.." rows");
     end
 
     --[[!
@@ -660,13 +869,13 @@ function Main.create(tOptions)
     @desc Checks drafts before creation, refreshes game discovery and loads the new card set through the existing processing path.
     !]]
     local function newCardSet()
-        local oGame = Game.GetActive();
+        local oGame = CFS.Game.GetActive();
         if (not oGame) then error("Load a game before creating a card set.", 2); end
         if (not allowDiscard()) then return; end
         if (dSourceWindow and not dSourceWindow.close()) then return; end
 
         local oCardSet = require("Windows.NewCardSet").Show(dFrame, function(sName, nWidth, nHeight)
-            return require("CardSet").New(oGame.GetUUID(), sName, nWidth, nHeight);
+            return CFS.CardSet.New(oGame.GetUUID(), sName, nWidth, nHeight);
         end);
         if (not oCardSet) then return; end
 
@@ -681,7 +890,7 @@ function Main.create(tOptions)
     @vis private
     !]]
     local function selectCardSet()
-        local oGame = assert(Game.GetActive(), "Load a game first.");
+        local oGame = assert(CFS.Game.GetActive(), "Load a game first.");
         local tSets = oGame.GetAllCardSets();
         local tNames = {};
         for nIndex, oCardSet in ipairs(tSets) do tNames[nIndex] = oCardSet.GetName(); end
@@ -712,9 +921,10 @@ function Main.create(tOptions)
     @vis private
     !]]
     local function info(sCategory)
-        local oGame = Game.GetActive();
+        local oGame = CFS.Game.GetActive();
 
         require("Windows.Options").show(dFrame, {
+            printOpacityChanged = function(nOpacity) tState.printOpacity = nOpacity; dCanvas:Refresh(false); end,
             category = sCategory,
             game = oGame, cardSet = ProcSys.GetActiveCardSet(), state = tState,
             --[[!
@@ -724,6 +934,8 @@ function Main.create(tOptions)
             @vis private
             !]]
             changed = function(bAutomatic)
+                if (dManualWindow) then dManualWindow.applyOptions(); end
+                if (bDataLoaded) then restorePrintOverlay(ProcSys.GetActiveCardSet()); end
                 if (Forge) then Forge.RequestCardRedraw(); end
                 bAutomaticCSV = bAutomatic;
 
@@ -752,7 +964,7 @@ function Main.create(tOptions)
         if (dBaseWindow) then dBaseWindow.frame:Hide(); end
         if (dFinalWindow) then dFinalWindow.frame:Hide(); end
         showPage("Welcome");
-        dFrame:SetStatusText("No card set loaded.", 0);
+        fSetMainStatus("No card set loaded.");
         return true;
     end
 
@@ -767,16 +979,17 @@ function Main.create(tOptions)
         if (dSourceWindow and not dSourceWindow.close()) then return; end
         if (dStyleWindow and not dStyleWindow.close()) then return; end
         if (dGameEditorWindow and not dGameEditorWindow.close()) then return; end
-        -- if (dManualWindow and not dManualWindow.close()) then return; end
+		if (dManualExportWindow and not dManualExportWindow.close()) then return; end
+		if (dManualWindow and not dManualWindow.close()) then return; end
         if (dWikiWindow and not dWikiWindow.close()) then return; end
-        Game.Deactivate();
+        CFS.Game.Deactivate();
         bDataLoaded, sActiveCardSetName = false, "";
         tState.face = "front";
         if (dBaseWindow) then dBaseWindow.frame:Hide(); end
         if (dFinalWindow) then dFinalWindow.frame:Hide(); end
         showPage("Welcome");
         dFrame:SetTitle(APP_NAME);
-        dFrame:SetStatusText("No game loaded.", 0);
+        fSetMainStatus("No game loaded.");
     end
 
     --[[!
@@ -791,7 +1004,7 @@ function Main.create(tOptions)
         if (sAction == "Export") then
             assert(not tDataSession.dirty, "Save the current card-set data before exporting a project package.");
         end
-        local oGame = Game.GetActive();
+        local oGame = CFS.Game.GetActive();
         local oProject = sKind == "Game" and oGame or ProcSys.GetActiveCardSet();
         if (sAction == "Export") then assert(oProject, "Load the project before exporting it."); end
         if (sKind == "CardSet" and sAction == "Import") then assert(oGame, "Load the destination game first."); end
@@ -830,15 +1043,91 @@ function Main.create(tOptions)
         assert(wx.wxLaunchDefaultBrowser(sURL), "Could not open the documentation browser.");
     end
 
+	--[[!
+	@fqxn CFS.Windows.Main.Private.Functions.openManualExport
+	@desc Opens or raises one native manual export window for the active game. The editor shortcut and Game menu share this action.
+	@param string|nil sKind Optional Web/PDF tab.
+	@vis private
+	!]]
+	local function openManualExport(sKind)
+		local oGame = assert(CFS.Game.GetActive(), "Load a game first.");
+		if (not dManualExportWindow) then
+			dManualExportWindow = require("Windows.ManualExport").create(dFrame, FS.Game.Manual, {
+				gameName	= oGame.GetName(),
+				gameRoot	= FS.Game.Root,
+				exports		= FS.Game.Exports,
+				onOpenOptions = function() tMenuItems["Tools:Options..."].action(); end,
+				hasDrafts = function() return dManualWindow and dManualWindow.hasDrafts(); end,
+				onClose = function() dManualExportWindow = nil; end,
+			});
+		end
+		dManualExportWindow.show(sKind);
+	end
+
     addMenu("Game", {
         {"New", newGame},
         {"Load", selectGame},
         {"Browse", function() browse(FS.Game.Root); end},
         {false},
+        {"Style Editor", function()
+        assert(CFS.Game.GetActive(), "Load a game first.");
+        if (dStyleWindow) then dStyleWindow.show(); return; end
+        dStyleWindow = require("Windows.StyleEditor").create(dFrame, FS.Game.Styles, {
+            --[[!
+            @fqxn CFS.Windows.Main.Private.Functions.onClose2
+            @desc Clears the closed auxiliary-window reference so it can be created again.
+            @vis private
+            !]]
+            onClose = function() dStyleWindow = nil; end,
+        });
+    end},
+        {"Edit Source...", function()
+        assert(CFS.Game.GetActive(), "Load a game first.");
+        if (dGameEditorWindow) then dGameEditorWindow.show(); return; end
+        dGameEditorWindow = require("Windows.GameEditor").create(dFrame, FS.Game.Scripts, FS.Game.ENV, FS.Game.CFG, {
+            navigationFile = FS.Game.Info,
+            --[[!
+            @fqxn CFS.Windows.Main.Private.Functions.onClose
+            @desc Clears the closed auxiliary-window reference so it can be created again.
+            @vis private
+            !]]
+            onClose = function() dGameEditorWindow = nil; end,
+        });
+    end},
+		--[[!
+		@fqxn CFS.Windows.Main.Private.Functions.openManualEditor
+		@desc Opens one Manual Editor host for the active game, or raises its existing window. Content and export roots come from the prepared game filesystem.
+		@vis private
+		!]]
+		{false},
+		{"Manual Editor", function()
+			local oGame = assert(CFS.Game.GetActive(), "Load a game first.");
+			if (dManualWindow) then dManualWindow.show(); return; end
+			dManualWindow = require("Manual.Adapter").create(dFrame, FS.Game.Manual, {
+				gameName	= oGame.GetName(),
+				gameRoot	= FS.Game.Root,
+				exports		= FS.Game.Exports,
+				--[[!
+				@fqxn CFS.Windows.Main.Private.Functions.manualEditorOpenExport
+				@desc Connects the editor shortcut to the shared native manual export window.
+				@vis private
+				!]]
+				onOpenExport = openManualExport,
+                onOpenOptions = function() tMenuItems["Tools:Options..."].action("Manual Editor"); end,
+				--[[!
+				@fqxn CFS.Windows.Main.Private.Functions.manualEditorClosed
+				@desc Clears the closed host reference so the current or next game can open its own editor.
+				@vis private
+				!]]
+				onClose = function() dManualWindow = nil; end,
+			});
+		end},
+		{"Manual Export", function() openManualExport(); end},
+		{false},
         {"Info...", function() info("Game"); end},
         {false},
         {"Wiki", function()
-        assert(Game.GetActive(), "Load a game first.");
+        assert(CFS.Game.GetActive(), "Load a game first.");
         if (dWikiWindow) then dWikiWindow.show(); return; end
         dWikiWindow = require("Windows.Wiki").create(dFrame, FS.Game.Wiki, {
             gameRoot = FS.Game.Root,
@@ -851,45 +1140,10 @@ function Main.create(tOptions)
         });
     end},
         {false},
-        --[[ Manual editor detached; retain its menu wiring.
-        {"Manual", function()
-        assert(Game.GetActive(), "Load a game first.");
-        if (dManualWindow) then dManualWindow.show(); return; end
-        dManualWindow = require("Windows.Manual").create(dFrame, FS.Game.Manual, {
-            styles = FS.Game.Styles,
-            onClose = function() dManualWindow = nil; end,
-        });
-    end},
-        --]]
-        {"Style Editor", function()
-        assert(Game.GetActive(), "Load a game first.");
-        if (dStyleWindow) then dStyleWindow.show(); return; end
-        dStyleWindow = require("Windows.StyleEditor").create(dFrame, FS.Game.Styles, {
-            --[[!
-            @fqxn CFS.Windows.Main.Private.Functions.onClose2
-            @desc Clears the closed auxiliary-window reference so it can be created again.
-            @vis private
-            !]]
-            onClose = function() dStyleWindow = nil; end,
-        });
-    end},
-        {"Edit Source...", function()
-        assert(Game.GetActive(), "Load a game first.");
-        if (dGameEditorWindow) then dGameEditorWindow.show(); return; end
-        dGameEditorWindow = require("Windows.GameEditor").create(dFrame, FS.Game.Scripts, FS.Game.ENV, FS.Game.CFG, {
-            navigationFile = FS.Game.Info,
-            --[[!
-            @fqxn CFS.Windows.Main.Private.Functions.onClose
-            @desc Clears the closed auxiliary-window reference so it can be created again.
-            @vis private
-            !]]
-            onClose = function() dGameEditorWindow = nil; end,
-        });
-    end},
         {"Mechanics Viewer"},
         {false},
         {"Docs", function()
-            assert(Game.GetActive(), "Load a game first.");
+            assert(CFS.Game.GetActive(), "Load a game first.");
             openDocument(FS.Game.Docs.."/"..DOX_EXPORT_FILENAME..".html");
         end,},
         {"Rebuild Docs", function() require("Globals.ProcessDox")(); end},
@@ -899,14 +1153,18 @@ function Main.create(tOptions)
         {false},
         {"Close Game", closeGame},
     });
-    addMenu("Card Set", {{"New", newCardSet}, {"Load", selectCardSet}, {"Browse", function() browse(FS.CardSet.Root); end}, {"Open CSV"}, {false}, {"Info...", function() info("Card Set"); end}, {"Edit Source...", function()
+    addMenu("Card Set", {{"New", newCardSet}, {"Load", selectCardSet}, {"Browse", function() browse(FS.CardSet.Root); end}, {"Open CSV", function()
+        assert(bDataLoaded, "Load a card set first.");
+        assert(wx.wxFileExists(FS.CardSet.Data), "The card set CSV file is unavailable.");
+        assert(wx.wxLaunchDefaultApplication(FS.CardSet.Data), "Could not open the card set CSV with the operating system's default application.");
+    end}, {false}, {"Info...", function() info("Card Set"); end}, {"Edit Source...", function()
         assert(bDataLoaded, "Load a card set first.");
         if (dSourceWindow) then dSourceWindow.show(); return; end
         dSourceWindow = require("Windows.CardSetEditor").create(dFrame, {
             {name = FILESPEC_CARDSET_DRAW.Full, path = FS.CardSet.Draw, kind = "lua"},
             {name = FILESPEC_CARDSET_DRAWBACK.Full, path = FS.CardSet.DrawBack, kind = "lua"},
             {name = FILESPEC_CARDSET_ROWPROC.Full, path = FS.CardSet.RowProc, kind = "lua"},
-            {name = FILESPEC_CARDSET_CODECOLUMMS.Full, path = FS.CardSet.CodeColumns, kind = "text"},
+            {name = FILESPEC_CARDSET_COLUMNS.Full, path = FS.CardSet.Columns, kind = "text"},
         }, "Card Set Source Editor", {notesFile = FS.CardSet.Root.."/Notes.txt", navigationFile = FS.CardSet.Info, onClose = function() dSourceWindow = nil; end});
     end}, {false}, {"Import Card Set...", function() transferPackage("Import", "CardSet"); end}, {"Export Card Set...", function() transferPackage("Export", "CardSet"); end}, {false}, {"Close Card Set", closeCardSet}});
     --[[!
@@ -930,10 +1188,11 @@ function Main.create(tOptions)
     @desc Opens application options with the active game and card-set context.
     @vis private
     !]]
-    local function openOptions()
-        local oGame = Game.GetActive();
+    local function openOptions(sCategory)
+        local oGame = CFS.Game.GetActive();
         require("Windows.Options").show(dFrame, {
-            game = oGame, cardSet = ProcSys.GetActiveCardSet(), state = tState,
+            printOpacityChanged = function(nOpacity) tState.printOpacity = nOpacity; dCanvas:Refresh(false); end,
+            game = oGame, cardSet = ProcSys.GetActiveCardSet(), state = tState, category = type(sCategory) == "string" and sCategory or nil,
             --[[!
             @fqxn CFS.Windows.Main.Private.Functions.changed3
             @desc Refreshes relevant preview or loading preferences after accepted option changes.
@@ -942,7 +1201,9 @@ function Main.create(tOptions)
             @vis private
             !]]
             changed = function(bAutomatic, sName)
+                if (dManualWindow) then dManualWindow.applyOptions(); end
                 bAutomaticCSV = bAutomatic;
+                if (bDataLoaded) then restorePrintOverlay(ProcSys.GetActiveCardSet()); end
                 if (Forge) then Forge.RequestCardRedraw(); end
                 if (oGame and sName) then oGame.RefreshInfo(); dFrame:SetTitle(APP_NAME.." - "..oGame.GetName()); end
                 dCanvas:Refresh(false);
@@ -963,9 +1224,12 @@ function Main.create(tOptions)
             openDocument(APP_PATH.."/Docs/index.html");
         end,},
         {"Tutorials", function()
-            if (dTutorialsWindow) then dTutorialsWindow.show(); return; end
-            dTutorialsWindow = require("Windows.Tutorials").create(dFrame, {
-                onClose = function() dTutorialsWindow = nil; end,
+            openDocument(_Tutorials.."/index.html");
+        end,},
+        {"Manual Editor Guide", function()
+            if (dManualGuideWindow) then dManualGuideWindow.show(); return; end
+            dManualGuideWindow = require("Windows.ManualGuide").create(dFrame, {
+                onClose = function() dManualGuideWindow = nil; end,
             });
         end,},
         {false},
@@ -1001,6 +1265,15 @@ function Main.create(tOptions)
         end
         tMenuItems["Help:Build API Docs"] = {item = oBuildDocsItem, action = buildAPIDocs};
         dFrame:Connect(nBuildDocsID, wx.wxEVT_COMMAND_MENU_SELECTED, protect(buildAPIDocs));
+        local nBuildTutorialsID = wx.wxNewId();
+        local oBuildTutorialsItem = tMenus["Help"]:Append(nBuildTutorialsID, "Build Tutorials");
+        local function buildTutorials()
+            CFS.Log.Note("Building tutorials");
+            local pIndex, nTopics, nSteps = require("Utilities.BuildTutorials").build(_Tutorials, _TutorialsSRC);
+            CFS.Log.Note("Tutorial build complete: "..nTopics.." topics, "..nSteps.." steps. "..pIndex);
+        end
+        tMenuItems["Help:Build Tutorials"] = {item = oBuildTutorialsItem, action = buildTutorials};
+        dFrame:Connect(nBuildTutorialsID, wx.wxEVT_COMMAND_MENU_SELECTED, protect(buildTutorials));
         local nBuildReleaseID = wx.wxNewId();
         local oBuildReleaseItem = tMenus["Help"]:Append(nBuildReleaseID, "Build Release...");
         --[[!
@@ -1025,6 +1298,12 @@ function Main.create(tOptions)
         end
         tMenuItems["Help:Build Release..."] = {item = oBuildReleaseItem, action = buildRelease};
         dFrame:Connect(nBuildReleaseID, wx.wxEVT_COMMAND_MENU_SELECTED, protect(buildRelease));
+        tMenus["Help"]:AppendSeparator();
+        local nProfilingID = wx.wxNewId();
+        local oProfilingItem = tMenus["Help"]:Append(nProfilingID, "Profiling...");
+        local function showProfiling() require("Utilities.Profiler").show(); end
+        tMenuItems["Help:Profiling..."] = {item = oProfilingItem, action = showProfiling};
+        dFrame:Connect(nProfilingID, wx.wxEVT_COMMAND_MENU_SELECTED, protect(showProfiling));
     end
 
     --[[!
@@ -1037,21 +1316,22 @@ function Main.create(tOptions)
         assert(sName == "Welcome" or sName == "Editor", "Unknown Main page.");
         sPage = sName;
         oControls:ShowItems(sPage == "Editor");
+        refreshStack();
         dCoordinates:Show(sPage == "Editor"); positionCoordinates();
         oWelcomeLinks:ShowItems(sPage == "Welcome");
 
         for sPath, tMenuItem in pairs(tMenuItems) do
             local bAvailable = type(tMenuItem.action) == "function";
 
-            if (sPath == "Card Set:Load" or sPath == "Game:Docs" or sPath == "Game:Rebuild Docs" or sPath == "Game:Style Editor" or sPath == "Game:Wiki") then bAvailable = not not Game.GetActive(); end
+            if (sPath == "Card Set:Load" or sPath == "Game:Docs" or sPath == "Game:Rebuild Docs" or sPath == "Game:Style Editor" or sPath == "Game:Wiki" or sPath == "Game:Manual Editor") then bAvailable = not not CFS.Game.GetActive(); end
             if (sPath == "Card Set:Info..." or sPath == "Card Set:Edit Source...") then bAvailable = bDataLoaded; end
-            if (sPath == "Card Set:New") then bAvailable = not not Game.GetActive(); end
-            if (sPath == "Game:Info..." or sPath == "Game:Browse" or sPath == "Game:Edit Source...") then bAvailable = not not Game.GetActive(); end
-            if (sPath == "Card Set:Browse") then bAvailable = bDataLoaded; end
-            if (sPath == "Game:Export Game..." or sPath == "Card Set:Import Card Set...") then bAvailable = not not Game.GetActive() and not tDataSession.exporting; end
+            if (sPath == "Card Set:New") then bAvailable = not not CFS.Game.GetActive(); end
+            if (sPath == "Game:Info..." or sPath == "Game:Browse" or sPath == "Game:Edit Source...") then bAvailable = not not CFS.Game.GetActive(); end
+            if (sPath == "Card Set:Browse" or sPath == "Card Set:Open CSV") then bAvailable = bDataLoaded; end
+            if (sPath == "Game:Export Game..." or sPath == "Card Set:Import Card Set...") then bAvailable = not not CFS.Game.GetActive() and not tDataSession.exporting; end
             if (sPath == "Card Set:Export Card Set...") then bAvailable = bDataLoaded and not tDataSession.exporting; end
             if (sPath == "Game:Import Game...") then bAvailable = not tDataSession.exporting; end
-            if (sPath == "Game:Close Game") then bAvailable = not not Game.GetActive() and not tDataSession.exporting; end
+            if (sPath == "Game:Close Game") then bAvailable = not not CFS.Game.GetActive() and not tDataSession.exporting; end
             if (sPath == "Card Set:Close Card Set") then bAvailable = bDataLoaded and not tDataSession.exporting; end
 
             if (sPath == "Window:Base Data" or sPath == "Window:Final Data") then
@@ -1072,7 +1352,7 @@ function Main.create(tOptions)
         --]]
 
         oCoordinates:SetLabel("-, -");
-        dFrame:SetStatusText(sPage, 0);
+        fSetMainStatus(sPage);
         dFrame:SetStatusText("", 1);
         dFrame:SetStatusText("", 2);
         dPanel:Layout();
@@ -1083,7 +1363,8 @@ function Main.create(tOptions)
     dFrame:Connect(oRenderTimer:GetId(), wx.wxEVT_TIMER, protect(function()
         ProcSys.OnTimer();
         local bRendered = false;
-        if (Forge and bDataLoaded and not tDataSession.editing) then
+        -- Render accepted data while modal drafts remain protected by the session editing guard.
+        if (Forge and bDataLoaded and not tDataSession.exporting) then
             local bOK, vResult = xpcall(Forge.OnTimer, debug.traceback);
             if (bOK) then bRendered = vResult;
             else require("Errors").report(vResult, true); end
@@ -1127,21 +1408,54 @@ function Main.create(tOptions)
             if (oEvent:CanVeto()) then oEvent:Veto(); end
             return;
         end
-        --[[ Manual editor detached; retain its close guard.
-        if (dManualWindow and not dManualWindow.close()) then
+		if (dManualExportWindow and not dManualExportWindow.close(true)) then
             if (oEvent:CanVeto()) then oEvent:Veto(); end
             return;
         end
-        --]]
+		if (dManualWindow and not dManualWindow.close(true)) then
+            if (oEvent:CanVeto()) then oEvent:Veto(); end
+            return;
+        end
         oWindowState.close();
         oRenderTimer:Stop();
         ProcSys.Shutdown();
+        Config.Stop();
         if (Forge) then Forge.Release(); end
         if (dBaseWindow) then dBaseWindow.close(); end
         if (dFinalWindow) then dFinalWindow.close(); end
         dLog.Close();
         oEvent:Skip();
     end);
+
+    --[[!
+    @fqxn CFS.Windows.Main.Private.Functions.restoreLastSession
+    @desc Restores the saved game and optionally its last successfully loaded card set. Missing preferences default to enabled. Unknown identifiers leave Welcome visible; a missing card set leaves its game loaded. Startup waits for the first idle event so Globals discovery and error handling have initialized. Existing load paths perform all processing.
+    @ret void none No values returned.
+    @vis private
+    !]]
+    local function restoreLastSession()
+        if (INIFile.GetValue(FS.AppCFG, "Settings", "LoadLastGame") == "0") then return; end
+        local sGameUUID = INIFile.GetValue(FS.AppCFG, "Settings", "LastGame");
+        if (sGameUUID == "") then return; end
+        local oLastGame;
+        for _, oGame in ipairs(CFS.Game.GetAll()) do
+            if (oGame.GetUUID():lower() == sGameUUID:lower()) then oLastGame = oGame; break; end
+        end
+        if (not oLastGame) then return; end
+
+        CFS.Game.Activate(oLastGame);
+        dFrame:SetTitle(APP_NAME.." - "..oLastGame.GetName());
+        fSetMainStatus("Game loaded: "..oLastGame.GetName());
+        fRestoreLastCardSet(oLastGame);
+    end
+
+    local bRestorePending = true;
+    dFrame:Connect(wx.wxEVT_IDLE, protect(function(oEvent)
+        oEvent:Skip();
+        if (not bRestorePending) then return; end
+        bRestorePending = false;
+        restoreLastSession();
+    end));
 
     dFrame:SetMenuBar(oMenuBar);
     showPage("Welcome");
@@ -1151,7 +1465,7 @@ function Main.create(tOptions)
     if (WindowState.isOpen("Log")) then dLog.Show(); end
     Log.Note("Main window ready: Welcome.");
 
-    return {frame = dFrame, canvas = dCanvas, state = tState, view = tView, menus = tMenus,
+    return {frame = dFrame, canvas = dCanvas, stackPanel = dStack, stackList = oStackList, stackActions = tStackActions, state = tState, view = tView, menus = tMenus,
         applyClick = applyClick, resize = resizeCanvas, copyText = copyText,
         showPage = showPage, getPage = function() return sPage; end, menuItems = tMenuItems,
         coordinatePanel = dCoordinates, coordinateDivider = oCoordinateDivider, guides = oGuides, coordinates = oCoordinates, negativeCoordinates = oNegativeCoordinates, dataSession = tDataSession, loadCardSet = loadCardSet};

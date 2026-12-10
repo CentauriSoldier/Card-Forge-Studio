@@ -19,13 +19,15 @@
 local wx = require("wx");
 local wxstc = wxstc;
 local EditorSettings = {};
+local _nWordIndicator = 8;
+local _tScrollWidthDirty = setmetatable({}, {__mode = "k"});
 local _aFontSizes = {8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 32, 36,};
 -- Background, text, comments, keywords, literals, strings, numbers, operators,
 -- caret, selection, gutter text, current line.
 local _tThemes = {
     {name = "Default", marginBackground = "#FFFFFF", marginForeground = "#555555", foldBackground = "#FFFFFF", foldForeground = "#555555", colors = {"#FFFFFF", "#000000", "#287832", "#2346B4", "#2346B4", "#963C28", "#000000", "#000000", "#000000", "#C0D8FF", "#555555", "#F5F5F5",},},
     {name = "Zenburn", marginBackground = "#454545", marginForeground = "#B8C8C8", foldBackground = "#494949", foldForeground = "#B8C8C8", colors = {"#3F3F3F", "#DCDCCC", "#7F9F7F", "#F0DFAF", "#DCA3A3", "#CC9393", "#8CD0D3", "#F0EFD0", "#DCDCCC", "#585858", "#9FAFAF", "#494949",},},
-    {name = "Synthwave Protocol", marginBackground = "#100B27", marginForeground = "#3AA0FF", foldBackground = "#150F2E", foldForeground = "#3AA0FF", colors = {"#0B0620", "#D0D0F0", "#5F7A9A", "#00B7FF", "#FFF1A8", "#B98B6A", "#FF3B6A", "#FF3B6A", "#FF0000", "#2A1A62", "#3AA0FF", "#140B34",},},
+    {name = "Synthwave Protocol", matchBackground = "#A78BFA", marginBackground = "#100B27", marginForeground = "#3AA0FF", foldBackground = "#150F2E", foldForeground = "#3AA0FF", colors = {"#0B0620", "#D0D0F0", "#5F7A9A", "#00B7FF", "#FFF1A8", "#B98B6A", "#FF3B6A", "#FF3B6A", "#FF0000", "#6545A0", "#3AA0FF", "#140B34",},},
 };
 
 -- Adapted palettes; token mappings and readable gutters are specific to this editor.
@@ -58,6 +60,14 @@ function EditorSettings.themes()
     return _tThemes;
 end
 
+local _tBindingActions = {findKey = "Find", duplicateLineKey = "DuplicateLine", moveLineUpKey = "MoveLineUp", moveLineDownKey = "MoveLineDown"};
+local _tBindings = {
+    {key = "findKey", modifiers = "findModifiers", label = "Find"},
+    {key = "duplicateLineKey", modifiers = "duplicateLineModifiers", label = "Duplicate line"},
+    {key = "moveLineUpKey", modifiers = "moveLineUpModifiers", label = "Move line up"},
+    {key = "moveLineDownKey", modifiers = "moveLineDownModifiers", label = "Move line down"},
+};
+
 local _tDefinitions = {
     autocompleteUseEditorFontSize = {setting = "AutocompleteUseEditorFontSize", default = true},
     referenceUseEditorFontSize = {setting = "ReferenceUseEditorFontSize", default = true},
@@ -70,11 +80,16 @@ local _tDefinitions = {
     documentationBackground = {setting = "DocumentationBackground", default = 16448245, min = 0, max = 16777215},
     documentationText = {setting = "DocumentationText", default = 1644830, min = 0, max = 16777215},
     documentationFontSize = {setting = "DocumentationFontSize", default = 11, min = 8, max = 24},
+    hoverAliases = {setting = "HoverDocumentationAliases", default = true},
+    hoverEnabled = {setting = "HoverDocumentationEnabled", default = true},
+    hoverDelay = {setting = "HoverDocumentationDelay", default = 600, min = 100, max = 5000},
     autocompleteEnabled = {setting = "AutocompleteEnabled", default = true},
     autocompleteHelp = {setting = "AutocompleteHelp", default = true},
     autocompleteCharacters = {setting = "AutocompleteCharacters", default = 2, min = 1, max = 10},
     trimTrailing = {setting = "TrimTrailingWhitespace", default = false},
     finalNewline = {setting = "FinalNewline", default = false},
+    autoCloseCodeColumnEditor = {setting = "AutoCloseCodeColumnEditor", default = true},
+    keepDeletedFiles = {setting = "KeepDeletedFilesForRecovery", default = true},
     autoClose = {setting = "AutoClose", default = false},
     scrollPastEnd = {setting = "ScrollPastEnd", default = false},
     useTabs = {setting = "UseTabs", default = false},
@@ -131,8 +146,35 @@ end
 function EditorSettings.get()
     local tCopy = {};
     for sKey, vValue in pairs(current()) do tCopy[sKey] = vValue; end
+    for _, tBinding in ipairs(_tBindings) do
+        tCopy[tBinding.key], tCopy[tBinding.modifiers] = CFS.Keybinds.Decode(CFS.Keybinds.Get("Script Editor", _tBindingActions[tBinding.key]));
+    end
     return tCopy;
 end
+--[[!
+@fqxn CFS.Windows.EditorSettings.Functions.bindings
+@desc Returns the configurable editor command definitions.
+@ret table tBindings Detached definitions with key, modifiers, and label fields.
+!]]
+function EditorSettings.bindings()
+    local tCopy = {};
+    for _, tBinding in ipairs(_tBindings) do
+        tCopy[#tCopy + 1] = {key = tBinding.key, modifiers = tBinding.modifiers, label = tBinding.label};
+    end
+    return tCopy;
+end
+
+--[[!
+@fqxn CFS.Windows.EditorSettings.Functions.bindingText
+@desc Formats a supported key/modifier pair for the Bindings page.
+@param number nKey Key code, or zero to disable the binding.
+@param number nModifiers Modifier flags.
+@ret string sText Human-readable shortcut.
+!]]
+function EditorSettings.bindingText(nKey, nModifiers)
+    return nKey == 0 and "Unassigned" or CFS.Keybinds.Chord(nKey, nModifiers);
+end
+
 --[[!
 @fqxn CFS.Windows.EditorSettings.Functions.sizes
 @pulsarlua function EditorSettings.sizes
@@ -165,6 +207,31 @@ local function matchBrackets(oCode)
     else oCode:BraceHighlight(nBrace, nMatch); end
     return nBrace, nMatch;
 end
+--[[!
+@fqxn CFS.Windows.EditorSettings.Private.Functions.updateScrollWidth
+@desc Measures native line endpoints, including styled glyph widths and tab stops, to grow or shrink the horizontal range. Preserves the current horizontal position where content remains and clamps it when text fits. Word-wrapped editors have no horizontal range. Called after content/layout changes, not on every scroll event.
+@param wxStyledTextCtrl oCode Editor whose content and layout are current.
+@ret void none No values returned.
+@vis private
+!]]
+local function updateScrollWidth(oCode)
+    _tScrollWidthDirty[oCode] = nil;
+    local nWidth = 1;
+    if (oCode:GetWrapMode() == wxstc.wxSTC_WRAP_NONE) then
+        for nLine = 0, oCode:GetLineCount() - 1 do
+            local nStart = oCode:PositionFromLine(nLine);
+            local nEnd = oCode:GetLineEndPosition(nLine);
+            nWidth = math.max(nWidth, math.ceil(oCode:PointFromPosition(nEnd):GetX() - oCode:PointFromPosition(nStart):GetX()) + 1);
+        end
+    end
+
+    local nAvailable = oCode:GetClientSize():GetWidth() - oCode:GetMarginLeft() - oCode:GetMarginRight();
+    for nMargin = 0, 4 do nAvailable = nAvailable - oCode:GetMarginWidth(nMargin); end
+    local nMaximum = math.max(0, nWidth - math.max(0, nAvailable));
+    if (oCode:GetScrollWidth() ~= nWidth) then oCode:SetScrollWidth(nWidth); end
+    if (oCode:GetXOffset() > nMaximum) then oCode:SetXOffset(nMaximum); end
+end
+
 --[[!
 @fqxn CFS.Windows.EditorSettings.Functions.apply
 @pulsarlua function EditorSettings.apply
@@ -206,6 +273,11 @@ function EditorSettings.apply(oCode)
         oCode:StyleSetUnderline(wxstc.wxSTC_STYLE_BRACEBAD, true);
         oCode:SetCaretForeground(wx.wxColour(aColors[9]));
         oCode:SetSelBackground(true, wx.wxColour(aColors[10]));
+        oCode:IndicatorSetStyle(_nWordIndicator, wxstc.wxSTC_INDIC_ROUNDBOX);
+        oCode:IndicatorSetForeground(_nWordIndicator, wx.wxColour(tTheme.matchBackground or aColors[10]));
+        oCode:IndicatorSetAlpha(_nWordIndicator, 100);
+        oCode:IndicatorSetOutlineAlpha(_nWordIndicator, 180);
+        oCode:IndicatorSetUnder(_nWordIndicator, true);
         oCode:SetCaretLineBackground(wx.wxColour(aColors[12]));
         oCode:SetCaretLineVisible(_tCurrent.currentLine);
         oCode:SetMarginWidth(0, _tCurrent.lineNumbers and (oCode:TextWidth(wxstc.wxSTC_STYLE_LINENUMBER, '9999') + 12) or 0);
@@ -213,13 +285,17 @@ function EditorSettings.apply(oCode)
         oCode:SetTabWidth(_tCurrent.tabWidth); oCode:SetIndent(_tCurrent.tabWidth); oCode:SetUseTabs(_tCurrent.useTabs);
         oCode:SetTabIndents(_tCurrent.tabIndents); oCode:SetBackSpaceUnIndents(_tCurrent.backspaceUnindents);
         oCode:SetWrapMode(_tCurrent.wordWrap and wxstc.wxSTC_WRAP_WORD or wxstc.wxSTC_WRAP_NONE);
+        --Native tracking only grows; explicit measurement also shrinks after edits.
+        oCode:SetScrollWidthTracking(false);
         oCode:SetViewWhiteSpace(_tCurrent.whitespace and wxstc.wxSTC_WS_VISIBLEALWAYS or wxstc.wxSTC_WS_INVISIBLE);
+        oCode:SetMouseDwellTime(_tCurrent.hoverEnabled and _tCurrent.hoverDelay or wxstc.wxSTC_TIME_FOREVER);
         oCode:SetViewEOL(_tCurrent.lineEndings);
         oCode:SetEndAtLastLine(not _tCurrent.scrollPastEnd);
         oCode:SetIndentationGuides(_tCurrent.indentGuides and wxstc.wxSTC_IV_LOOKBOTH or wxstc.wxSTC_IV_NONE);
         oCode:SetEdgeMode(_tCurrent.columnGuide and wxstc.wxSTC_EDGE_LINE or wxstc.wxSTC_EDGE_NONE);
         oCode:SetEdgeColumn(_tCurrent.column); oCode:SetEdgeColour(wx.wxColour(tTheme.marginForeground));
         oCode:Colourise(0, -1);
+        updateScrollWidth(oCode);
         matchBrackets(oCode);
         oCode:Refresh();
     end
@@ -229,6 +305,7 @@ function EditorSettings.apply(oCode)
 @desc Registers controls for shared preference updates and returns an unregister callback.
 @param any dWindow Window.
 @param any tControls Controls.
+@param table tFindBar Optional permanent Find bar to include in this row.
 @param any fUpdated Updated.
 !]]
 function EditorSettings.register(dWindow, tControls, fUpdated)
@@ -270,6 +347,21 @@ end
 !]]
 function EditorSettings.setMany(tValues)
     current();
+    local tSettings, tKeyDraft = {}, {};
+    local tCurrent = EditorSettings.get();
+    local tBindingFields = {};
+    for _, tBinding in ipairs(_tBindings) do
+        tBindingFields[tBinding.key], tBindingFields[tBinding.modifiers] = true, true;
+        if (tValues[tBinding.key] ~= nil or tValues[tBinding.modifiers] ~= nil) then
+            local nKey = tValues[tBinding.key] or tCurrent[tBinding.key];
+            local nModifiers = tValues[tBinding.modifiers] or tCurrent[tBinding.modifiers];
+            tKeyDraft[_tBindingActions[tBinding.key]] = nKey == 0 and "" or CFS.Keybinds.Chord(nKey, nModifiers);
+        end
+    end
+    for sKey, vValue in pairs(tValues) do if (not tBindingFields[sKey]) then tSettings[sKey] = vValue; end end
+    tValues = tSettings;
+    CFS.Keybinds.Validate({["Script Editor"] = tKeyDraft});
+
     for sKey, vValue in pairs(tValues) do
         local bValid = false;
         if (sKey == "theme") then bValid = type(vValue) == "number" and vValue == math.floor(vValue) and _tThemes[vValue + 1] ~= nil;
@@ -286,6 +378,7 @@ function EditorSettings.setMany(tValues)
         end
         assert(bValid, "Invalid editor option: "..tostring(sKey));
     end
+    CFS.Keybinds.Apply({["Script Editor"] = tKeyDraft});
     for sKey, vValue in pairs(tValues) do
         local sSetting, sValue;
         if (sKey == "theme") then sSetting, sValue = "Theme", _tThemes[vValue + 1].name;
@@ -312,11 +405,11 @@ end
 --[[!
 @fqxn CFS.Windows.EditorSettings.Functions.bar
 @pulsarlua function EditorSettings.bar
-@desc Builds the theme, font-size, and Options toolbar; returns its controls and unregister callback.
+@desc Builds the theme, font-size, Reference, and Options toolbar, optionally sharing its row with a flexible Find bar; returns its controls and unregister callback.
 @param any dParent Parent window.
 @param any tControls Controls.
 !]]
-function EditorSettings.bar(dParent, tControls)
+function EditorSettings.bar(dParent, tControls, tFindBar)
     local oBar = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local tNames, tSizes = {}, {};
     for _, tTheme in ipairs(_tThemes) do tNames[#tNames + 1] = tTheme.name; end
@@ -344,7 +437,7 @@ function EditorSettings.bar(dParent, tControls)
     oBar:Add(oTheme, 0, wx.wxALIGN_CENTER_VERTICAL);
     oBar:Add(wx.wxStaticText(dParent, wx.wxID_ANY, "Font size:"), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT + wx.wxRIGHT, 8);
     oBar:Add(oSize, 0, wx.wxALIGN_CENTER_VERTICAL);
-    oBar:AddStretchSpacer();
+    if (not tFindBar) then oBar:AddStretchSpacer(); end
     local oOptions = wx.wxButton(dParent, wx.wxID_ANY, "Options...");
     oOptions:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
         local bOK, sError = pcall(function() require("Windows.EditorOptions").show(dParent); end);
@@ -357,6 +450,11 @@ function EditorSettings.bar(dParent, tControls)
     end);
     oBar:Add(oReference, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT, 8);
     oBar:Add(oOptions, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT, 8);
+    if (tFindBar) then
+        local oSeparator = wx.wxStaticLine(dParent, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(1, 20), wx.wxLI_VERTICAL);
+        oBar:Add(oSeparator, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT + wx.wxRIGHT, 8);
+        oBar:Add(tFindBar.panel, 1, wx.wxALIGN_CENTER_VERTICAL);
+    end
     return oBar, oTheme, oSize, unregister;
 end
 --[[!
@@ -405,13 +503,102 @@ function EditorSettings.cleanControl(oCode)
     return oCode:GetText();
 end
 --[[!
+@fqxn CFS.Windows.EditorSettings.Functions.findBar
+@desc Creates a permanent Find bar for the active editor. Searches literal text with optional case and whole-word matching, wrapping at document boundaries.
+@param userdata dParent Parent window.
+@param function fGetCode Returns the currently active editor control.
+@ret table tBar Panel, query/options controls, focus action, and search action.
+!]]
+function EditorSettings.findBar(dParent, fGetCode)
+    local dBar = wx.wxPanel(dParent, wx.wxID_ANY);
+    local oLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local oQuery = wx.wxTextCtrl(dBar, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxTE_PROCESS_ENTER);
+    local oCase = wx.wxCheckBox(dBar, wx.wxID_ANY, "Aa");
+    local oWhole = wx.wxCheckBox(dBar, wx.wxID_ANY, "Word");
+    local oPrevious = wx.wxButton(dBar, wx.wxID_ANY, "<", wx.wxDefaultPosition, wx.wxSize(26, -1));
+    local oNext = wx.wxButton(dBar, wx.wxID_ANY, ">", wx.wxDefaultPosition, wx.wxSize(26, -1));
+    local oStatus = wx.wxStaticText(dBar, wx.wxID_ANY, "");
+    oStatus:SetMinSize(wx.wxSize(70, -1));
+    oQuery:SetMinSize(wx.wxSize(40, -1)); oQuery:SetHint("Find...");
+    local oFindLabel = wx.wxStaticText(dBar, wx.wxID_ANY, "Find:");
+    oCase:SetToolTip("Case-sensitive search"); oWhole:SetToolTip("Match whole words");
+    oPrevious:SetToolTip("Previous match"); oNext:SetToolTip("Next match");
+    local oMore = wx.wxButton(dBar, wx.wxID_ANY, "...", wx.wxDefaultPosition, wx.wxSize(26, -1));
+    oMore:SetToolTip("Search options");
+    oLayout:Add(oFindLabel, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 6);
+    oLayout:Add(oQuery, 1, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 6);
+    oLayout:Add(oCase, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 6);
+    oLayout:Add(oWhole, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 6);
+    oLayout:Add(oPrevious, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 4);
+    oLayout:Add(oNext, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 6);
+    oLayout:Add(oMore, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 4);
+    oLayout:Add(oStatus, 0, wx.wxALIGN_CENTER_VERTICAL);
+    dBar:SetSizer(oLayout);
+    local function layout()
+        local bCompact = dBar:GetClientSize():GetWidth() < 440;
+        oFindLabel:Show(not bCompact);
+        oCase:Show(not bCompact); oWhole:Show(not bCompact); oMore:Show(bCompact);
+        oStatus:Show(not bCompact and oStatus:GetLabel() ~= "");
+        oQuery:SetToolTip(oStatus:GetLabel() == "" and "Find text" or oStatus:GetLabel());
+        dBar:Layout();
+    end
+    oMore:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+        local oMenu = wx.wxMenu();
+        local nCase, nWhole = wx.wxNewId(), wx.wxNewId();
+        oMenu:AppendCheckItem(nCase, "Case sensitive"); oMenu:Check(nCase, oCase:GetValue());
+        oMenu:AppendCheckItem(nWhole, "Whole word"); oMenu:Check(nWhole, oWhole:GetValue());
+        oMenu:Connect(nCase, wx.wxEVT_COMMAND_MENU_SELECTED, function() oCase:SetValue(not oCase:GetValue()); end);
+        oMenu:Connect(nWhole, wx.wxEVT_COMMAND_MENU_SELECTED, function() oWhole:SetValue(not oWhole:GetValue()); end);
+        dBar:PopupMenu(oMenu); oMenu:delete();
+    end);
+    dBar:Connect(wx.wxEVT_SIZE, function(oEvent) layout(); oEvent:Skip(); end);
+    layout();
+
+    -- Search without changing the document or the editor's target/search state.
+    local function search(bPrevious)
+        local oCode, sQuery = fGetCode(), oQuery:GetValue();
+        if (not oCode or sQuery == "") then oStatus:SetLabel(""); layout(); return false; end
+        local nFlags = (oCase:GetValue() and wxstc.wxSTC_FIND_MATCHCASE or 0) | (oWhole:GetValue() and wxstc.wxSTC_FIND_WHOLEWORD or 0);
+        local nLength = oCode:GetTextLength();
+        local nStart = bPrevious and oCode:GetSelectionStart() or oCode:GetSelectionEnd();
+        local nFound = oCode:FindText(nStart, bPrevious and 0 or nLength, sQuery, nFlags);
+        local bWrapped = nFound < 0;
+
+        if (bWrapped) then nFound = oCode:FindText(bPrevious and nLength or 0, nStart, sQuery, nFlags); end
+        if (nFound < 0) then oStatus:SetLabel("Not found"); layout(); return false; end
+        oCode:SetSelection(nFound, nFound + #sQuery); oCode:EnsureCaretVisible();
+        oStatus:SetLabel(bWrapped and "Wrapped" or ""); layout();
+        return true;
+    end
+    local function focus()
+        local oCode = fGetCode();
+        local sSelection = oCode and oCode:GetSelectedText() or "";
+        if (sSelection ~= "" and not sSelection:find("[\r\n]")) then oQuery:ChangeValue(sSelection); end
+        oQuery:SetFocus(); oQuery:SelectAll();
+    end
+    oQuery:Connect(wx.wxEVT_TEXT, function() oStatus:SetLabel(""); layout(); end);
+    oQuery:Connect(wx.wxEVT_KEY_DOWN, function(oEvent)
+        if (CFS.Keybinds.Matches("Find Bar", "Next", oEvent)) then search(false);
+        elseif (CFS.Keybinds.Matches("Find Bar", "Previous", oEvent)) then
+            search(true);
+        elseif (CFS.Keybinds.Matches("Find Bar", "Close", oEvent)) then
+            local oCode = fGetCode(); if (oCode) then oCode:SetFocus(); end
+        else oEvent:Skip(); end
+    end);
+    oPrevious:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function() search(true); end);
+    oNext:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function() search(false); end);
+    return {panel = dBar, query = oQuery, matchCase = oCase, wholeWord = oWhole, previous = oPrevious, next = oNext, status = oStatus, focus = focus, search = search};
+end
+
+--[[!
 @fqxn CFS.Windows.EditorSettings.Functions.configure
 @pulsarlua function EditorSettings.configure
-@desc Configures language lexing, folding, bracket matching, auto-close, auto-indent, and shared preferences.
+@desc Configures language lexing, folding, bracket and selected-word highlighting, editable command bindings, auto-close, auto-indent, and shared preferences.
 @param any oCode Code.
 @param any sKind Kind.
+@param function fFind Optional action to focus the permanent Find bar.
 !]]
-function EditorSettings.configure(oCode, sKind)
+function EditorSettings.configure(oCode, sKind, fFind)
     oCode:SetLexer(sKind == "lua" and wxstc.wxSTC_LEX_LUA or sKind == "ini" and wxstc.wxSTC_LEX_PROPERTIES or wxstc.wxSTC_LEX_NULL);
     oCode:SetKeyWords(0, "and break do else elseif end for function goto if in local not or repeat return then until while");
     oCode:SetKeyWords(1, "false nil true");
@@ -430,6 +617,80 @@ function EditorSettings.configure(oCode, sKind)
         {wxstc.wxSTC_MARKNUM_FOLDERMIDTAIL, wxstc.wxSTC_MARK_TCORNER},
     };
     for _, tMarker in ipairs(tMarkers) do oCode:MarkerDefine(tMarker[1], tMarker[2]); end
+    local nMatchStart, nMatchEnd;
+    -- Indicator 8 belongs to selected-word matches; leave other indicators intact.
+    local function clearMatches()
+        if (nMatchStart == nil) then return; end
+        local nPrevious = oCode:GetIndicatorCurrent();
+        oCode:SetIndicatorCurrent(_nWordIndicator); oCode:IndicatorClearRange(0, oCode:GetTextLength());
+        oCode:SetIndicatorCurrent(nPrevious); nMatchStart, nMatchEnd = nil, nil;
+    end
+    oCode:Connect(wxstc.wxEVT_STC_DOUBLECLICK, function(oEvent)
+        clearMatches();
+        local nPosition = oEvent:GetPosition();
+        if (nPosition < 0) then oEvent:Skip(); return; end
+        local nStart = oCode:WordStartPosition(nPosition, true);
+        local nEnd = oCode:WordEndPosition(nPosition, true);
+        local sWord = oCode:GetTextRange(nStart, nEnd);
+        if (sWord == "" or not sWord:match("^[%w_]+$")) then oEvent:Skip(); return; end
+        nMatchStart, nMatchEnd = nStart, nEnd;
+        local nPrevious, nSearch = oCode:GetIndicatorCurrent(), 0;
+        oCode:SetIndicatorCurrent(_nWordIndicator);
+
+        while (nSearch < oCode:GetTextLength()) do
+            local nFound = oCode:FindText(nSearch, oCode:GetTextLength(), sWord, wxstc.wxSTC_FIND_MATCHCASE | wxstc.wxSTC_FIND_WHOLEWORD);
+            if (nFound < 0) then break; end
+            if (nFound ~= nStart) then oCode:IndicatorFillRange(nFound, #sWord); end
+            nSearch = nFound + #sWord;
+        end
+
+        oCode:SetIndicatorCurrent(nPrevious); oEvent:Skip();
+    end);
+    oCode:Connect(wxstc.wxEVT_STC_MODIFIED, function(oEvent)
+        if ((oEvent:GetModificationType() & (wxstc.wxSTC_MOD_INSERTTEXT | wxstc.wxSTC_MOD_DELETETEXT)) ~= 0) then
+            clearMatches();
+            _tScrollWidthDirty[oCode] = true;
+        end
+        oEvent:Skip();
+    end);
+    local tEditActions = {Cut = "Cut", Copy = "Copy", Paste = "Paste", SelectAll = "SelectAll", Undo = "Undo", Redo = "Redo", RedoAlternate = "Redo"};
+    -- Remove Scintilla's built-in editing aliases. The service owns active bindings.
+    for sKey in ("ACVXYZ"):gmatch(".") do oCode:CmdKeyClear(sKey:byte(), wxstc.wxSTC_KEYMOD_CTRL); end
+    oCode:CmdKeyClear(string.byte("Z"), wxstc.wxSTC_KEYMOD_CTRL | wxstc.wxSTC_KEYMOD_SHIFT);
+    oCode:Connect(wx.wxEVT_KEY_DOWN, function(oEvent)
+        local fMatch = function(sAction) return CFS.Keybinds.Matches("Script Editor", sAction, oEvent); end;
+        if (fMatch("Find") and fFind) then clearMatches(); fFind();
+        elseif (fMatch("DuplicateLine")) then clearMatches(); oCode:LineDuplicate();
+        elseif (fMatch("MoveLineUp")) then clearMatches(); oCode:MoveSelectedLinesUp();
+        elseif (fMatch("MoveLineDown")) then clearMatches(); oCode:MoveSelectedLinesDown();
+        else
+            for sAction, sMethod in pairs(tEditActions) do
+                if (fMatch(sAction)) then oCode[sMethod](oCode); return; end
+            end
+            oEvent:Skip();
+        end
+    end);
+    --Mouse events expose individual modifier states, not wxKeyEvent.GetModifiers.
+    local nWheelRemainder = 0;
+    oCode:Connect(wx.wxEVT_MOUSEWHEEL, function(oEvent)
+        if (CFS.Keybinds.MouseChord("Wheel", oEvent) ~= CFS.Keybinds.Get("Editor Mouse", "HorizontalScroll")
+            or oEvent:GetWheelAxis() ~= wx.wxMOUSE_WHEEL_VERTICAL) then
+            nWheelRemainder = 0;
+            oEvent:Skip();
+            return;
+        end
+        local nDelta = oEvent:GetWheelDelta();
+        if (nDelta <= 0) then oEvent:Skip(); return; end
+        nWheelRemainder = nWheelRemainder + oEvent:GetWheelRotation() / nDelta;
+        local nSteps = nWheelRemainder > 0 and math.floor(nWheelRemainder) or math.ceil(nWheelRemainder);
+        nWheelRemainder = nWheelRemainder - nSteps;
+        if (nSteps == 0) then return; end
+        local nStepWidth = math.max(1, oCode:TextWidth(wxstc.wxSTC_STYLE_DEFAULT, "M")) * math.max(1, math.min(10, oEvent:GetLinesPerAction()));
+        local nTextWidth = oCode:GetClientSize():GetWidth() - oCode:GetMarginLeft() - oCode:GetMarginRight();
+        for nMargin = 0, 4 do nTextWidth = nTextWidth - oCode:GetMarginWidth(nMargin); end
+        local nMaximum = math.max(0, oCode:GetScrollWidth() - nTextWidth);
+        oCode:SetXOffset(math.max(0, math.min(nMaximum, oCode:GetXOffset() - nSteps * nStepWidth)));
+    end);
     oCode:Connect(wxstc.wxEVT_STC_MARGINCLICK, function(oEvent)
         if (oEvent:GetMargin() == 1) then oCode:ToggleFold(oCode:LineFromPosition(oEvent:GetPosition())); end
     end);
@@ -452,7 +713,13 @@ function EditorSettings.configure(oCode, sKind)
         end
         oEvent:Skip();
     end);
+    oCode:Connect(wx.wxEVT_SIZE, function(oEvent)
+        updateScrollWidth(oCode);
+        oEvent:Skip();
+    end);
     oCode:Connect(wxstc.wxEVT_STC_UPDATEUI, function(oEvent)
+        if (_tScrollWidthDirty[oCode]) then updateScrollWidth(oCode); end
+        if (nMatchStart ~= nil and (oCode:GetSelectionStart() ~= nMatchStart or oCode:GetSelectionEnd() ~= nMatchEnd)) then clearMatches(); end
         local bOK, sError = pcall(matchBrackets, oCode);
         if (not bOK) then require("Errors").report(sError); end
         oEvent:Skip();

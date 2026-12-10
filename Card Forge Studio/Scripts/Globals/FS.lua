@@ -52,22 +52,26 @@ local _sOriginalPackagePath = package.path;
 @pulsarlua table FS.Game
 @desc Read-only active Game paths populated during filesystem preparation.
 @field string Root Active Root path.
+@field string Fonts Active game font folder.
 @field string Wiki Active Wiki path.
 @field string Docs Active Docs path.
 @field string CardSets Active CardSets path.
 @field string CSVBackup Active CSVBackup path.
 @field string Exports Active Exports path.
+@field string Manual Active game-owned manual content root, alongside Exports.
 @field string Scripts Active Scripts path.
 @field string Symbols Active Symbols path.
 @field string CFG Active CFG path.
 @field string ENV Active ENV path.
 @field string Info Active Info path.
 @field string Styles Active Styles path.
+@field string Effects Active Scripts/Effects.lua processor path.
 !]]
 local tGame     = {
     Root        = "",
+    Fonts       = "",
     Wiki        = "",
-    -- Manual      = "",
+	Manual		= "",
     Docs        = "",
     CardSets    = "",
     --Set         = "",
@@ -79,6 +83,7 @@ local tGame     = {
     ENV         = "",
     Info        = "",
     Styles      = "",
+    Effects     = "",
 };
 local tGameDecoy    = {};
 local tGameMeta     = {
@@ -106,7 +111,7 @@ setmetatable(tGameDecoy, tGameMeta);
 @field string DrawBack Active DrawBack path.
 @field string Info Active Info path.
 @field string RowProc Active RowProc path.
-@field string CodeColumns Active CodeColumns path.
+@field string Columns Active Columns path.
 !]]
 local tCardSet = {
     Root            = "",
@@ -115,7 +120,7 @@ local tCardSet = {
     DrawBack    = "",
     Info            = "",
     RowProc     = "",
-    CodeColumns     = "",
+    Columns         = "",
 };
 local tCardSetDecoy    = {};
 local tCardSetMeta     = {
@@ -135,15 +140,18 @@ setmetatable(tCardSetDecoy, tCardSetMeta);
 --preset values, constant throughout program flow
 local pTemplates   = _Scripts.."/../Docs/Templates";
 local pAppDir      = _AppDataLocal;
-local pGames       = pAppDir.."\\Games";
-local pAppCFG_T    = pTemplates.."\\"..APP_CFG; --template
-local pAppCFG      = pAppDir.."\\"..APP_CFG;
-local pTutorials   = _Docs.."\\Tutorials";
-local pExporters   = _Scripts.."\\Exporters";
+local pGames       = pAppDir.."/Games";
+local pFonts       = pAppDir.."/Fonts";
+assert(wx.wxDirExists(pFonts) or wx.wxMkdir(pFonts), "Cannot create application font folder: "..pFonts);
+local pAppCFG_T    = pTemplates.."/"..APP_CFG; --template
+local pAppCFG      = pAppDir.."/"..APP_CFG;
+local pTutorials   = _Docs.."/Tutorials";
+local pExporters   = _Scripts.."/Exporters";
 
 local tFS       = {
     Templates       = pTemplates,
     AppDir          = pAppDir,
+    Fonts           = pFonts,
     Games           = pGames,
     AppCFG_T        = pAppCFG_T,
     AppCFG          = pAppCFG,
@@ -152,6 +160,44 @@ local tFS       = {
     Game            = tGameDecoy,
     CardSet         = tCardSetDecoy,
 };
+
+-- Manual content and export directories are shared by creation and preparation.
+local _tManualFolders = {
+	"Manual", "Manual/Content", "Manual/Images",
+	"Manual/Styles", "Manual/Config", "Exports", "Exports/Manual",
+	"Exports/Manual/Web", "Exports/Manual/PDF",
+};
+
+local _tManualFiles = {
+	"Content/intro.md", "Content/glossary.md", "Content/_ORDER_.txt",
+	"Config/editor-settings.json", "Config/export-settings.json",
+	"Styles/font-styles.css",
+};
+
+--[[!
+@fqxn CFS.Modules.FS.Private.Functions.GetManualStarterFiles
+@desc Reads bundled manual templates for creation or missing-file repair. With an existing game root, excludes every existing file and rejects directories occupying required file paths before anything is written. Templates are always copied, never moved.
+@param string|nil pRoot Existing game data root, or nil to include all starters.
+@return table tFiles Game-relative target paths mapped to template contents.
+@vis private
+!]]
+local function GetManualStarterFiles(pRoot)
+	local tFiles = {};
+	for _, sFile in ipairs(_tManualFiles) do
+		local sTarget	= "Manual/"..sFile;
+		local pTarget	= pRoot and pRoot.."/"..sTarget;
+		local hTemplate;
+		if (pTarget) then
+			assert(not wx.wxDirExists(pTarget), "A directory blocks the required manual file: "..pTarget);
+		end
+		if (not pTarget or not wx.wxFileExists(pTarget)) then
+			hTemplate = assert(io.open(pTemplates.."/Manual/"..sFile, "rb"));
+			tFiles[sTarget] = assert(hTemplate:read("a"));
+			assert(hTemplate:close());
+		end
+	end
+	return tFiles;
+end
 
 
 --[[!
@@ -167,12 +213,20 @@ tFS.GetManifest = function(sKind, tContext)
     local sName = assert(tContext.name);
     assert(rawtype(sName) == "string" and sName:match("%S") and not sName:find("[%c]"), "Invalid manifest name.");
     if (sKind == "Game") then
+		local tFolders;
         local tFiles = { ["autocomplete.lua"] = "return {version = 1, items = {}};\r\n", ["Info.ini"] = "[SETTINGS]\r\nIncludePlugins=false\r\nName="..sName.."\r\n" };
-        for sTarget, sTemplate in pairs({["Scripts/CFG.lua"] = "CFG.lua", ["Scripts/ENV.lua"] = "ENV.lua", ["Styles.ini"] = "Styles.ini"}) do
+        for sTarget, sTemplate in pairs({["Scripts/CFG.lua"] = "CFG.lua", ["Scripts/ENV.lua"] = "ENV.lua", ["Scripts/Effects.lua"] = "Effects.lua", ["Styles.ini"] = "Styles.ini"}) do
             local hFile = assert(io.open(pTemplates.."/"..sTemplate, "rb"));
             tFiles[sTarget] = assert(hFile:read("a")); assert(hFile:close());
         end
-        return {folders = {"", FOLDER_CARD_SETS, "CSV Backup", "Docs", "Exports", "Scripts", "Scripts/CFG", "Scripts/ENV", "Symbols", FOLDER_WIKI}, files = tFiles};
+		for sTarget, sContents in pairs(GetManualStarterFiles()) do
+			tFiles[sTarget] = sContents;
+		end
+		tFolders = {"", FOLDER_CARD_SETS, "CSV Backup", "Docs", "Exports", "Fonts", "Scripts", "Scripts/CFG", "Scripts/ENV", "Symbols", FOLDER_WIKI};
+		for _, sFolder in ipairs(_tManualFolders) do
+			if (sFolder ~= "Exports") then tFolders[#tFolders + 1] = sFolder; end
+		end
+		return {folders = tFolders, files = tFiles};
     end
     assert(sKind == "CardSet", "Unknown manifest kind.");
     local nWidth, nHeight = tContext.width, tContext.height;
@@ -184,7 +238,7 @@ tFS.GetManifest = function(sKind, tContext)
         "[Export.PNG]\r\nType=PNG\r\nSides=fronts\r\nBacks=shared\r\nBackRow=0\r\nScalePercent=100\r\nLastExportFolder=\r\n\r\n"..
         "[Editor.Navigation]\r\nActiveFile=1:"..FILESPEC_CARDSET_DRAW.Full.."\r\n";
     local tFiles        = {
-        [FILESPEC_CARDSET_CODECOLUMMS.Full] = "",
+        [FILESPEC_CARDSET_COLUMNS.Full]     = "Name,Type\r\nName,TEXT\r\n",
         [FILESPEC_CARDSET_DATA.Full]        = "Name\r\n",
         [FILESPEC_CARDSET_DRAW.Full]        = sDrawing,
         [FILESPEC_CARDSET_DRAWBACK.Full]    = sDrawing:gsub("(@fqxn [^\r\n]+)%.Draw\r\n", "%1.DrawBack\r\n"),
@@ -252,7 +306,7 @@ local function GetSubfolderUUIDs(pFolder, sCaller)
             else
 
                 if (sDirName ~= ".IGNORE") then
-                    Log.Warning("FS.GetSubfolderUUIDs (called by '"..sCaller.."'): Folder '"..sDirName.."' at path '"..pFolder.."' is invalid.\r\nFolder name must be a valid UUID string.");
+                    CFS.Log.Warning("FS.GetSubfolderUUIDs (called by '"..sCaller.."'): Folder '"..sDirName.."' at path '"..pFolder.."' is invalid.\r\nFolder name must be a valid UUID string.");
                 end
 
             end
@@ -279,6 +333,35 @@ end
 !]]
 local function CheckFolder(pFolder)
     if (not wx.wxDirExists(pFolder)) then error("Required game folder is missing: "..pFolder..". Linked game data is read-only.", 2); end
+end
+
+--[[!
+@fqxn CFS.Modules.FS.Private.Functions.PrepareManualFolders
+@desc Creates missing manual-content and export directories, then copies missing bundled manual starter files beneath a validated game root. Preflights path collisions and template reads before creating folders. Preserves existing files and never removes a path.
+@param string pRoot Existing, validated active-game data root.
+@vis private
+!]]
+local function PrepareManualFolders(pRoot)
+	local tPaths	= {};
+	local tFiles	= GetManualStarterFiles(pRoot);
+	for _, sFolder in ipairs(_tManualFolders) do
+		local pFolder = pRoot.."/"..sFolder;
+		assert(not wx.wxFileExists(pFolder), "A file blocks the required manual folder: "..pFolder);
+		tPaths[#tPaths + 1] = pFolder;
+	end
+	for _, pFolder in ipairs(tPaths) do
+		if (not wx.wxDirExists(pFolder)) then
+			assert(wx.wxMkdir(pFolder), "Cannot create manual or export folder: "..pFolder);
+		end
+	end
+	for sFile, sContents in pairs(tFiles) do
+		local pFile			= pRoot.."/"..sFile;
+		local hFile			= assert(io.open(pFile, "wb"));
+		local bWritten, sError	= hFile:write(sContents);
+		local bClosed, sCloseError = hFile:close();
+		assert(bWritten, sError);
+		assert(bClosed, sCloseError);
+	end
 end
 
 --[[!
@@ -338,13 +421,13 @@ tGame.Create = function(sUUID, sName)
 
         -- Record each successful creation so cleanup cannot remove pre-existing data.
         for _, sFolder in ipairs(tFolders) do
-            local pFolder = sFolder == "" and pRoot or pRoot.."\\"..sFolder;
+            local pFolder = sFolder == "" and pRoot or pRoot.."/"..sFolder;
             if (not wx.wxMkdir(pFolder)) then error("Cannot create folder: "..pFolder); end
             tCreatedDirs[#tCreatedDirs + 1] = pFolder;
         end
 
         for sFile, sContents in pairs(tFiles) do
-            local pFile = pRoot.."\\"..sFile;
+            local pFile = pRoot.."/"..sFile;
             local hFile, sOpenError = io.open(pFile, "wb");
             if (not hFile) then error(sOpenError); end
             tCreatedFiles[#tCreatedFiles + 1] = pFile;
@@ -358,13 +441,13 @@ tGame.Create = function(sUUID, sName)
     if (not bOK) then
         for nIndex = #tCreatedFiles, 1, -1 do
             if (not wx.wxRemoveFile(tCreatedFiles[nIndex])) then
-                Log.Warning("Could not remove incomplete game file: "..tCreatedFiles[nIndex]);
+                CFS.Log.Warning("Could not remove incomplete game file: "..tCreatedFiles[nIndex]);
             end
         end
 
         for nIndex = #tCreatedDirs, 1, -1 do
             if (not wx.wxRmdir(tCreatedDirs[nIndex])) then
-                Log.Warning("Could not remove incomplete game folder: "..tCreatedDirs[nIndex]);
+                CFS.Log.Warning("Could not remove incomplete game folder: "..tCreatedDirs[nIndex]);
             end
         end
 
@@ -385,10 +468,10 @@ tGame.GetCardSetUUIDs = function(vUUID)
     local tRet;
 
     if (sGameUUID) then
-        local pCardSets = tFS.Games.."\\"..sGameUUID:upper().."\\"..FOLDER_CARD_SETS;
+        local pCardSets = tFS.Games.."/"..sGameUUID:upper().."/"..FOLDER_CARD_SETS;
 
         if not (wx.wxDirExists(pCardSets)) then
-            Log.Warning("Error getting Game's CardSet UUIDs: The specified Game path does not exist.");
+            CFS.Log.Warning("Error getting Game's CardSet UUIDs: The specified Game path does not exist.");
             return;
         end
 
@@ -406,7 +489,7 @@ end
 !]]
 tGame.GetInfoINIPath = function(vUUID)
     local sUUID = ProcessUUID(vUUID);
-    return tGame.GetRoot(sUUID).."\\Info.ini";
+    return tGame.GetRoot(sUUID).."/Info.ini";
 end
 
 --[[!
@@ -417,7 +500,7 @@ end
 !]]
 tGame.GetRoot = function(vUUID)
     local sUUID = ProcessUUID(vUUID);
-    return tFS.Games.."\\"..sUUID;
+    return tFS.Games.."/"..sUUID;
 end
 
 --[[!
@@ -432,40 +515,57 @@ end
 --[[!
 @fqxn CFS.Modules.FS.Game.Functions.Prep
 @pulsarlua function FS.Game.Prep
-@desc Validates a game's required paths before publishing them. Existing game data is preserved; a missing generated autocomplete file is created during loading.
+@desc Validates a game's required paths before publishing them. Missing Fonts, Manual content directories and Exports/Web are created on game loading. Existing contents are preserved; missing generated autocomplete and Scripts/Effects.lua files are also created.
 @param Game oGame Game to prepare.
 !]]
 tGame.Prep = function(oGame)
     if (type(oGame) ~= "Game") then error("FS.Game.Prep requires a Game object.", 2); end
 
     local pRoot    = tGame.GetRoot(oGame.GetUUID());
-    local pScripts = pRoot.."\\Scripts";
+    local pScripts = pRoot.."/Scripts";
     local tPaths   = {
-        CardSets    = pRoot.."\\"..FOLDER_CARD_SETS,
-        CFG         = pScripts.."\\CFG",
-        CSVBackup   = pRoot.."\\CSV Backup",
-        Docs        = pRoot.."\\Docs",
-        -- Manual      = pRoot.."\\Manual",
-        ENV         = pScripts.."\\ENV",
-        Exports     = pRoot.."\\Exports",
-        Info        = pRoot.."\\Info.ini",
+        CardSets    = pRoot.."/"..FOLDER_CARD_SETS,
+        CFG         = pScripts.."/CFG",
+        CSVBackup   = pRoot.."/CSV Backup",
+        Docs        = pRoot.."/Docs",
+		Manual		= pRoot.."/Manual",
+        ENV         = pScripts.."/ENV",
+        Effects     = pScripts.."/Effects.lua",
+        Exports     = pRoot.."/Exports",
+        Fonts       = pRoot.."/Fonts",
+        Info        = pRoot.."/Info.ini",
         Root        = pRoot,
         Scripts     = pScripts,
-        Styles      = pRoot.."\\Styles.ini",
-        Symbols     = pRoot.."\\Symbols",
-        Wiki        = pRoot.."\\"..FOLDER_WIKI,
+        Styles      = pRoot.."/Styles.ini",
+        Symbols     = pRoot.."/Symbols",
+        Wiki        = pRoot.."/"..FOLDER_WIKI,
     };
 
     for sKey, pPath in pairs(tPaths) do
         if (sKey == "Info" or sKey == "Styles") then
             CheckFile(pPath);
-        elseif (sKey ~= "Wiki" and sKey ~= "Manual") then
+        elseif (sKey ~= "Wiki" and sKey ~= "Manual" and sKey ~= "Exports" and sKey ~= "Effects" and sKey ~= "Fonts") then
             CheckFolder(pPath);
         end
     end
 
-    CheckFile(pScripts.."\\CFG.lua");
-    CheckFile(pScripts.."\\ENV.lua");
+    CheckFile(pScripts.."/CFG.lua");
+    CheckFile(pScripts.."/ENV.lua");
+	PrepareManualFolders(pRoot);
+	require("Manual.Appearance").ensure(pRoot.."/Manual");
+    assert(wx.wxDirExists(tPaths.Fonts) or wx.wxMkdir(tPaths.Fonts), "Cannot create game font folder: "..tPaths.Fonts);
+
+    --Add the optional processor starter only when absent; never replace game edits.
+    if (not wx.wxFileExists(tPaths.Effects)) then
+        assert(not wx.wxDirExists(tPaths.Effects), "Effects path is a directory.");
+        local hTemplate = assert(io.open(pTemplates.."/Effects.lua", "rb"));
+        local sEffects = assert(hTemplate:read("a"));
+        assert(hTemplate:close());
+        local hEffects = assert(io.open(tPaths.Effects, "wb"));
+        local bWritten, sError = hEffects:write(sEffects);
+        local bClosed, sCloseError = hEffects:close();
+        assert(bWritten, sError); assert(bClosed, sCloseError);
+    end
 
     local pAutocomplete = pRoot.."/autocomplete.lua";
     if (not wx.wxFileExists(pAutocomplete)) then
@@ -482,8 +582,8 @@ tGame.Prep = function(oGame)
         tGame[sKey] = pPath;
     end
 
-    package.path = _sOriginalPackagePath..";"..pScripts.."\\?.lua";
-    Log.Note("FS.Game.Prep: Active game paths updated.");
+    package.path = _sOriginalPackagePath..";"..pScripts.."/?.lua";
+    CFS.Log.Note("FS.Game.Prep: Active game paths updated.");
 end
 
 
@@ -518,8 +618,8 @@ tCardSet.Create = function(sGameUUID, sUUID, sName, nWidth, nHeight)
     end
     if (nWidth == nil or nHeight == nil) then error("Both card dimensions are required.", 2); end
 
-    local pParent       = tGame.GetRoot(sGameUUID).."\\"..FOLDER_CARD_SETS;
-    local pRoot         = pParent.."\\"..ProcessUUID(sUUID, "FS.CardSet.Create");
+    local pParent       = tGame.GetRoot(sGameUUID).."/"..FOLDER_CARD_SETS;
+    local pRoot         = pParent.."/"..ProcessUUID(sUUID, "FS.CardSet.Create");
     local tCreatedFiles = {};
     local bCreated      = false;
     local tFiles = tFS.GetManifest("CardSet", {name = sName, gameName = INIFile.GetValue(tGame.GetInfoINIPath(sGameUUID), "SETTINGS", "Name"), width = nWidth, height = nHeight}).files;
@@ -534,7 +634,7 @@ tCardSet.Create = function(sGameUUID, sUUID, sName, nWidth, nHeight)
         bCreated = true;
 
         for sFile, sContents in pairs(tFiles) do
-            local pFile = pRoot.."\\"..sFile;
+            local pFile = pRoot.."/"..sFile;
             local hFile, sOpenError = io.open(pFile, "wb");
             if (not hFile) then error(sOpenError); end
             tCreatedFiles[#tCreatedFiles + 1] = pFile;
@@ -548,12 +648,12 @@ tCardSet.Create = function(sGameUUID, sUUID, sName, nWidth, nHeight)
     if (not bOK) then
         for nIndex = #tCreatedFiles, 1, -1 do
             if (not wx.wxRemoveFile(tCreatedFiles[nIndex])) then
-                Log.Warning("Could not remove incomplete card-set file: "..tCreatedFiles[nIndex]);
+                CFS.Log.Warning("Could not remove incomplete card-set file: "..tCreatedFiles[nIndex]);
             end
         end
 
         if (bCreated and not wx.wxRmdir(pRoot)) then
-            Log.Warning("Could not remove incomplete card-set directory: "..pRoot);
+            CFS.Log.Warning("Could not remove incomplete card-set directory: "..pRoot);
         end
 
         error(sError, 2);
@@ -577,7 +677,7 @@ tCardSet.GetInfoINIPath = function(vGameUUID, vUUID)
     local sRet;
 
     if (sGameUUID and sUUID) then
-        sRet = tCardSet.GetRoot(vGameUUID, sUUID).."\\"..FILESPEC_CARDSET_INFO.Full;
+        sRet = tCardSet.GetRoot(vGameUUID, sUUID).."/"..FILESPEC_CARDSET_INFO.Full;
     end
 
     return sRet;
@@ -598,10 +698,10 @@ tCardSet.GetRoot = function(vGameUUID, vUUID)
     local sRet;
 
     if (sGameUUID and sUUID) then
-        sRet = tFS.Games.."\\"..sGameUUID.."\\"..FOLDER_CARD_SETS.."\\"..sUUID;
+        sRet = tFS.Games.."/"..sGameUUID.."/"..FOLDER_CARD_SETS.."/"..sUUID;
 
         if not (wx.wxDirExists(sRet)) then
-            Log.Warning("Error getting CardSet's path ("..sUUID..") at path '"..sRet.."': The specified path does not exist.");
+            CFS.Log.Warning("Error getting CardSet's path ("..sUUID..") at path '"..sRet.."': The specified path does not exist.");
             return;
         end
 
@@ -621,17 +721,17 @@ tCardSet.Prep = function(oCardSet)
 
     local sUUID    = oCardSet.GetUUID();
     local pCardSet = tCardSet.GetRoot(oCardSet.GetGameUUID(), sUUID);
-    if (not pCardSet or pCardSet ~= tGame.Root.."\\"..FOLDER_CARD_SETS.."\\"..sUUID) then
+    if (not pCardSet or pCardSet ~= tGame.Root.."/"..FOLDER_CARD_SETS.."/"..sUUID) then
         error("The card set does not belong to the active game.", 2);
     end
 
     tCardSet.Root           = pCardSet;
-    tCardSet.Data           = pCardSet.."\\"..FILESPEC_CARDSET_DATA.Full;
-    tCardSet.Draw           = pCardSet.."\\"..FILESPEC_CARDSET_DRAW.Full;
-    tCardSet.DrawBack       = pCardSet.."\\"..FILESPEC_CARDSET_DRAWBACK.Full;
-    tCardSet.Info           = pCardSet.."\\"..FILESPEC_CARDSET_INFO.Full;
-    tCardSet.RowProc        = pCardSet.."\\"..FILESPEC_CARDSET_ROWPROC.Full;
-    tCardSet.CodeColumns    = pCardSet.."\\"..FILESPEC_CARDSET_CODECOLUMMS.Full;
+    tCardSet.Data           = pCardSet.."/"..FILESPEC_CARDSET_DATA.Full;
+    tCardSet.Draw           = pCardSet.."/"..FILESPEC_CARDSET_DRAW.Full;
+    tCardSet.DrawBack       = pCardSet.."/"..FILESPEC_CARDSET_DRAWBACK.Full;
+    tCardSet.Info           = pCardSet.."/"..FILESPEC_CARDSET_INFO.Full;
+    tCardSet.RowProc        = pCardSet.."/"..FILESPEC_CARDSET_ROWPROC.Full;
+    tCardSet.Columns        = pCardSet.."/"..FILESPEC_CARDSET_COLUMNS.Full;
 
 end
 

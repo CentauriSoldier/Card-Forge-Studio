@@ -99,7 +99,13 @@ function Options.create(dParent, tContext)
     dDialog:SetMinSize(wx.wxSize(720, 520));
     local oLayout = wx.wxBoxSizer(wx.wxVERTICAL);
     local oBody = wx.wxBoxSizer(wx.wxHORIZONTAL);
-    local tNames = {"General", "Windows", "Forge", "Grids", "Game", "Card Set"};
+    local tNames = {"General", "Windows", "Forge", "Grids", "Game", "Card Set", "Manual Editor", "Key Map"};
+    table.sort(tNames, function(sLeft, sRight)
+        if (sLeft == "General" or sRight == "General") then return sLeft == "General" and sRight ~= "General"; end
+        return sLeft < sRight;
+    end);
+    local tPageIndices = {};
+    for nIndex, sName in ipairs(tNames) do tPageIndices[sName] = nIndex; end
     local oCategories = wx.wxListBox(dDialog, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tNames);
     local nWidth = 110;
     for _, sName in ipairs(tNames) do local nText = oCategories:GetTextExtent(sName); nWidth = math.max(nWidth, nText + 32); end
@@ -126,7 +132,7 @@ function Options.create(dParent, tContext)
         oPage:Add(oTitle, 0, wx.wxBOTTOM, 12);
         local oDescription = wx.wxStaticText(dPage, wx.wxID_ANY, sDescription); oDescription:Wrap(490);
         oPage:Add(oDescription, 0, wx.wxBOTTOM, 20);
-        dPage:SetSizer(oPage); oContent:Add(dPage, 1, wx.wxEXPAND); tPages[#tPages + 1] = dPage;
+        dPage:SetSizer(oPage); oContent:Add(dPage, 1, wx.wxEXPAND); tPages[assert(tPageIndices[sTitle], "Unknown options category: "..sTitle)] = dPage;
         return dPage, oPage;
     end
     --[[!
@@ -156,7 +162,11 @@ function Options.create(dParent, tContext)
         local oControl = wx.wxTextCtrl(dPage, wx.wxID_ANY, tostring(sValue or ""));
         oPage:Add(oControl, 0, wx.wxEXPAND + wx.wxBOTTOM, 14); return oControl;
     end
-    local dPage, oPage = page("General", "Choose how external data changes are handled.");
+    local dPage, oPage = page("General", "Choose startup behavior and how external data changes are handled.");
+    tControls.loadLastGame = check(dPage, oPage, "Load last game automatically at startup",
+        INIFile.GetValue(FS.AppCFG, "Settings", "LoadLastGame") ~= "0");
+    tControls.loadLastCardSet = check(dPage, oPage, "Load last card set automatically whenever a game is opened",
+        INIFile.GetValue(FS.AppCFG, "Settings", "LoadLastCardSet") ~= "0");
     tControls.csv = check(dPage, oPage, "Automatically reload external CSV changes",
         INIFile.GetValue(FS.AppCFG, "Settings", "ExternalCSVChanges") == "automatic");
     local oWarning = wx.wxStaticText(dPage, wx.wxID_ANY, "Automatic reload replaces unsaved Base Data edits. Turn it off to ask before reloading.");
@@ -196,7 +206,11 @@ function Options.create(dParent, tContext)
         oRow:Add(oPicker, 0);
         oTarget:Add(oRow, 0, wx.wxEXPAND + wx.wxALL, 12);
     end
-    local sHelp = "Guides mark a position on the card; centerlines mark its midpoint.\nThe Utility Overlay option shows or hides all lines.\n\nCtrl + Left click: place the horizontal guide.\nCtrl + Right click: place the vertical guide.\nCtrl + Middle click: place both guides.\nAdd Shift to these shortcuts to remove the matching guides.\n\nLeft click: copy x, y from the top-left corner.\nRight click (with or without Ctrl): copy negative x, y from the bottom-right corner.\nCtrl + Left click also copies the horizontal position from the top and bottom.\nCtrl + Middle click also copies x, y from the top-left corner.";
+    local sHelp = "Guides mark a position on the card; centerlines mark its midpoint.\nThe Utility Overlay option shows or hides all lines.\n\n";
+    for _, tBinding in ipairs(CFS.Keybinds.Entries("Forge Guides")) do
+        sHelp = sHelp..(tBinding.current == "" and "Unassigned" or tBinding.current)..": "..tBinding.label..".\n";
+    end
+    sHelp = sHelp.."\nEdit these bindings in Key Map > Forge Guides.\nLeft click copies coordinates from the top-left; right click copies negative coordinates from the bottom-right.";
     local oHelp = wx.wxStaticText(dGuides, wx.wxID_ANY, sHelp);
 
     oHelp:Wrap(450);
@@ -215,9 +229,149 @@ function Options.create(dParent, tContext)
     end
     if (not tContext.state or not tContext.cardSet) then dPreview:Enable(false); end
     oForgeBook:AddPage(dPreview, "Preview");
+    local dTextCache = wx.wxPanel(oForgeBook, wx.wxID_ANY);
+    local oTextCacheLayout = wx.wxBoxSizer(wx.wxVERTICAL);
+    local TextEffects = require("TextEffects");
+    local oFreeMemory = wx.wxGetFreeMemory();
+    local nFreeBytes = tonumber(oFreeMemory:ToString());
+    oFreeMemory:delete();
+    local bMemoryKnown = nFreeBytes and nFreeBytes >= 0;
+    local nStepBytes = 128000000;
+    local nCurrentSteps = math.floor(TextEffects.GetCacheBudget() / nStepBytes);
+    local nMaximumSteps = bMemoryKnown and math.floor(nFreeBytes / nStepBytes) or nCurrentSteps;
+    local oTextCacheLabel = wx.wxStaticText(dTextCache, wx.wxID_ANY, "");
+    oTextCacheLayout:Add(oTextCacheLabel, 0, wx.wxALL, 12);
+    local oTextCacheBudget = wx.wxSlider(dTextCache, wx.wxID_ANY,
+        math.min(nCurrentSteps, nMaximumSteps), 0, math.max(1, nMaximumSteps));
+    oTextCacheBudget:Enable(bMemoryKnown and nMaximumSteps > 0);
+    tControls.textCacheBudget = oTextCacheBudget;
+    local function labelTextCache()
+        local nBytes = oTextCacheBudget:GetValue() * nStepBytes;
+        oTextCacheLabel:SetLabel(string.format("Text-effect cache budget: %d MB (%.3f GB)", nBytes / 1000000, nBytes / 1000000000));
+    end
+    oTextCacheBudget:Connect(wx.wxEVT_SCROLL_CHANGED, labelTextCache);
+    oTextCacheBudget:Connect(wx.wxEVT_SCROLL_THUMBTRACK, labelTextCache);
+    labelTextCache();
+    oTextCacheLayout:Add(oTextCacheBudget, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 12);
+    local nUsedBytes, nEntries = TextEffects.GetCacheUsage();
+    local sMemory = bMemoryKnown and string.format("Available system memory when opened: %.2f GB", nFreeBytes / 1000000000) or "Available system memory could not be determined; budget editing is unavailable.";
+    sMemory = sMemory..string.format("\nEstimated retained cache: %.3f GB (%d results)", nUsedBytes / 1000000000, nEntries);
+    local oTextCacheInfo = wx.wxStaticText(dTextCache, wx.wxID_ANY, sMemory);
+    oTextCacheInfo:Wrap(450);
+    oTextCacheLayout:Add(oTextCacheInfo, 0, wx.wxALL, 12);
+    local oTextCacheHelp = wx.wxStaticText(dTextCache, wx.wxID_ANY,
+        "Retains text effects after drawing them, so revisiting cached text is quicker. New text still needs rendering. Each step is 128 MB; zero disables retention. Memory is used as needed, not reserved or preloaded.\n\nThe estimate includes bitmap and graphics-copy pixels. Active drawing and native object overhead are additional; this does not limit total application memory. Apply releases cached results above a reduced budget.");
+    oTextCacheHelp:Wrap(450);
+    oTextCacheLayout:Add(oTextCacheHelp, 0, wx.wxALL, 12);
+    dTextCache:SetSizer(oTextCacheLayout);
+    oForgeBook:AddPage(dTextCache, "Text Cache");
     oPage:Add(oForgeBook, 1, wx.wxEXPAND);
 
-    dPage, oPage = page("Grids", "Shared alternating row and index colors for Base Data and Final Data.");
+    -- Print profiles retain their per-card-set persistence; only the controls move.
+    local dPrint = wx.wxPanel(oForgeBook, wx.wxID_ANY);
+    local oPrintLayout = wx.wxBoxSizer(wx.wxVERTICAL);
+    local oPrintLists = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local tPrintCategories, tPrintErrors = require("PrintOverlays").load();
+    local tCategoryNames = {};
+    for _, tCategory in ipairs(tPrintCategories) do tCategoryNames[#tCategoryNames + 1] = tCategory.Name; end
+    local oPrintCategory = wx.wxListBox(dPrint, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tCategoryNames);
+    local oPrintProfile = wx.wxListBox(dPrint, wx.wxID_ANY);
+    local oPrintEnabled = wx.wxCheckBox(dPrint, wx.wxID_ANY, "Show Print Overlay");
+    local sPrintSection, sPrintProfile = nil, "";
+    if (tContext.cardSet and type(tContext.cardSet) ~= "boolean") then
+        sPrintSection = "PrintOverlay:"..tContext.cardSet.GetGameUUID()..":"..tContext.cardSet.GetUUID();
+        sPrintProfile = INIFile.GetValue(FS.AppCFG, sPrintSection, "Profile");
+        oPrintEnabled:SetValue(INIFile.GetValue(FS.AppCFG, sPrintSection, "Enabled") == "1");
+    end
+    local nPrintOpacity = sPrintSection and tonumber(INIFile.GetValue(FS.AppCFG, sPrintSection, "Opacity")) or 100;
+    nPrintOpacity = math.max(0, math.min(100, nPrintOpacity or 100));
+    local oPrintOpacityLabel = wx.wxStaticText(dPrint, wx.wxID_ANY, "Overlay opacity: "..nPrintOpacity.."%");
+    local oPrintOpacity = wx.wxSlider(dPrint, wx.wxID_ANY, nPrintOpacity, 0, 100);
+    oPrintOpacity:SetName("Print profile overlay opacity");
+    oPrintOpacity:SetToolTip("Preview only. 100% preserves the original profile appearance; 0% hides its fills and outlines.");
+    --[[!
+    @fqxn CFS.Windows.Options.Private.Functions.previewPrintOpacity
+    @desc Updates only the live print-profile overlay. Apply persists the value; closing without Apply restores the last committed value. Default 100 preserves the existing overlay appearance.
+    !]]
+    oPrintOpacity:Connect(wx.wxEVT_COMMAND_SLIDER_UPDATED, function()
+        local nOpacity = oPrintOpacity:GetValue();
+        oPrintOpacityLabel:SetLabel("Overlay opacity: "..nOpacity.."%");
+        if (tContext.printOpacityChanged) then tContext.printOpacityChanged(nOpacity); end
+    end);
+    local function restorePrintOpacity()
+        if (tContext.printOpacityChanged) then tContext.printOpacityChanged(nPrintOpacity); end
+    end
+    tControls.printOpacity = oPrintOpacity;
+    for _, tColumn in ipairs({{"Category", oPrintCategory}, {"Print Profile", oPrintProfile}}) do
+        local oColumn = wx.wxBoxSizer(wx.wxVERTICAL);
+        oColumn:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, tColumn[1]), 0, wx.wxBOTTOM, 6);
+        oColumn:Add(tColumn[2], 1, wx.wxEXPAND);
+        oPrintLists:Add(oColumn, 1, wx.wxEXPAND + wx.wxALL, 6);
+    end
+    oPrintLayout:Add(oPrintEnabled, 0, wx.wxALL, 8);
+    oPrintLayout:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, "Toggle shortcut: "..CFS.Keybinds.Get("Forge", "PrintOverlay").." (edit in Key Map)"), 0, wx.wxLEFT + wx.wxBOTTOM, 8);
+    oPrintLayout:Add(oPrintOpacityLabel, 0, wx.wxLEFT + wx.wxRIGHT, 8);
+    oPrintLayout:Add(oPrintOpacity, 0, wx.wxEXPAND + wx.wxALL, 8);
+    oPrintLayout:Add(oPrintLists, 1, wx.wxEXPAND);
+    local oPrintNote = wx.wxStaticText(dPrint, wx.wxID_ANY, sPrintSection and "Preview only. Profiles do not change exported artwork." or "Load a card set to select its print profile.");
+    oPrintLayout:Add(oPrintNote, 0, wx.wxALL, 8);
+    if (#tPrintErrors > 0) then oPrintNote:SetLabel(table.concat(tPrintErrors, "\n")); end
+    local function fSelectPrintCategory(nIndex)
+        oPrintProfile:Clear();
+        local tCategory = tPrintCategories[nIndex + 1];
+        for nProfile, tProfile in ipairs(tCategory and tCategory.Profiles or {}) do
+            oPrintProfile:Append(tProfile.Name);
+            if (tProfile.ID == sPrintProfile) then oPrintProfile:SetSelection(nProfile - 1); end
+        end
+    end
+    for nCategory, tCategory in ipairs(tPrintCategories) do
+        for _, tProfile in ipairs(tCategory.Profiles) do
+            if (tProfile.ID == sPrintProfile) then oPrintCategory:SetSelection(nCategory - 1); end
+        end
+    end
+    if (oPrintCategory:GetSelection() < 0 and #tPrintCategories > 0) then oPrintCategory:SetSelection(0); end
+    fSelectPrintCategory(oPrintCategory:GetSelection());
+    oPrintCategory:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function() fSelectPrintCategory(oPrintCategory:GetSelection()); end);
+    oPrintProfile:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function()
+        local tCategory = tPrintCategories[oPrintCategory:GetSelection() + 1];
+        local tProfile = tCategory and tCategory.Profiles[oPrintProfile:GetSelection() + 1];
+        if (tProfile) then sPrintProfile = tProfile.ID; end
+    end);
+    dPrint:SetSizer(oPrintLayout); dPrint:Enable(sPrintSection ~= nil);
+    oForgeBook:AddPage(dPrint, "Print Profile");
+    tControls.printCategory, tControls.printProfile, tControls.printEnabled = oPrintCategory, oPrintProfile, oPrintEnabled;
+
+    dPage, oPage = page("Key Map", "Application shortcuts by context. Edit current bindings using Ctrl, Alt, Shift and a key; leave blank to unassign. Apply saves overrides only.");
+    local oKeyBook = wx.wxNotebook(dPage, wx.wxID_ANY);
+    local tKeyControls = {};
+    for _, sContext in ipairs(CFS.Keybinds.Contexts()) do
+        local dKeys = wx.wxScrolledWindow(oKeyBook, wx.wxID_ANY);
+        local oRows = wx.wxFlexGridSizer(0, 4, 8, 10); oRows:AddGrowableCol(0, 1); oRows:AddGrowableCol(2, 1);
+        tKeyControls[sContext] = {};
+        for _, sHeading in ipairs({"Action", "Default", "Current", ""}) do oRows:Add(wx.wxStaticText(dKeys, wx.wxID_ANY, sHeading), 0, wx.wxALL, 4); end
+        for _, tBinding in ipairs(CFS.Keybinds.Entries(sContext)) do
+            local oCurrent = wx.wxTextCtrl(dKeys, wx.wxID_ANY, tBinding.current);
+            local oReset = wx.wxButton(dKeys, wx.wxID_ANY, "Reset");
+            tKeyControls[sContext][tBinding.id] = oCurrent;
+            oRows:Add(wx.wxStaticText(dKeys, wx.wxID_ANY, tBinding.label), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxALL, 4);
+            oRows:Add(wx.wxStaticText(dKeys, wx.wxID_ANY, tBinding.default == "" and "Unassigned" or tBinding.default), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxALL, 4);
+            oRows:Add(oCurrent, 1, wx.wxEXPAND + wx.wxALL, 4); oRows:Add(oReset, 0, wx.wxALL, 4);
+            oReset:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function() oCurrent:ChangeValue(CFS.Keybinds.Default(sContext, tBinding.id)); end);
+        end
+        dKeys:SetSizer(oRows); dKeys:SetScrollRate(0, 12); oKeyBook:AddPage(dKeys, sContext);
+    end
+    oPage:Add(oKeyBook, 1, wx.wxEXPAND + wx.wxALL, 4);
+    tControls.keybindings = tKeyControls;
+
+    dPage, oPage = page("Grids", "Shared row colors and text editing preferences for data grids.");
+    local oDoubleClickRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local oDoubleClickText = wx.wxChoice(dPage, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize,
+        {"Select all text", "Place caret at clicked position"});
+    oDoubleClickText:SetSelection(INIFile.GetValue(FS.AppCFG, "Grids", "DoubleClickTextEditing") == "caret" and 1 or 0);
+    oDoubleClickRow:Add(wx.wxStaticText(dPage, wx.wxID_ANY, "Double-click text editing"), 1, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 16);
+    oDoubleClickRow:Add(oDoubleClickText, 0, wx.wxALIGN_CENTER_VERTICAL);
+    oPage:Add(oDoubleClickRow, 0, wx.wxEXPAND + wx.wxBOTTOM, 14);
+    tControls.doubleClickTextEditing = oDoubleClickText;
     local tGridColors = GridStyle.get();
     tControls.gridColors = {};
 
@@ -373,7 +527,7 @@ function Options.create(dParent, tContext)
                 TOMORROW_NIGHT = {text = "#cccccc", background = "#2d2d2d", comment = "#999999", keyword = "#cc99cd", string = "#7ec699"},
                 TWILIGHT = {text = "#ffffff", background = "#141414", comment = "#787878", keyword = "#f9ee9a", string = "#919e6b"},
             };
-            local tPageThemes = require("Plugins.LuaEx.inc.classes.util.Dox.Builders.HTML.Themes");
+            local tPageThemes = require("Dox.Builders.HTML.Themes");
             local oPreview = wx.wxHtmlWindow(dDocs, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(-1, 170));
             oPreview:SetMinSize(wx.wxSize(320, 170));
             oDocs:Add(oPreview, 0, wx.wxEXPAND + wx.wxTOP + wx.wxBOTTOM, 8);
@@ -384,7 +538,7 @@ function Options.create(dParent, tContext)
             @vis private
             !]]
             local function previewDocs()
-                local sTheme = Dox.THEME[tInfo.docsTheme:GetStringSelection()].value;
+                local sTheme = Dox.THEME[tInfo.docsTheme:GetStringSelection()].Value;
                 local tColors = {};
                 for sKey, sValue in tPageThemes[sTheme].css:gmatch("%-%-([%w%-]+):%s*(#[%x]+)") do tColors[sKey] = sValue; end
                 local tCode = tPrismColors[tInfo.docsPrism:GetStringSelection()];
@@ -402,6 +556,12 @@ function Options.create(dParent, tContext)
     end
     info("Game", tContext.game and FS.Game.Info, false);
     info("Card Set", tContext.cardSet and FS.CardSet.Info, true);
+    dPage, oPage = page("Manual Editor", "Choose how manual source text is displayed.");
+    tControls.manualLineNumbers = check(dPage, oPage, "Show line numbers",
+        INIFile.GetValue(FS.AppCFG, "ManualEditor", "LineNumbers") == "1");
+    if (tContext.game) then
+        oPage:Add(wx.wxStaticText(dPage, wx.wxID_ANY, "Use Appearance in the Manual Editor to open the visual appearance designer."), 0, wx.wxTOP, 12);
+    end
     local tModel = require("Windows.Editors.Common").model(tFiles);
     --[[!
     @fqxn CFS.Windows.Options.Private.Functions.select
@@ -429,11 +589,7 @@ function Options.create(dParent, tContext)
         end
     end
     oCategories:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function() select(oCategories:GetSelection() + 1); end);
-    local nInitial = 1;
-
-    for nIndex, sName in ipairs(tNames) do
-        if (sName == tContext.category) then nInitial = nIndex; end
-    end
+    local nInitial = tPageIndices[tContext.category] or tPageIndices.General;
 
     select(nInitial);
     oLayout:Add(oBody, 1, wx.wxEXPAND);
@@ -464,6 +620,13 @@ function Options.create(dParent, tContext)
     @vis private
     !]]
     local function apply()
+        local tKeyDraft = {};
+        for sContext, tBindings in pairs(tKeyControls) do
+            tKeyDraft[sContext] = {};
+            for sAction, oControl in pairs(tBindings) do tKeyDraft[sContext][sAction] = oControl:GetValue():match("^%s*(.-)%s*$"); end
+        end
+        CFS.Keybinds.Validate(tKeyDraft);
+
         for _, sKey in ipairs({"game", "card"}) do
             local tInfo = tControls[sKey];
             if (tInfo) then
@@ -499,8 +662,18 @@ function Options.create(dParent, tContext)
         end
 
         tModel.save();
+        CFS.Keybinds.Apply(tKeyDraft);
+        if (sPrintSection) then
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Profile", sPrintProfile);
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Enabled", oPrintEnabled:GetValue() and "1" or "0");
+            INIFile.SetValue(FS.AppCFG, sPrintSection, "Opacity", tostring(oPrintOpacity:GetValue()));
+            nPrintOpacity = oPrintOpacity:GetValue();
+        end
         local bAutomatic = tControls.csv:GetValue();
         INIFile.SetValue(FS.AppCFG, "Settings", "ExternalCSVChanges", bAutomatic and "automatic" or "prompt");
+        INIFile.SetValue(FS.AppCFG, "Settings", "LoadLastGame", tControls.loadLastGame:GetValue() and "1" or "0");
+        INIFile.SetValue(FS.AppCFG, "Settings", "LoadLastCardSet", tControls.loadLastCardSet:GetValue() and "1" or "0");
+        INIFile.SetValue(FS.AppCFG, "ManualEditor", "LineNumbers", tControls.manualLineNumbers:GetValue() and "1" or "0");
         WindowState.setRaiseTogether(tControls.raise:GetValue());
         if (tContext.state and tContext.cardSet) then
             for sKey, sSetting in pairs({overlay = "UtilityOverlay", horizontalCenter = "HorizontalCenterline", verticalCenter = "VerticalCenterline"}) do
@@ -521,10 +694,19 @@ function Options.create(dParent, tContext)
             tGridColors[tDefinition.key] = tControls.gridColors[tDefinition.key]:GetColour():GetAsString(wx.wxC2S_HTML_SYNTAX);
         end
 
+        INIFile.SetValue(FS.AppCFG, "Grids", "DoubleClickTextEditing", tControls.doubleClickTextEditing:GetSelection() == 1 and "caret" or "selectAll");
+        if (bMemoryKnown) then
+            INIFile.SetValue(FS.AppCFG, "Settings", "TextCacheMB", tostring(oTextCacheBudget:GetValue() * 128));
+            TextEffects.SetCacheBudget(oTextCacheBudget:GetValue() * nStepBytes);
+        end
         GridStyle.save(tGridColors);
+        local nCurrentBytes, nCurrentEntries = TextEffects.GetCacheUsage();
+        local sCurrentMemory = bMemoryKnown and string.format("Available system memory when opened: %.2f GB", nFreeBytes / 1000000000) or "Available system memory could not be determined; budget editing is unavailable.";
+        oTextCacheInfo:SetLabel(sCurrentMemory..string.format("\nEstimated retained cache: %.3f GB (%d results)", nCurrentBytes / 1000000000, nCurrentEntries));
+        oTextCacheInfo:Wrap(450);
 
         if (tContext.changed) then tContext.changed(bAutomatic, tControls.game and tControls.game.name:GetValue():match("^%s*(.-)%s*$")); end
-        require("Log").Note("Options saved.");
+        CFS.Log.Note("Options saved.");
         oStatus:Hide(); dDialog:Layout();
         return true;
     end
@@ -545,7 +727,7 @@ function Options.create(dParent, tContext)
     end
     dDialog:Connect(wx.wxID_APPLY, wx.wxEVT_COMMAND_BUTTON_CLICKED, function() protectedApply(false); end);
     dDialog:Connect(wx.wxID_OK, wx.wxEVT_COMMAND_BUTTON_CLICKED, function() protectedApply(true); end);
-    return {dialog = dDialog, categories = oCategories, pages = tPages, controls = tControls, model = tModel, apply = apply, select = select, previewGridColors = previewGridColors};
+    return {dialog = dDialog, restorePrintOpacity = restorePrintOpacity, categories = oCategories, pages = tPages, controls = tControls, model = tModel, apply = apply, select = select, previewGridColors = previewGridColors};
 end
 
 --[[!
@@ -557,7 +739,7 @@ end
 !]]
 function Options.show(dParent, tContext)
     local tWindow = Options.create(dParent, tContext);
-    tWindow.dialog:ShowModal(); tWindow.dialog:Destroy();
+    tWindow.dialog:ShowModal(); tWindow.restorePrintOpacity(); tWindow.dialog:Destroy();
 end
 
 return Options;

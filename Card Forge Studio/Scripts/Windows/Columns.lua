@@ -17,13 +17,14 @@
 !]]
 
 local wx      = require("wx");
+local CSV     = require("ProcSys.CSV");
 local Columns = {};
 
 
 --[[!
 @fqxn CFS.Windows.Columns.Functions.Show
 @pulsarlua function Columns.Show
-@desc Manages source headers. Existing drafts must be saved first; closing saves structural changes, and failures leave the dialog open.
+@desc Manages source headers, column types and detached settings drafts. Existing drafts must be saved first; closing saves changes, and failures leave the dialog open. Settings-only edits save metadata without rewriting Data.csv.
 @param wxWindow dParent Parent window.
 @param table tSession Shared Base and Final Data session.
 @note Name values remain editable, but the required Name header is protected. Script references are not rewritten.
@@ -42,33 +43,128 @@ function Columns.Show(dParent, tSession)
         tSession.save();
     end
 
-    local dDialog = wx.wxDialog(dParent, wx.wxID_ANY, "Columns", wx.wxDefaultPosition, wx.wxSize(470, 440), wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER);
-    local oLayout = wx.wxBoxSizer(wx.wxVERTICAL);
+    local tColumnTypes, sColumnsOriginal = tSession.options.onGetColumnTypes();
+    local tTypeNames = {};
+    for sType in pairs(CSV.COLUMN_TYPE) do tTypeNames[#tTypeNames + 1] = sType; end
+    table.sort(tTypeNames);
+
+    local dDialog = wx.wxDialog(dParent, wx.wxID_ANY, "Columns", wx.wxDefaultPosition, wx.wxSize(820, 800), wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER);
+    local oLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local oLeft   = wx.wxBoxSizer(wx.wxVERTICAL);
+    local oRight  = wx.wxBoxSizer(wx.wxVERTICAL);
     local oList   = wx.wxListBox(dDialog, wx.wxID_ANY);
     local oName   = wx.wxTextCtrl(dDialog, wx.wxID_ANY, "");
+    local oType   = wx.wxChoice(dDialog, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tTypeNames);
     local oActions = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local tButtons = {};
     local bChanged = false;
+    local bTypesChanged = false;
+    local bLoading = false;
+    local oSettings = wx.wxPanel(dDialog, wx.wxID_ANY);
+    local oSettingsLayout = wx.wxBoxSizer(wx.wxVERTICAL);
+    local oRequired = wx.wxCheckBox(oSettings, wx.wxID_ANY, "Error on empty");
+    local oEmptyColor = wx.wxColourPickerCtrl(oSettings, wx.wxID_ANY, wx.wxColour("#E6E6E6"));
+    local oOff = wx.wxTextCtrl(oSettings, wx.wxID_ANY, "false");
+    local oOn = wx.wxTextCtrl(oSettings, wx.wxID_ANY, "true");
+    local oNumber = wx.wxChoice(oSettings, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, {"INTEGER", "FLOAT"});
+    local oChoices = wx.wxListBox(oSettings, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(-1, 90));
+    local oChoiceText = wx.wxTextCtrl(oSettings, wx.wxID_ANY, "");
+    local oChoiceActions = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local tChoiceButtons = {};
+    local oHelp = wx.wxStaticText(oSettings, wx.wxID_ANY, "");
 
-    oLayout:Add(oList, 1, wx.wxEXPAND + wx.wxALL, 12);
-    oLayout:Add(oName, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 12);
+    local function fIconButton(oParent, nID, sIcon, sAction, sDescription)
+        local pIcons = assert(debug.getinfo(1, "S").source:match("^@(.+[/\\])")).."../../Images/Controls/";
+        local oBitmap = wx.wxBitmap(pIcons..sIcon..".png", wx.wxBITMAP_TYPE_PNG);
+        local oDisabled = wx.wxBitmap(pIcons..sIcon.."Disabled.png", wx.wxBITMAP_TYPE_PNG);
+        assert(oBitmap:IsOk() and oDisabled:IsOk(), "Cannot load control icon: "..sIcon);
+        local oButton = wx.wxBitmapButton(oParent, nID, oBitmap);
+        oButton:SetBitmapDisabled(oDisabled);
+        oButton:SetLabel(sAction); oButton:SetName(sAction); oButton:SetToolTip(sAction..": "..sDescription);
+        return oButton;
+    end
 
-    for _, sLabel in ipairs({"Add", "Rename", "Delete"}) do
-        local oButton = wx.wxButton(dDialog, wx.wxID_ANY, sLabel);
+    local tSettingGroups = {
+        {"Empty values (all except TEXT / CODE)", {{"", oRequired}, {"Empty background color", oEmptyColor}}},
+        {"Binary values (TOGGLE / CHECKLIST)", {{"Off / unchecked value", oOff}, {"On / checked value", oOn}}},
+        {"Number format (SPINNER)", {{"Number type", oNumber}}},
+        {"Choices (DROPDOWN / MULTISELECT)", {{"Choices", oChoices}, {"Choice text", oChoiceText}}},
+    };
+    local tLabels = {};
+    local nLabelWidth = 0;
+    for _, tGroup in ipairs(tSettingGroups) do
+        local oGroup = wx.wxStaticBoxSizer(wx.wxVERTICAL, oSettings, tGroup[1]);
+        local oRows = wx.wxFlexGridSizer(0, 2, 6, 8);
+        oRows:AddGrowableCol(1, 1);
+        for _, tField in ipairs(tGroup[2]) do
+            local oLabel = wx.wxStaticText(oSettings, wx.wxID_ANY, tField[1]);
+            tLabels[#tLabels + 1] = oLabel;
+            nLabelWidth = math.max(nLabelWidth, oLabel:GetBestSize():GetWidth());
+            oRows:Add(oLabel, 0, wx.wxALIGN_CENTER_VERTICAL);
+            oRows:Add(tField[2], 1, wx.wxEXPAND);
+        end
+        oGroup:Add(oRows, 0, wx.wxEXPAND + wx.wxALL, 6);
+        if (tGroup[2][1][2] == oChoices) then oGroup:Add(oChoiceActions, 0, wx.wxALIGN_RIGHT); end
+        oSettingsLayout:Add(oGroup, 0, wx.wxEXPAND + wx.wxBOTTOM, 8);
+    end
+    for _, oLabel in ipairs(tLabels) do oLabel:SetMinSize(wx.wxSize(nLabelWidth, -1)); end
+    for _, tAction in ipairs({
+        {"Add choice", "New", "Add the entered text to the choices."},
+        {"Replace choice", "Rename", "Replace the selected choice with the entered text."},
+        {"Remove choice", "Delete", "Remove the selected choice."},
+    }) do
+        local sAction = tAction[1];
+        local oButton = fIconButton(oSettings, wx.wxID_ANY, tAction[2], sAction, tAction[3]);
+        tChoiceButtons[sAction] = oButton;
+        oChoiceActions:Add(oButton, 0, wx.wxALL, 4);
+    end
+    oSettingsLayout:Add(oHelp, 0, wx.wxEXPAND + wx.wxALL, 4);
+    oSettings:SetSizer(oSettingsLayout);
+
+    oList:SetMinSize(wx.wxSize(220, -1));
+    oName:SetToolTip("Column name: enter a name to add or rename a column.");
+    oLeft:Add(oList, 1, wx.wxEXPAND + wx.wxALL, 12);
+    oLeft:Add(oName, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 12);
+    oRight:Add(wx.wxStaticText(dDialog, wx.wxID_ANY, "Column type"), 0, wx.wxLEFT + wx.wxRIGHT + wx.wxTOP, 12);
+    oRight:Add(oType, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT + wx.wxTOP, 12);
+    local oTypeHelp = wx.wxStaticText(dDialog, wx.wxID_ANY, "Changing a type leaves existing cell values unchanged.");
+    oTypeHelp:Wrap(440);
+    oRight:Add(oTypeHelp, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT + wx.wxTOP, 12);
+    oRight:Add(oSettings, 0, wx.wxEXPAND + wx.wxALL, 8);
+
+    for _, tAction in ipairs({
+        {"Add", "New", "Add a column using the entered name."},
+        {"Rename", "Rename", "Rename the selected column using the entered name."},
+        {"Delete", "Delete", "Delete the selected column and its data after confirmation."},
+    }) do
+        local sLabel = tAction[1];
+        local oButton = fIconButton(dDialog, wx.wxID_ANY, tAction[2], sLabel, tAction[3]);
 
         tButtons[sLabel] = oButton;
         oActions:Add(oButton, 0, wx.wxALL, 6);
     end
-    oLayout:Add(oActions, 0, wx.wxALIGN_CENTER + wx.wxALL, 6);
-    oLayout:Add(wx.wxStaticText(dDialog, wx.wxID_ANY, "Name is required. Update renamed column references in your scripts manually. Changes save when this window closes."), 0, wx.wxEXPAND + wx.wxALL, 12);
-    oLayout:Add(dDialog:CreateButtonSizer(wx.wxOK), 0, wx.wxALIGN_RIGHT + wx.wxALL, 12);
+    oLeft:Add(oActions, 0, wx.wxALIGN_CENTER + wx.wxALL, 6);
+    oRight:AddStretchSpacer();
+    local oCloseHelp = wx.wxStaticText(dDialog, wx.wxID_ANY, "Name is required. Update renamed column references in your scripts manually. Changes save when this window closes.");
+    oCloseHelp:Wrap(440);
+    oRight:Add(oCloseHelp, 0, wx.wxEXPAND + wx.wxALL, 12);
+    local oWindowActions = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local oSave = fIconButton(dDialog, wx.wxID_OK, "Save", "Save and close", "Save column changes and settings, then close this window.");
+    local oDiscard = fIconButton(dDialog, wx.wxID_ANY, "Discard", "Discard settings and close", "Discard settings drafts and close. Column additions, renames and deletions remain in Base Data.");
+    oWindowActions:Add(oSave, 0, wx.wxALL, 6);
+    oWindowActions:Add(oDiscard, 0, wx.wxALL, 6);
+    oRight:Add(oWindowActions, 0, wx.wxALIGN_RIGHT + wx.wxALL, 6);
+    oLayout:Add(oLeft, 1, wx.wxEXPAND);
+    oLayout:Add(oRight, 2, wx.wxEXPAND);
     dDialog:SetSizer(oLayout);
+    dDialog:SetMinSize(oLayout:GetMinSize());
     dDialog:CentreOnParent();
 
     -- Declare local helpers together so their definitions remain alphabetical.
     local close;
     local refresh;
     local run;
+    local fSettings;
 
 
     --[[!
@@ -78,8 +174,20 @@ function Columns.Show(dParent, tSession)
     !]]
     close = function()
         run(function()
+            if (bChanged or bTypesChanged) then
+                CSV.syncColumns(tSession.headers, tColumnTypes);
+                local _, sCurrent = tSession.options.onGetColumnTypes();
+                assert(sCurrent == sColumnsOriginal, "Column metadata changed while this window was open. Reopen Columns before changing types.");
+            end
             if (bChanged) then
                 tSession.save();
+                local _, sCurrent = tSession.options.onGetColumnTypes();
+                sColumnsOriginal = sCurrent;
+            end
+            if (bTypesChanged) then
+                sColumnsOriginal = tSession.options.onSaveColumnTypes(tColumnTypes, sColumnsOriginal);
+            end
+            if (bChanged) then
                 tSession.options.onReloadStructure();
             end
             dDialog:EndModal(wx.wxID_OK);
@@ -100,6 +208,47 @@ function Columns.Show(dParent, tSession)
         end
         tButtons.Rename:Enable(false);
         tButtons.Delete:Enable(false);
+        oType:SetSelection(wx.wxNOT_FOUND);
+        oType:Enable(false);
+        oSettings:Enable(false);
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Columns.Private.Functions.fSettings
+    @desc Displays the selected detached settings record; inactive type settings are retained.
+    !]]
+    fSettings = function()
+        local tColumn = tColumnTypes[oList:GetStringSelection()];
+        if (not tColumn) then return; end
+        bLoading = true;
+        local sType = tColumn.Type;
+        local bCustom = sType ~= "TEXT" and sType ~= "CODE";
+        local bBinary = sType == "TOGGLE" or sType == "CHECKLIST";
+        local bChoices = sType == "DROPDOWN" or sType == "MULTISELECT";
+        oSettings:Enable(bCustom);
+        oRequired:SetValue(tColumn.ErrorOnEmpty);
+        oEmptyColor:SetColour(wx.wxColour(tColumn.EmptyColor));
+        oOff:ChangeValue(tColumn.Off); oOn:ChangeValue(tColumn.On);
+        oOff:Enable(bBinary); oOn:Enable(bBinary);
+        oNumber:SetStringSelection(tColumn.NumberType); oNumber:Enable(sType == "SPINNER");
+        oChoices:Clear();
+        for _, sChoice in ipairs(tColumn.Choices) do oChoices:Append(sChoice); end
+        oChoices:Enable(bChoices); oChoiceText:Enable(bChoices);
+        for _, oButton in pairs(tChoiceButtons) do oButton:Enable(bChoices); end
+        local tHelp = {
+            TOGGLE = "Blank is ghosted. Right-click clears/restores off; left-click toggles populated cells.",
+            CHECKLIST = "A single checkbox. Off/on values must be distinct and nonempty.",
+            COLOR = "Cell format: R,G,B,A — four integers from 0 to 255. The popup includes Clear.",
+            IMAGE = "Paths are relative to the active resource folder, as in drawing scripts.",
+            MULTILINE = "Click a cell to edit its full text in a popup; Clear leaves it blank.",
+            MULTISELECT = 'Cell format: {"Flying", "Fast"}. Clear leaves the source cell blank.',
+            SPINNER = "Blank is distinct from zero. No value is inserted until you apply an edit.",
+            DROPDOWN = "The blank entry clears the source cell.",
+        };
+        oHelp:SetLabel(tHelp[sType] or "No custom settings for this type.");
+        oHelp:Wrap(440);
+        bLoading = false;
+        dDialog:Layout();
     end
 
 
@@ -124,6 +273,73 @@ function Columns.Show(dParent, tSession)
         oName:SetValue(sHeader);
         tButtons.Rename:Enable(bEditable);
         tButtons.Delete:Enable(bEditable);
+        oType:Enable(sHeader ~= "");
+        if (sHeader ~= "") then oType:SetStringSelection(tColumnTypes[sHeader].Type); fSettings(); end
+    end);
+
+    oType:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, function()
+        local sHeader = oList:GetStringSelection();
+        if (sHeader == "") then return; end
+        local sType = oType:GetStringSelection();
+        if (tColumnTypes[sHeader].Type ~= sType) then
+            tColumnTypes[sHeader].Type = sType;
+            bTypesChanged = true;
+            fSettings();
+        end
+    end);
+
+    for _, tField in ipairs({{oOff, "Off"}, {oOn, "On"}}) do
+        local oControl, sKey = tField[1], tField[2];
+        oControl:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED, function()
+            if (bLoading) then return; end
+            local tColumn = tColumnTypes[oList:GetStringSelection()];
+            if (tColumn) then tColumn[sKey] = oControl:GetValue(); bTypesChanged = true; end
+        end);
+    end
+    oRequired:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED, function()
+        if (bLoading) then return; end
+        local tColumn = tColumnTypes[oList:GetStringSelection()];
+        if (tColumn) then tColumn.ErrorOnEmpty = oRequired:GetValue(); bTypesChanged = true; end
+    end);
+    oNumber:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, function()
+        if (bLoading) then return; end
+        local tColumn = tColumnTypes[oList:GetStringSelection()];
+        if (tColumn) then tColumn.NumberType = oNumber:GetStringSelection(); bTypesChanged = true; end
+    end);
+    oEmptyColor:Connect(wx.wxEVT_COMMAND_COLOURPICKER_CHANGED, function()
+        if (bLoading) then return; end
+        local tColumn = tColumnTypes[oList:GetStringSelection()];
+        if (tColumn) then
+            local oColor = oEmptyColor:GetColour();
+            tColumn.EmptyColor = string.format("#%02X%02X%02X", oColor:Red(), oColor:Green(), oColor:Blue());
+            bTypesChanged = true;
+        end
+    end);
+    oChoices:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function() oChoiceText:ChangeValue(oChoices:GetStringSelection()); end);
+    for sAction, oButton in pairs(tChoiceButtons) do
+        oButton:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+            run(function()
+                local tColumn = tColumnTypes[oList:GetStringSelection()];
+                if (not tColumn) then return; end
+                local nIndex, sChoice = oChoices:GetSelection() + 1, oChoiceText:GetValue();
+                if (sAction ~= "Add choice") then assert(nIndex > 0, "Select a choice first."); end
+                if (sAction == "Remove choice") then table.remove(tColumn.Choices, nIndex);
+                else
+                    assert(sChoice ~= "", "Blank is reserved for clearing the cell.");
+                    for nOther, sOther in ipairs(tColumn.Choices) do
+                        assert(sOther ~= sChoice or (sAction == "Replace choice" and nOther == nIndex), "Choices must be distinct.");
+                    end
+                    tColumn.Choices[sAction == "Add choice" and #tColumn.Choices + 1 or nIndex] = sChoice;
+                end
+                bTypesChanged = true; fSettings();
+            end);
+        end);
+    end
+    oDiscard:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+        if (bChanged) then
+            wx.wxMessageBox("Settings drafts will be discarded. Unsaved column additions, renames, or deletions remain in Base Data; save or reload them there.", "Columns", wx.wxOK + wx.wxICON_INFORMATION, dDialog);
+        end
+        dDialog:EndModal(wx.wxID_CANCEL);
     end);
 
     for _, sAction in ipairs({"Add", "Rename", "Delete"}) do
@@ -138,6 +354,14 @@ function Columns.Show(dParent, tSession)
                     return;
                 end
                 tSession.changeColumn(sOperation:lower(), sOperation == "Add" and sNew or sHeader, sNew);
+                if (sOperation == "Add") then
+                    tColumnTypes[sNew] = CSV.syncColumns({sNew}, {})[sNew];
+                elseif (sOperation == "Rename" and sNew ~= sHeader) then
+                    tColumnTypes[sNew] = tColumnTypes[sHeader];
+                    tColumnTypes[sHeader] = nil;
+                elseif (sOperation == "Delete") then
+                    tColumnTypes[sHeader] = nil;
+                end
                 bChanged = true;
                 refresh();
             end);

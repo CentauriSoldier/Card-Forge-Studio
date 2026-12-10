@@ -1,0 +1,74 @@
+name: Build experimental Mac launcher
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/mac-build]
+    paths:
+      - 'dev/Launcher Source/MAC/**'
+      - '.github/workflows/build-mac.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      # Generated snapshot of local WX Builder sources, held in an unpublished draft.
+      # Refresh the archive and these values together when the native sources change.
+      SOURCE_RELEASE: '476931554'
+      SOURCE_SHA256: '5de3746e6bef9b5a56c160d065210899f8da3e086f0202101143bcc435385b3a'
+      GH_TOKEN: ${{ github.token }}
+      CMAKE_BUILD_PARALLEL_LEVEL: '3'
+    steps:
+      - name: Fetch only the approved Mac build sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git sparse-checkout init --no-cone
+          git sparse-checkout set --no-cone '/dev/Launcher Source/MAC/'
+          git fetch --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Download and verify the exact native source snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="repos/$GITHUB_REPOSITORY/releases/$SOURCE_RELEASE"
+          test "$(gh api "$release" --jq .draft)" = true
+          asset=$(gh api "$release" --jq '.assets[] | select(.name == "Native-Sources.tar.gz") | .id')
+          test -n "$asset"
+          gh api -H 'Accept: application/octet-stream' \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/Native-Sources.tar.gz"
+          printf '%s  %s\n' "$SOURCE_SHA256" "$RUNNER_TEMP/Native-Sources.tar.gz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/WX-Builder"
+          tar -xzf "$RUNNER_TEMP/Native-Sources.tar.gz" -C "$RUNNER_TEMP/WX-Builder"
+
+      - name: Compile universal launcher and runtime without running the app
+        id: compile
+        shell: bash
+        run: |
+          bash 'dev/Launcher Source/MAC/build.sh' "$RUNNER_TEMP/WX-Builder" --stage-only
+
+      - name: Retain experimental package in the unpublished draft
+        shell: bash
+        env:
+          BUILD_ARCHIVE: ${{ steps.compile.outputs.archive }}
+        run: |
+          set -euo pipefail
+          release="repos/$GITHUB_REPOSITORY/releases/$SOURCE_RELEASE"
+          test "$(gh api "$release" --jq .draft)" = true
+          tag=$(gh api "$release" --jq .tag_name)
+          output="$RUNNER_TEMP/Card-Forge-Studio-MAC-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar.gz"
+          cp "$BUILD_ARCHIVE" "$output"
+          shasum -a 256 "$output" > "$output.sha256"
+          gh release upload "$tag" "$output" "$output.sha256" --repo "$GITHUB_REPOSITORY"
+          printf '%s\n' 'Mac universal build compiled and packaged. Application was NOT launched or runtime-tested.' >> "$GITHUB_STEP_SUMMARY"

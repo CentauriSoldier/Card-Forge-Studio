@@ -43,6 +43,7 @@ function EnvironmentReference.create(dParent)
         INIFile.SetValue(FS.AppCFG, "EnvironmentReference", "DividerPosition", tostring(oSplitter:GetSashPosition()));
         oEvent:Skip();
     end);
+    Autocomplete.Watch(dWindow);
     local tItems, tDocs = {}, {};
     local sPrevious;
     local function describe()

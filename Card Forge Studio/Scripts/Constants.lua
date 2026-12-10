@@ -51,22 +51,36 @@ constant("_Fonts",        pRoot.."/Fonts");
 --[[!
 @fqxn CFS.Constants._Bin
 @pulsarlua string _Bin
-@desc Path to bundled runtime binaries.
+@desc Path to the runtime binaries selected by the launcher.
 !]]
-constant("_Bin",          pRoot.."/Bin");
+local pBin = assert(package.cpath:match("^([^;]+)/%?%.[^/;]+;"), "Launcher native-module path is invalid.");
+constant("_Bin",          pBin);
 --[[!
 @fqxn CFS.Constants._ExeFolder
 @pulsarlua string _ExeFolder
 @desc Application installation folder supplied by the launcher.
 !]]
 constant("_ExeFolder",    pRoot);
--- Documentation has not been migrated; use the existing archive read-only.
+-- Bundled documentation assets live with the application.
 --[[!
 @fqxn CFS.Constants._Docs
 @pulsarlua string _Docs
-@desc Path to retained archived documentation assets, including licenses and templates; distinct from the current Docs output folder.
+@desc Path to bundled application documentation and supporting assets.
 !]]
-constant("_Docs",         pRoot.."/CFS Archive/Docs");
+constant("_Docs",         pRoot.."/Docs");
+
+--[[!
+@fqxn CFS.Constants._Tutorials
+@pulsarlua string _Tutorials
+@desc Path to the bundled static tutorial website.
+!]]
+constant("_Tutorials",    _Docs.."/Tutorials");
+--[[!
+@fqxn CFS.Constants._TutorialsSRC
+@pulsarlua string _TutorialsSRC
+@desc Path to the tutorial Markdown sources, ordered metadata and HTML template.
+!]]
+constant("_TutorialsSRC", _Tutorials.."/SRC");
 
 local nTimerID = 99;
 --[[!
@@ -151,7 +165,7 @@ assert(hLicense:close());
 --[[!
 @fqxn CFS.Constants.LICENSE
 @pulsarlua string LICENSE
-@desc Bundled license text loaded from the archived documentation Licenses folder.
+@desc Bundled license text loaded from the application documentation Licenses folder.
 !]]
 constant("LICENSE", sLicense);
 
@@ -351,16 +365,16 @@ constant("FILESPEC_CARDSET_INFO",           BuildFileSpecTable("Info",          
 !]]
 constant("FILESPEC_CARDSET_ROWPROC",        BuildFileSpecTable("RowProc",       "lua"));
 --[[!
-@fqxn CFS.Constants.FILESPEC_CARDSET_CODECOLUMMS
-@pulsarlua table FILESPEC_CARDSET_CODECOLUMMS
-@desc Card-set code-column definitions file specification. Its fields are read-only; the exported constant spelling is preserved.
-@field string Ext Extension without its leading dot. Value: txt.
-@field string Extension Alias of Ext. Value: txt.
-@field string Filename Alias of Name. Value: CodeColumns.
-@field string Full Filename including extension. Value: CodeColumns.txt.
-@field string Name Filename without extension. Value: CodeColumns.
+@fqxn CFS.Constants.FILESPEC_CARDSET_COLUMNS
+@pulsarlua table FILESPEC_CARDSET_COLUMNS
+@desc Card-set column definitions file specification. Its fields are read-only.
+@field string Ext Extension without its leading dot. Value: csv.
+@field string Extension Alias of Ext. Value: csv.
+@field string Filename Alias of Name. Value: Columns.
+@field string Full Filename including extension. Value: Columns.csv.
+@field string Name Filename without extension. Value: Columns.
 !]]
-constant("FILESPEC_CARDSET_CODECOLUMMS",    BuildFileSpecTable("CodeColumns",   "txt"));
+constant("FILESPEC_CARDSET_COLUMNS",        BuildFileSpecTable("Columns",       "csv"));
 --[[!
 @fqxn CFS.Constants.FILESPEC_GAME_CFG
 @pulsarlua table FILESPEC_GAME_CFG

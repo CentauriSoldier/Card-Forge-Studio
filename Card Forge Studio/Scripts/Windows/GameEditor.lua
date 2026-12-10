@@ -40,6 +40,7 @@ end
 @param any nFlags Flags.
 !]]
 local function names(pFolder, nFlags)
+    if (not wx.wxDirExists(pFolder)) then return {}; end
     local oFolder = wx.wxDir(pFolder);
     assert(oFolder:IsOpened(), "Could not read source folder: "..pFolder);
     local tNames = {};
@@ -63,7 +64,10 @@ end
 function GameEditor.files(pScripts, pEnvironment, pConfig)
     local tFiles = {};
     for nGroup, tRoot in ipairs({{name = "ENV", path = pEnvironment}, {name = "CFG", path = pConfig}}) do
-        tFiles[#tFiles + 1] = {name = tRoot.name..".lua", path = pScripts.."/"..tRoot.name..".lua", kind = "lua", group = nGroup};
+        local pMain = pScripts.."/"..tRoot.name..".lua";
+        if (wx.wxFileExists(pMain)) then
+            tFiles[#tFiles + 1] = {name = tRoot.name..".lua", path = pMain, kind = "lua", group = nGroup};
+        end
         local tPending = {{path = tRoot.path, relative = ""}};
         while (#tPending > 0) do
             local tFolder = table.remove(tPending);
@@ -115,6 +119,8 @@ end
 function GameEditor.create(dParent, pScripts, pEnvironment, pConfig, tOptions)
     tOptions = tOptions or {};
     tOptions.groups = {"Environment", "Config"};
+    tOptions.liveFiles = true;
+    tOptions.listFiles = function() return GameEditor.files(pScripts, pEnvironment, pConfig); end;
     --[[!
     @fqxn CFS.Windows.GameEditor.Private.Functions.tOptions_newFile
     @desc Prompts for a filename in the selected ENV/CFG root and validates its location and extension.
@@ -131,6 +137,59 @@ function GameEditor.create(dParent, pScripts, pEnvironment, pConfig, tOptions)
     end
     tOptions.windowState = "GameEditor";
     tOptions.savedMessage = "Game source saved.";
-    return Common.create(dParent, GameEditor.files(pScripts, pEnvironment, pConfig), "Game Source Editor", tOptions);
+    -- These roots are supplied by Main from FS.Game, not reconstructed here.
+    local oFolders = CFS.LiveFolderRepo();
+    local oTimer;
+    local fOnClose = tOptions.onClose;
+    tOptions.onClose = function()
+        if (oTimer) then oTimer:Stop(); oTimer:delete(); oTimer = nil; end
+        oFolders.Reset();
+        if (fOnClose) then fOnClose(); end
+    end;
+    local tEditor = Common.create(dParent, GameEditor.files(pScripts, pEnvironment, pConfig), "Game Source Editor", tOptions);
+    local bPending = true;
+    local bKeepDeleted = require("Windows.EditorSettings").get().keepDeletedFiles;
+    local bBusy = false;
+    local sLastError;
+    local function changed() bPending = true; end
+    local function supported(pFile)
+        local sExtension = pFile:match("%.([^%.]+)$"); sExtension = sExtension and sExtension:lower();
+        return sExtension == "lua" or sExtension == "ini" or sExtension == "txt";
+    end
+    for _, tRoot in ipairs({{id = "ENV", path = pEnvironment}, {id = "CFG", path = pConfig}}) do
+        oFolders.Add(tRoot.id, tRoot.path, PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL, {
+            Recursive = true, IncludeDirectories = false, Filter = supported,
+        }, changed);
+    end
+    oFolders.Add("root", pScripts, PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL, {
+        IncludeDirectories = false,
+        Filter = function(pFile)
+            local sName = pFile:gsub("\\", "/"):match("([^/]+)$"):lower();
+            return sName == "env.lua" or sName == "cfg.lua";
+        end,
+    }, changed);
+    -- Poll on the window's timer so tab updates run together, and failed reads
+    -- can retry without throwing away drafts or waiting for another disk change.
+    oTimer = wx.wxTimer(tEditor.frame, wx.wxNewId());
+    tEditor.frame:Connect(oTimer:GetId(), wx.wxEVT_TIMER, function()
+        if (bBusy) then return; end
+        bBusy = true;
+        local bOK, sError = pcall(function()
+            local bKeep = require("Windows.EditorSettings").get().keepDeletedFiles;
+            if (bKeep ~= bKeepDeleted) then bPending = true; bKeepDeleted = bKeep; end
+            for _, sID in ipairs(oFolders.GetIDs()) do
+                local bScanned, sScanError = oFolders.Poll(sID);
+                assert(bScanned, sScanError);
+            end
+            if (bPending) then
+                bPending = tEditor.refreshFiles(GameEditor.files(pScripts, pEnvironment, pConfig)) == false;
+            end
+        end);
+        bBusy = false;
+        if (not bOK and sError ~= sLastError) then CFS.Log.Error(sError); end
+        sLastError = not bOK and sError or nil;
+    end);
+    assert(oTimer:Start(PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL), "Cannot start source-folder monitoring.");
+    return tEditor;
 end
 return GameEditor;

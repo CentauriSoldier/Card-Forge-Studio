@@ -51,7 +51,9 @@ function EditorOptions.create(dParent)
     local function block(sName)
         dBody = wx.wxScrolledWindow(dPages, wx.wxID_ANY); dBody:SetScrollRate(0, 12);
         oBody = wx.wxBoxSizer(wx.wxVERTICAL); dBody:SetSizer(oBody);
-        tPages[#tPages + 1] = dBody; oCategories:Append(sName);
+        local nIndex = 1;
+        while (nIndex <= #tPages and oCategories:GetString(nIndex - 1):lower() < sName:lower()) do nIndex = nIndex + 1; end
+        table.insert(tPages, nIndex, dBody); oCategories:Insert(sName, nIndex - 1);
         oPages:Add(dBody, 1, wx.wxEXPAND); dBody:Hide();
         local oBox = wx.wxStaticBox(dBody, wx.wxID_ANY, sName);
         local oBlock = wx.wxStaticBoxSizer(oBox, wx.wxVERTICAL);
@@ -85,7 +87,10 @@ function EditorOptions.create(dParent)
         oRow:Add(oControl, 0, wx.wxALIGN_CENTER_VERTICAL);
         oBlock:Add(oRow, 0, wx.wxEXPAND + wx.wxALL, 6);
     end
-    local oBlock = block("Indentation");
+    local tBindingKeys = {};
+    local oBlock = block("Bindings");
+    oBlock:Add(wx.wxStaticText(dBody, wx.wxID_ANY, "Keyboard bindings are in Card Forge Studio Options > Key Map > Script Editor."), 0, wx.wxALL, 6);
+    oBlock = block("Indentation");
     tControls.useTabs = wx.wxChoice(dBody, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, {"Soft tabs (spaces)", "Hard tabs (tab characters)"});
     tControls.useTabs:SetSelection(tState.useTabs and 1 or 0); row(oBlock, "Indent with", tControls.useTabs);
     tControls.tabWidth = wx.wxSpinCtrl(dBody, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxSize(90, -1), wx.wxSP_ARROW_KEYS, 1, 8, tState.tabWidth);
@@ -142,6 +147,17 @@ function EditorOptions.create(dParent)
     end
     tControls.autocompleteUseEditorFontSize:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED, enableSuggestionFonts);
     enableSuggestionFonts();
+    oBlock = block("Hover Documentation");
+    check(oBlock, "hoverEnabled", "Show documentation when hovering over a documented name");
+    check(oBlock, "hoverAliases", "Track simple local aliases for hover documentation");
+    tControls.hoverDelay = wx.wxSpinCtrl(dBody, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxSize(90, -1), wx.wxSP_ARROW_KEYS, 100, 5000, tState.hoverDelay);
+    row(oBlock, "Hover delay (milliseconds)", tControls.hoverDelay);
+    local function enableHoverDelay()
+        tControls.hoverDelay:Enable(tControls.hoverEnabled:GetValue());
+        tControls.hoverAliases:Enable(tControls.hoverEnabled:GetValue());
+    end
+    tControls.hoverEnabled:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED, enableHoverDelay);
+    enableHoverDelay();
     oBlock = block("Environment Reference");
     check(oBlock, "referenceUseEditorFontSize", "Use editor font size for the list and description");
     for _, tDefinition in ipairs({{"referenceListFontSize", "Variable list font size"}, {"referenceDescriptionFontSize", "Description font size"}}) do
@@ -156,6 +172,8 @@ function EditorOptions.create(dParent)
     tControls.referenceUseEditorFontSize:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED, enableReferenceFonts);
     enableReferenceFonts();
     oBlock = block("Saving");
+    check(oBlock, "autoCloseCodeColumnEditor", "Auto close code column editor on save");
+    check(oBlock, "keepDeletedFiles", "Keep deleted files open for recovery (off discards their tabs and unsaved text)");
     check(oBlock, "trimTrailing", "Remove trailing spaces and tabs on Save");
     check(oBlock, "finalNewline", "Ensure a final newline on Save");
     for _, dPage in ipairs(tPages) do dPage:Layout(); dPage:FitInside(); end
@@ -187,6 +205,9 @@ function EditorOptions.create(dParent)
             if (tColorKeys[sKey]) then
                 local oColor = oControl:GetColour();
                 tValues[sKey] = oColor:Red() * 65536 + oColor:Green() * 256 + oColor:Blue();
+            elseif (tBindingKeys[sKey]) then
+                local sModifiers = tBindingKeys[sKey];
+                tValues[sKey], tValues[sModifiers] = tState[sKey], tState[sModifiers];
             elseif (sKey == "useTabs") then tValues[sKey] = tControls[sKey]:GetSelection() == 1;
             elseif (sKey == "theme") then tValues[sKey] = tControls[sKey]:GetSelection();
             elseif (sKey == "size") then tValues[sKey] = tonumber(tControls[sKey]:GetStringSelection());

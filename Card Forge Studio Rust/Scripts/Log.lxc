@@ -1,0 +1,299 @@
+-- Ported from the archived Log class. The service owns disk and memory;
+-- Windows.Log only displays the entries published here.
+-- TODO Add explicit log sessions and window controls to browse, delete, and
+-- export sessions. Display only the current session by default.
+--[[!
+@fqxn CFS.Classes.Log
+@desc
+<section aria-label="Log overview">
+<div style="padding:1.6rem;border:1px solid var(--border);border-radius:16px;background:linear-gradient(135deg,var(--surface-raised),var(--surface));margin-bottom:1.5rem"><p style="margin:0;color:var(--accent);font-weight:700;letter-spacing:.08em">CARD FORGE STUDIO · OVERVIEW</p><h2 style="margin:.5rem 0">Log</h2><p style="font-size:1.15rem;margin:0">Logging records Studio activity and preserves useful context when something goes wrong.</p></div>
+<h3>How it fits into your work</h3><p>Messages are retained in memory and written to disk. The log window presents readable cards with individual and whole-log copying.</p>
+<h3>Follow the handoffs</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:1rem;margin:1rem 0">
+<article style="padding:1.2rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-raised);min-width:0"><h3 style="margin:0 0 .6rem;color:var(--accent)">A record you can return to</h3><p style="margin:0">The log keeps records for inspection and provides them to the Log window. Instead of relying on a message that disappears, you can review what was reported and copy a record or the visible log when investigating a problem.</p></article>
+<article style="padding:1.2rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-raised);min-width:0"><h3 style="margin:0 0 .6rem;color:var(--accent)">Reporting is different from recovery</h3><p style="margin:0">The Errors service can route a failure into logging, and the window presents that information. Recording a failure does not undo an edit or retry a save. The operation that failed still decides whether to stop, preserve a draft, or offer another attempt.</p></article>
+</div>
+<h3>Explore the connected parts</h3><p>These topics explain the nearby pieces of the workflow. Follow a card to see the part it plays.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem;margin:1rem 0">
+<article style="padding:1.2rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-raised);min-width:0"><h3 style="margin:0 0 .6rem;color:var(--accent)"><a href="#CFS.Windows.Log">Log</a></h3><p style="margin:0">The log window displays recorded messages as readable cards.</p></article>
+<article style="padding:1.2rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-raised);min-width:0"><h3 style="margin:0 0 .6rem;color:var(--accent)"><a href="#CFS.Modules.Errors">Errors</a></h3><p style="margin:0">Error reporting gives services a shared way to record failures without opening modal windows.</p></article>
+<article style="padding:1.2rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-raised);min-width:0"><h3 style="margin:0 0 .6rem;color:var(--accent)"><a href="#CFS.Modules.ProcSys">Processing System</a></h3><p style="margin:0">ProcSys keeps project files, card values, and the preview working together as you edit.</p></article>
+</div>
+<aside style="padding:1rem 1.2rem;border-left:4px solid var(--accent);background:var(--surface);border-radius:0 10px 10px 0;margin:1.5rem 0"><strong>Good to know</strong><p style="margin:.4rem 0 0">The service records messages and the window displays them. Copying a message does not alter the disk log.</p></aside>
+<p style="color:var(--muted)">Ready for the details? The child entries in the navigation describe individual methods, inputs, and results.</p>
+</section>
+!]]
+namespace CFS
+{
+    class Log : LuaEx.Classes.BaseLog
+    {
+        private static _tEntries = {};
+        private static _tListeners = {};
+        private static _tHandles = setmetatable({}, {__mode = "k"});
+        private static _nNextEntry = 1;
+        private static _nGeneration = 1;
+        private static _sSpacer = "\r\n\r\n";
+
+        --[[!
+        @fqxn CFS.Classes.Log.Private.Functions.DateTime
+        @desc Formats the current local date and time for log records.
+        @vis private
+        !]]
+        private static DateTime()
+        {
+            return os.date("%Y-%m-%d @ %H:%M:%S");
+        }
+
+        --[[!
+        @fqxn CFS.Classes.Log.Private.Functions.Notify
+        @desc Notifies subscribers that the in-memory log entries changed.
+        @vis private
+        !]]
+        private static Notify()
+        {
+            for _, fListener in ipairs(Log._tListeners) do
+                fListener();
+            end
+        }
+
+        --[[!
+        @fqxn CFS.Classes.Log.Private.Functions.LogIt
+        @desc Appends formatted text to the disk log, stores an in-memory entry, and notifies listeners. The skip-write argument is retained but disk writing is unconditional.
+        @param any vMessage Message.
+        @param any vLevel Level.
+        @param any bSkipWrite Skip write.
+        @param table|nil tParent Optional parent entry.
+        @return table tEntry Recorded entry.
+        @vis private
+        !]]
+        private static LogIt(vMessage, vLevel, bSkipWrite, tParent)
+        {
+            local tParentInfo = tParent and Log._tHandles[tParent];
+            assert(tParent == nil or tParentInfo, "Log parent must be an entry returned by this logger.");
+            -- A cleared parent must not hide subsequent messages from an active job.
+            if (tParentInfo and tParentInfo.generation ~= Log._nGeneration) then
+                tParent, tParentInfo = nil, nil;
+            end
+            local nID = Log._nNextEntry;
+            local nDepth = tParentInfo and tParentInfo.depth + 1 or 0;
+            local sMessage  = rawtype(vMessage) == "string" and tostring(vMessage) or "";
+            local sLevel    = rawtype(vLevel) == "string" and vLevel or "NOTE";
+            local sTime     = Log.DateTime();
+            local sDisplay  = sMessage:gsub("\t", "\r\n"):gsub("stack traceback:", "\r\nstack traceback:\r\n");
+            local sRelation = " [Entry "..nID..(tParentInfo and ", parent "..tParentInfo.id or "").."]";
+            local sIndent = string.rep("  ", nDepth);
+            local sRecord = sIndent.."["..sLevel.." > "..sTime.."]"..sRelation.."\r\n"
+                ..sIndent..sDisplay:gsub("\r\n", "\r\n"..sIndent)..Log._sSpacer;
+
+            -- Keep the current file/memory synchronization: Debug is persisted too.
+            -- The archived Debug method requested display-only messages with bSkipWrite.
+            local hFile = assert(io.open((assert(_AppDataLocal).."/log.log"), "a"), "Cannot open application log.");
+            assert(hFile:write(sRecord));
+            assert(hFile:close(), "Cannot close application log.");
+
+            local tEntry = {
+                level       = sLevel,
+                timestamp   = sTime,
+                message     = sDisplay,
+            };
+            local tEntries = Log._tEntries;
+            if (tParent) then
+                tParent.subentries = tParent.subentries or {};
+                tEntries = tParent.subentries;
+            end
+            tEntries[#tEntries + 1] = tEntry;
+            Log._tHandles[tEntry] = {id = nID, depth = nDepth, generation = Log._nGeneration};
+            Log._nNextEntry = nID + 1;
+            Log.Notify();
+            return tEntry;
+        }
+
+        --STATIC PUBLIC
+        --[[!
+        @fqxn CFS.Classes.Log.Methods.Update
+        @pulsarlua function Log.Update
+        @desc Updates an entry without replacing its subentries. Appends the update to disk and refreshes subscribers. A cleared entry becomes a new top-level entry.
+        @param table tEntry Entry returned by this logger.
+        @param string sMessage Replacement message.
+        @param string|nil sLevel Replacement level; defaults to the entry's current level.
+        @return table tEntry Updated or newly recorded entry.
+        !]]
+        public static Update(tEntry, sMessage, sLevel)
+        {
+            local tInfo = Log._tHandles[tEntry];
+            assert(tInfo, "Log entry must be an entry returned by this logger.");
+            assert(rawtype(sMessage) == "string", "Log update message must be a string.");
+            sLevel = sLevel or tEntry.level;
+            assert(sLevel == "NOTE" or sLevel == "WARNING" or sLevel == "ERROR" or sLevel == "DEBUG", "Invalid log update level.");
+            if (tInfo.generation ~= Log._nGeneration) then return Log.LogIt(sMessage, sLevel); end
+            local sTime = Log.DateTime();
+            local sDisplay = sMessage:gsub("\t", "\r\n"):gsub("stack traceback:", "\r\nstack traceback:\r\n");
+            local sIndent = string.rep("  ", tInfo.depth);
+            local sRecord = sIndent.."["..sLevel.." > "..sTime.."] [Entry "..tInfo.id..", update]\r\n"
+                ..sIndent..sDisplay:gsub("\r\n", "\r\n"..sIndent)..Log._sSpacer;
+            local hFile = assert(io.open((assert(_AppDataLocal).."/log.log"), "a"), "Cannot open application log.");
+            assert(hFile:write(sRecord));
+            assert(hFile:close(), "Cannot close application log.");
+            tEntry.message, tEntry.level, tEntry.timestamp = sDisplay, sLevel, sTime;
+            Log.Notify();
+            return tEntry;
+        }
+
+                --[[!
+                @fqxn CFS.Classes.Log.Methods.ClearFile
+                @pulsarlua function Log.ClearFile
+                @desc Truncates the disk log without changing the in-memory entries.
+                !]]
+        public static ClearFile()
+        {
+            local hFile = assert(io.open((assert(_AppDataLocal).."/log.log"), "w"));
+            assert(hFile:close(), "Cannot close cleared log file.");
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.ClearWindow
+                @pulsarlua function Log.ClearWindow
+                @desc Clears in-memory entries and notifies listeners without truncating the disk log.
+                !]]
+        public static ClearWindow()
+        {
+            Log._tEntries = {};
+            Log._nGeneration = Log._nGeneration + 1;
+            Log.Notify();
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.Debug
+                @pulsarlua function Log.Debug
+                @param table|nil tParent Entry returned by this logger; omit for a top-level message. After ClearWindow, a cleared parent produces a new top-level entry.
+                @return table tEntry Entry handle; may be passed as the parent of another message.
+                @desc Records a DEBUG entry in both disk and memory; the retained skip-write request is not applied by LogIt.
+                @param any sMessage Message.
+                !]]
+        public static Debug(sMessage, tParent)
+        {
+            return Log.LogIt(sMessage, "DEBUG", true, tParent);
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.Error
+                @pulsarlua function Log.Error
+                @param table|nil tParent Entry returned by this logger; omit for a top-level message. After ClearWindow, a cleared parent produces a new top-level entry.
+                @return table tEntry Entry handle; may be passed as the parent of another message.
+                @desc Records an ERROR entry in disk and memory.
+                @param any sMessage Message.
+                !]]
+        public static Error(sMessage, tParent)
+        {
+            return Log.LogIt(sMessage, "ERROR", nil, tParent);
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.Note
+                @pulsarlua function Log.Note
+                @param table|nil tParent Entry returned by this logger; omit for a top-level message. After ClearWindow, a cleared parent produces a new top-level entry.
+                @return table tEntry Entry handle; may be passed as the parent of another message.
+                @desc Records a NOTE entry in disk and memory.
+                @param any sMessage Message.
+                !]]
+        public static Note(sMessage, tParent)
+        {
+            return Log.LogIt(sMessage, "NOTE", nil, tParent);
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.OnShutdown
+                @pulsarlua function Log.OnShutdown
+                @desc Retained shutdown hook; currently performs no operation.
+                !]]
+        public static OnShutdown()
+        {
+            -- TODO Restore archived log-window geometry/visibility persistence using WX.
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.OnStartup
+                @pulsarlua function Log.OnStartup
+                @desc Retained startup hook; currently performs no operation.
+                !]]
+        public static OnStartup()
+        {
+            -- TODO Restore archived log-window geometry/visibility from application configuration.
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.Show
+                @pulsarlua function Log.Show
+                @desc Shows the native log window.
+                !]]
+        public static Show()
+        {
+            require("Windows.Log").Show();
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.GetEntries
+                @pulsarlua function Log.GetEntries
+                @desc Returns the live top-level log-entry array. Entries may contain an ordered subentries array.
+                !]]
+        public static GetEntries()
+        {
+            return Log._tEntries;
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.GetEntryCount
+                @pulsarlua function Log.GetEntryCount
+                @desc Returns the number of top-level in-memory log entries; subentries do not increment this count.
+                !]]
+        public static GetEntryCount()
+        {
+            return #Log._tEntries;
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.subscribe
+                @pulsarlua function Log.subscribe
+                @desc Registers a callback for changes to in-memory entries.
+                @param any fListener Listener.
+                !]]
+        public static subscribe(fListener)
+        {
+            assert(rawtype(fListener) == "function", "Log.subscribe requires a function.");
+            Log._tListeners[#Log._tListeners + 1] = fListener;
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.ClearLog
+                @pulsarlua function Log.ClearLog
+                @desc Clears both disk and memory logs.
+                !]]
+        public static ClearLog()
+        {
+            Log.ClearFile();
+            Log.ClearWindow();
+        }
+
+        --[[!
+                @fqxn CFS.Classes.Log.Methods.Warning
+                @pulsarlua function Log.Warning
+                @param table|nil tParent Entry returned by this logger; omit for a top-level message. After ClearWindow, a cleared parent produces a new top-level entry.
+                @return table tEntry Entry handle; may be passed as the parent of another message.
+                @desc Records a WARNING entry in disk and memory.
+                @param any sMessage Message.
+                !]]
+        public static Warning(sMessage, tParent)
+        {
+            return Log.LogIt(sMessage, "WARNING", nil, tParent);
+        }
+
+        --PRIVATE
+                --[[!
+                @fqxn CFS.Classes.Log.Private.Functions.Log
+                @desc Private class constructor; the logging service exposes static operations.
+                @vis private
+                !]]
+        private Log()
+        {
+
+        }
+    }
+}
