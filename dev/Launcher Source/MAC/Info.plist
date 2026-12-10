@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Card Forge Studio</string>
+    <key>CFBundleDisplayName</key><string>Card Forge Studio</string>
+    <key>CFBundleIdentifier</key><string>studio.cardforge.studio</string>
+    <key>CFBundleExecutable</key><string>Card Forge Studio</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.0.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>CFSBuildStatus</key><string>Experimental; not runtime-tested</string>
+</dict>
+</plist>

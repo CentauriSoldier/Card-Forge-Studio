@@ -45,6 +45,8 @@ These 17 rules were approved by the user for all interactions. Preserve their nu
 
 21. **Do not add dependencies without my explicit permission.** Before adding any dependency, identify it, explain why it is needed, and obtain my explicit approval. This includes libraries, packages, frameworks, external programs, native components, build tools, and their additional dependencies. Permission to implement a feature does not authorize adding dependencies.
 
+22. **Do not make any changes on GitHub without my explicit permission.** This includes creating, modifying or deleting branches, pushing commits, uploading files or assets, creating releases or drafts, changing settings or workflows, and starting GitHub Actions runs. Permission to edit local files, build software or use a runner does not authorize changes to my GitHub repositories. Obtain explicit permission for the specific GitHub action and its target before proceeding.
+
 ## Technical Notes
 
 ### wxLua pen construction
