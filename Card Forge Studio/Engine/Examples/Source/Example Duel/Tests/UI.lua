@@ -1,7 +1,7 @@
--- Run from Engine/Bin/Windows: & "../../../Bin/lua.exe" "../../Examples/Source/Example Duel/Tests/UI.lua" ../.. "../../Examples/Source/Example Duel"
+-- Run from Engine/Bin/Windows: & "../../../Bin/WIN/lua.exe" "../../Examples/Source/Example Duel/Tests/UI.lua" ../.. "../../Examples/Source/Example Duel"
 local _pRoot, _pExample = assert(arg[1]), assert(arg[2]);
 package.path = _pRoot.."/?.lua;".._pRoot.."/?/init.lua;".._pRoot.."/../Scripts/Plugins/?.lua;".._pRoot.."/../Scripts/Plugins/?/init.lua;".._pRoot.."/Scripts/Plugins/?.lua;".._pRoot.."/Scripts/Plugins/?/init.lua";
-require("LuaEx.init"); require("cog.load")();
+require("LuaEx.init"); require("CoG.load")();
 local _wx = require("wx");
 local _Page = assert(loadfile(_pExample.."/Page.lua"))();
 local oFrame = _wx.wxFrame(_wx.NULL, _wx.wxID_ANY, "Example duel verification", _wx.wxDefaultPosition, _wx.wxSize(1200,900));

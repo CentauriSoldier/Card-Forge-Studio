@@ -4,7 +4,7 @@
 !]]
 namespace CoG {
     final class ItemSlot {
-        private static _tRules = require("cog.Objects.ItemSystem.ItemRules");
+        private static _tRules = require("CoG.Objects.ItemSystem.ItemRules");
         private state = {};
         protected Name = "";
         public getName() { return this.Name; }

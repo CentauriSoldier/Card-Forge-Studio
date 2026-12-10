@@ -4,7 +4,7 @@
 !]]
 namespace CoG {
     class ItemSlotSystem {
-        private static _tRules = require("cog.Objects.ItemSystem.ItemRules");
+        private static _tRules = require("CoG.Objects.ItemSystem.ItemRules");
         private state = {};
 
         --[[!

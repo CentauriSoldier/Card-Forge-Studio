@@ -22,7 +22,6 @@ local _sSource = debug.getinfo(1, "S").source;
 local _pWindows = assert(_sSource:match("^@(.+[/\\])"));
 local _pRuntime = _pWindows.."../../";
 
-package.cpath = _pRuntime.."Bin/?.dll;"..package.cpath;
 local wx = require("wx");
 local Main = {};
 local WindowState = require("Windows.WindowState");

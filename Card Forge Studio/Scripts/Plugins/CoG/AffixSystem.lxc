@@ -24,8 +24,8 @@ namespace CoG {
         !]]
         private static runtime() {
             if (type.isnull(AffixSystem._tRuntime)) then
-                local Entries = require("cog.AffixSystem.Entries")(CoGBase, Rarity, AffixSystem);
-                AffixSystem._tRuntime = require("cog.AffixSystem.Operations")(Entries, Rarity);
+                local Entries = require("CoG.AffixSystem.Entries")(CoGBase, Rarity, AffixSystem);
+                AffixSystem._tRuntime = require("CoG.AffixSystem.Operations")(Entries, Rarity);
                 AffixSystem._tRuntime.entries = Entries;
             end
 

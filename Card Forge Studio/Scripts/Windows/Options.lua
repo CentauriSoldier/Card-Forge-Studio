@@ -527,7 +527,7 @@ function Options.create(dParent, tContext)
                 TOMORROW_NIGHT = {text = "#cccccc", background = "#2d2d2d", comment = "#999999", keyword = "#cc99cd", string = "#7ec699"},
                 TWILIGHT = {text = "#ffffff", background = "#141414", comment = "#787878", keyword = "#f9ee9a", string = "#919e6b"},
             };
-            local tPageThemes = require("dox.Builders.HTML.Themes");
+            local tPageThemes = require("Dox.Builders.HTML.Themes");
             local oPreview = wx.wxHtmlWindow(dDocs, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(-1, 170));
             oPreview:SetMinSize(wx.wxSize(320, 170));
             oDocs:Add(oPreview, 0, wx.wxEXPAND + wx.wxTOP + wx.wxBOTTOM, 8);

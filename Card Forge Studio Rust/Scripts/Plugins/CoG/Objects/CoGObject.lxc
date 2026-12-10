@@ -36,7 +36,7 @@ namespace CoG {
                 eRarity or CoG.LEVEL[1];
 
             this.eventrix = _G.eventrix(wEventrix);
-            this.TagSystem = require("cog.TagSystem")();
+            this.TagSystem = require("CoG.TagSystem")();
             this.AffixSystem = CoG.AffixSystem(this,
                 this.Rarity, wEventrix, true);
         }

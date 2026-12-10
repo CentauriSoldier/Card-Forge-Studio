@@ -3,8 +3,8 @@
     @desc Translates typed AStar properties into native CoG AStar maps, nodes, rovers
     and ports. Presentation orientation does not replace AStar movement rules.
 !]]
-local Reader = require("cog.tiled.Reader");
-local Projection = require("cog.tiled.Projection");
+local Reader = require("CoG.tiled.Reader");
+local Projection = require("CoG.tiled.Projection");
 local Bridge = {};
 
 

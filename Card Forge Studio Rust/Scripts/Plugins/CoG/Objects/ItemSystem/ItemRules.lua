@@ -6,7 +6,7 @@
 -- Leaf slots and inventories own item arrays; slot systems and stashes own child arrays.
 -- A child's parent link points outward, so edits can check restrictions across the entire hierarchy.
 local M = {};
-local Persistence = require("cog.Objects.ItemSystem.ItemPersistence");
+local Persistence = require("CoG.Objects.ItemSystem.ItemPersistence");
 
 -- Weak keys prevent runtime indexes from keeping otherwise unreachable containers alive.
 local tStates = setmetatable({}, {__mode = "k"});

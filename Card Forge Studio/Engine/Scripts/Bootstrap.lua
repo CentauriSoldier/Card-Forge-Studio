@@ -17,7 +17,7 @@ function Bootstrap.run(pRoot, tArguments)
     package.path = pStudioPlugins.."/?.lua;"..pStudioPlugins.."/?/init.lua;"
         ..pRoot.."/Scripts/Plugins/?.lua;"..pRoot.."/Scripts/Plugins/?/init.lua;"..package.path;
     require("LuaEx.init");
-    require("cog.load")();
+    require("CoG.load")();
     local wx = require("wx");
     local wxLuma = require("wxLuma")();
 

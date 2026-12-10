@@ -12,9 +12,9 @@
 !]]
 namespace CoG {
     class Tiled : CoGBase requires(CoG.AStar) {
-        private static Reader = require("cog.tiled.Reader");
-        private static Projection = require("cog.tiled.Projection");
-        private static Bridge = require("cog.tiled.AStarBridge");
+        private static Reader = require("CoG.tiled.Reader");
+        private static Projection = require("CoG.tiled.Projection");
+        private static Bridge = require("CoG.tiled.AStarBridge");
 
 
         private map = {};

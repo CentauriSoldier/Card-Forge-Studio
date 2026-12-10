@@ -9,7 +9,7 @@
 !]]
 namespace CoG {
     class CoGCreature : CoG.CoGObject requires(CoG.XPSystem, CoG.Pool, CoG.ItemSystem, CoG.ItemSlotSystem, CoG.StatusTracker) {
-        private static TargetorFactory = require("cog.Targetor");
+        private static TargetorFactory = require("CoG.Targetor");
         protected XP = null;
         protected HP = null;
         protected Inventory = null;

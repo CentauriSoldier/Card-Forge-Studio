@@ -140,13 +140,13 @@ setmetatable(tCardSetDecoy, tCardSetMeta);
 --preset values, constant throughout program flow
 local pTemplates   = _Scripts.."/../Docs/Templates";
 local pAppDir      = _AppDataLocal;
-local pGames       = pAppDir.."\\Games";
-local pFonts       = pAppDir.."\\Fonts";
+local pGames       = pAppDir.."/Games";
+local pFonts       = pAppDir.."/Fonts";
 assert(wx.wxDirExists(pFonts) or wx.wxMkdir(pFonts), "Cannot create application font folder: "..pFonts);
-local pAppCFG_T    = pTemplates.."\\"..APP_CFG; --template
-local pAppCFG      = pAppDir.."\\"..APP_CFG;
-local pTutorials   = _Docs.."\\Tutorials";
-local pExporters   = _Scripts.."\\Exporters";
+local pAppCFG_T    = pTemplates.."/"..APP_CFG; --template
+local pAppCFG      = pAppDir.."/"..APP_CFG;
+local pTutorials   = _Docs.."/Tutorials";
+local pExporters   = _Scripts.."/Exporters";
 
 local tFS       = {
     Templates       = pTemplates,
@@ -421,13 +421,13 @@ tGame.Create = function(sUUID, sName)
 
         -- Record each successful creation so cleanup cannot remove pre-existing data.
         for _, sFolder in ipairs(tFolders) do
-            local pFolder = sFolder == "" and pRoot or pRoot.."\\"..sFolder;
+            local pFolder = sFolder == "" and pRoot or pRoot.."/"..sFolder;
             if (not wx.wxMkdir(pFolder)) then error("Cannot create folder: "..pFolder); end
             tCreatedDirs[#tCreatedDirs + 1] = pFolder;
         end
 
         for sFile, sContents in pairs(tFiles) do
-            local pFile = pRoot.."\\"..sFile;
+            local pFile = pRoot.."/"..sFile;
             local hFile, sOpenError = io.open(pFile, "wb");
             if (not hFile) then error(sOpenError); end
             tCreatedFiles[#tCreatedFiles + 1] = pFile;
@@ -468,7 +468,7 @@ tGame.GetCardSetUUIDs = function(vUUID)
     local tRet;
 
     if (sGameUUID) then
-        local pCardSets = tFS.Games.."\\"..sGameUUID:upper().."\\"..FOLDER_CARD_SETS;
+        local pCardSets = tFS.Games.."/"..sGameUUID:upper().."/"..FOLDER_CARD_SETS;
 
         if not (wx.wxDirExists(pCardSets)) then
             CFS.Log.Warning("Error getting Game's CardSet UUIDs: The specified Game path does not exist.");
@@ -489,7 +489,7 @@ end
 !]]
 tGame.GetInfoINIPath = function(vUUID)
     local sUUID = ProcessUUID(vUUID);
-    return tGame.GetRoot(sUUID).."\\Info.ini";
+    return tGame.GetRoot(sUUID).."/Info.ini";
 end
 
 --[[!
@@ -500,7 +500,7 @@ end
 !]]
 tGame.GetRoot = function(vUUID)
     local sUUID = ProcessUUID(vUUID);
-    return tFS.Games.."\\"..sUUID;
+    return tFS.Games.."/"..sUUID;
 end
 
 --[[!
@@ -522,23 +522,23 @@ tGame.Prep = function(oGame)
     if (type(oGame) ~= "Game") then error("FS.Game.Prep requires a Game object.", 2); end
 
     local pRoot    = tGame.GetRoot(oGame.GetUUID());
-    local pScripts = pRoot.."\\Scripts";
+    local pScripts = pRoot.."/Scripts";
     local tPaths   = {
-        CardSets    = pRoot.."\\"..FOLDER_CARD_SETS,
-        CFG         = pScripts.."\\CFG",
-        CSVBackup   = pRoot.."\\CSV Backup",
-        Docs        = pRoot.."\\Docs",
-		Manual		= pRoot.."\\Manual",
-        ENV         = pScripts.."\\ENV",
-        Effects     = pScripts.."\\Effects.lua",
-        Exports     = pRoot.."\\Exports",
-        Fonts       = pRoot.."\\Fonts",
-        Info        = pRoot.."\\Info.ini",
+        CardSets    = pRoot.."/"..FOLDER_CARD_SETS,
+        CFG         = pScripts.."/CFG",
+        CSVBackup   = pRoot.."/CSV Backup",
+        Docs        = pRoot.."/Docs",
+		Manual		= pRoot.."/Manual",
+        ENV         = pScripts.."/ENV",
+        Effects     = pScripts.."/Effects.lua",
+        Exports     = pRoot.."/Exports",
+        Fonts       = pRoot.."/Fonts",
+        Info        = pRoot.."/Info.ini",
         Root        = pRoot,
         Scripts     = pScripts,
-        Styles      = pRoot.."\\Styles.ini",
-        Symbols     = pRoot.."\\Symbols",
-        Wiki        = pRoot.."\\"..FOLDER_WIKI,
+        Styles      = pRoot.."/Styles.ini",
+        Symbols     = pRoot.."/Symbols",
+        Wiki        = pRoot.."/"..FOLDER_WIKI,
     };
 
     for sKey, pPath in pairs(tPaths) do
@@ -549,8 +549,8 @@ tGame.Prep = function(oGame)
         end
     end
 
-    CheckFile(pScripts.."\\CFG.lua");
-    CheckFile(pScripts.."\\ENV.lua");
+    CheckFile(pScripts.."/CFG.lua");
+    CheckFile(pScripts.."/ENV.lua");
 	PrepareManualFolders(pRoot);
 	require("Manual.Appearance").ensure(pRoot.."/Manual");
     assert(wx.wxDirExists(tPaths.Fonts) or wx.wxMkdir(tPaths.Fonts), "Cannot create game font folder: "..tPaths.Fonts);
@@ -582,7 +582,7 @@ tGame.Prep = function(oGame)
         tGame[sKey] = pPath;
     end
 
-    package.path = _sOriginalPackagePath..";"..pScripts.."\\?.lua";
+    package.path = _sOriginalPackagePath..";"..pScripts.."/?.lua";
     CFS.Log.Note("FS.Game.Prep: Active game paths updated.");
 end
 
@@ -618,8 +618,8 @@ tCardSet.Create = function(sGameUUID, sUUID, sName, nWidth, nHeight)
     end
     if (nWidth == nil or nHeight == nil) then error("Both card dimensions are required.", 2); end
 
-    local pParent       = tGame.GetRoot(sGameUUID).."\\"..FOLDER_CARD_SETS;
-    local pRoot         = pParent.."\\"..ProcessUUID(sUUID, "FS.CardSet.Create");
+    local pParent       = tGame.GetRoot(sGameUUID).."/"..FOLDER_CARD_SETS;
+    local pRoot         = pParent.."/"..ProcessUUID(sUUID, "FS.CardSet.Create");
     local tCreatedFiles = {};
     local bCreated      = false;
     local tFiles = tFS.GetManifest("CardSet", {name = sName, gameName = INIFile.GetValue(tGame.GetInfoINIPath(sGameUUID), "SETTINGS", "Name"), width = nWidth, height = nHeight}).files;
@@ -634,7 +634,7 @@ tCardSet.Create = function(sGameUUID, sUUID, sName, nWidth, nHeight)
         bCreated = true;
 
         for sFile, sContents in pairs(tFiles) do
-            local pFile = pRoot.."\\"..sFile;
+            local pFile = pRoot.."/"..sFile;
             local hFile, sOpenError = io.open(pFile, "wb");
             if (not hFile) then error(sOpenError); end
             tCreatedFiles[#tCreatedFiles + 1] = pFile;
@@ -677,7 +677,7 @@ tCardSet.GetInfoINIPath = function(vGameUUID, vUUID)
     local sRet;
 
     if (sGameUUID and sUUID) then
-        sRet = tCardSet.GetRoot(vGameUUID, sUUID).."\\"..FILESPEC_CARDSET_INFO.Full;
+        sRet = tCardSet.GetRoot(vGameUUID, sUUID).."/"..FILESPEC_CARDSET_INFO.Full;
     end
 
     return sRet;
@@ -698,7 +698,7 @@ tCardSet.GetRoot = function(vGameUUID, vUUID)
     local sRet;
 
     if (sGameUUID and sUUID) then
-        sRet = tFS.Games.."\\"..sGameUUID.."\\"..FOLDER_CARD_SETS.."\\"..sUUID;
+        sRet = tFS.Games.."/"..sGameUUID.."/"..FOLDER_CARD_SETS.."/"..sUUID;
 
         if not (wx.wxDirExists(sRet)) then
             CFS.Log.Warning("Error getting CardSet's path ("..sUUID..") at path '"..sRet.."': The specified path does not exist.");
@@ -721,17 +721,17 @@ tCardSet.Prep = function(oCardSet)
 
     local sUUID    = oCardSet.GetUUID();
     local pCardSet = tCardSet.GetRoot(oCardSet.GetGameUUID(), sUUID);
-    if (not pCardSet or pCardSet ~= tGame.Root.."\\"..FOLDER_CARD_SETS.."\\"..sUUID) then
+    if (not pCardSet or pCardSet ~= tGame.Root.."/"..FOLDER_CARD_SETS.."/"..sUUID) then
         error("The card set does not belong to the active game.", 2);
     end
 
     tCardSet.Root           = pCardSet;
-    tCardSet.Data           = pCardSet.."\\"..FILESPEC_CARDSET_DATA.Full;
-    tCardSet.Draw           = pCardSet.."\\"..FILESPEC_CARDSET_DRAW.Full;
-    tCardSet.DrawBack       = pCardSet.."\\"..FILESPEC_CARDSET_DRAWBACK.Full;
-    tCardSet.Info           = pCardSet.."\\"..FILESPEC_CARDSET_INFO.Full;
-    tCardSet.RowProc        = pCardSet.."\\"..FILESPEC_CARDSET_ROWPROC.Full;
-    tCardSet.Columns        = pCardSet.."\\"..FILESPEC_CARDSET_COLUMNS.Full;
+    tCardSet.Data           = pCardSet.."/"..FILESPEC_CARDSET_DATA.Full;
+    tCardSet.Draw           = pCardSet.."/"..FILESPEC_CARDSET_DRAW.Full;
+    tCardSet.DrawBack       = pCardSet.."/"..FILESPEC_CARDSET_DRAWBACK.Full;
+    tCardSet.Info           = pCardSet.."/"..FILESPEC_CARDSET_INFO.Full;
+    tCardSet.RowProc        = pCardSet.."/"..FILESPEC_CARDSET_ROWPROC.Full;
+    tCardSet.Columns        = pCardSet.."/"..FILESPEC_CARDSET_COLUMNS.Full;
 
 end
 

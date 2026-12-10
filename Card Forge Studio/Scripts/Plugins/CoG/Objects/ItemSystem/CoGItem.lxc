@@ -9,8 +9,8 @@
 !]]
 namespace CoG {
     class CoGItem : CoG.CoGObject requires(CoG.CoGRegistry, CoG.Pool, CoG.SlotPattern, LuaEx.Classes.ClassRegistry) {
-        private static _tRules = require("cog.Objects.ItemSystem.ItemRules");
-        private static _tPersistence = require("cog.Objects.ItemSystem.ItemPersistence");
+        private static _tRules = require("CoG.Objects.ItemSystem.ItemRules");
+        private static _tPersistence = require("CoG.Objects.ItemSystem.ItemPersistence");
         private location = {};
         private attachment = {};
         private attachedItems = {};

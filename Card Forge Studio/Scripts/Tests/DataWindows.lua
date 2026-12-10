@@ -19,7 +19,7 @@
 local _pTests = assert(debug.getinfo(1, "S").source:match("^@(.+[/\\])"));
 local _pScripts = _pTests.."../";
 package.path = _pScripts.."?.lua;"..package.path;
-package.cpath = _pScripts.."../Bin/?.dll;"..package.cpath;
+package.cpath = _pScripts.."../Bin/WIN/?.dll;"..package.cpath;
 
 local wx = require("wx");
 local Base64 = require("Plugins.LuaEx.lib.base64");

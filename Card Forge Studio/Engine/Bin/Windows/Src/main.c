@@ -90,7 +90,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
     }
 
     /* Studio owns the common DLL set. Canonicalize it before registering it. */
-    if (swprintf(libraryPath, 32768, L"%ls\\..\\Bin", Root) < 0)
+    if (swprintf(libraryPath, 32768, L"%ls\\..\\Bin\\WIN", Root) < 0)
     {
         LocalFree(arguments);
         return reportError("Card Forge Studio runtime path is too long.");
@@ -114,7 +114,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
     {
         RemoveDllDirectory(directory);
         LocalFree(arguments);
-        return reportError("Cannot load lua54.dll from the parent Card Forge Studio/Bin folder. Check the Studio installation.");
+        return reportError("Cannot load lua54.dll from the parent Card Forge Studio/Bin/WIN folder. Check the Studio installation.");
     }
 
     /* Bind the stable C ABI without a toolchain-specific Lua import library. */

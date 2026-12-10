@@ -51,9 +51,10 @@ constant("_Fonts",        pRoot.."/Fonts");
 --[[!
 @fqxn CFS.Constants._Bin
 @pulsarlua string _Bin
-@desc Path to bundled runtime binaries.
+@desc Path to the runtime binaries selected by the launcher.
 !]]
-constant("_Bin",          pRoot.."/Bin");
+local pBin = assert(package.cpath:match("^([^;]+)/%?%.[^/;]+;"), "Launcher native-module path is invalid.");
+constant("_Bin",          pBin);
 --[[!
 @fqxn CFS.Constants._ExeFolder
 @pulsarlua string _ExeFolder

@@ -1,7 +1,7 @@
--- Run from Engine/Bin/Windows: & "../../../Bin/lua.exe" "../../Examples/Source/Example Duel/Tests/Game.lua" ../.. "../../Examples/Source/Example Duel"
+-- Run from Engine/Bin/Windows: & "../../../Bin/WIN/lua.exe" "../../Examples/Source/Example Duel/Tests/Game.lua" ../.. "../../Examples/Source/Example Duel"
 local _pRoot, _pExample = assert(arg[1]), assert(arg[2]);
 package.path = _pRoot.."/?.lua;".._pRoot.."/?/init.lua;".._pRoot.."/../Scripts/Plugins/?.lua;".._pRoot.."/../Scripts/Plugins/?/init.lua;".._pRoot.."/Scripts/Plugins/?.lua;".._pRoot.."/Scripts/Plugins/?/init.lua";
-require("LuaEx.init"); require("cog.load")();
+require("LuaEx.init"); require("CoG.load")();
 local _Game = assert(loadfile(_pExample.."/Game.lua"))();
 local _tDefinitions = assert(loadfile(_pExample.."/Cards.lua"))();
 assert(#_tDefinitions == 20);

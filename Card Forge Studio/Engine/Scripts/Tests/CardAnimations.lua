@@ -9,7 +9,7 @@ local function main()
     package.path = _pRoot.."/?.lua;".._pRoot.."/?/init.lua;"
         .._pRoot.."/../Scripts/Plugins/?.lua;".._pRoot.."/../Scripts/Plugins/?/init.lua;".._pRoot.."/Scripts/Plugins/?.lua;".._pRoot.."/Scripts/Plugins/?/init.lua";
     require("LuaEx.init");
-    require("cog.load")();
+    require("CoG.load")();
     local _wx = require("wx");
     local _OpenGL = require("OpenGL");
 

@@ -2,7 +2,7 @@
 local function main()
     local pRoot = assert(arg[1], "Supply the installation root.");
     package.path = pRoot.."/?.lua;"..pRoot.."/?/init.lua;"..pRoot.."/../Scripts/Plugins/?.lua;"..pRoot.."/../Scripts/Plugins/?/init.lua;"..pRoot.."/Scripts/Plugins/?.lua;"..pRoot.."/Scripts/Plugins/?/init.lua";
-    require("LuaEx.init"); require("cog.load")();
+    require("LuaEx.init"); require("CoG.load")();
     local wx = require("wx");
     local wxLuma = require("wxLuma")();
     local oFrame = require("Scripts.Windows.TestSuite").create(wx.NULL, wxLuma, pRoot);

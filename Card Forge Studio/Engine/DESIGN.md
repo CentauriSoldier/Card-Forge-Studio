@@ -215,9 +215,9 @@ launching packages from the Games list remain pending.
 From `Engine/Bin/Windows`:
 
 ```powershell
-& "../../../Bin/lua.exe" "../../Examples/Source/Example Duel/Tests/Game.lua" ../.. "../../Examples/Source/Example Duel"
-& "../../../Bin/lua.exe" "../../Examples/Source/Example Duel/Tests/UI.lua" ../.. "../../Examples/Source/Example Duel"
-& "../../../Bin/lua.exe" "../../Examples/Source/Example Duel/Tests/Integration.lua" ../..
+& "../../../Bin/WIN/lua.exe" "../../Examples/Source/Example Duel/Tests/Game.lua" ../.. "../../Examples/Source/Example Duel"
+& "../../../Bin/WIN/lua.exe" "../../Examples/Source/Example Duel/Tests/UI.lua" ../.. "../../Examples/Source/Example Duel"
+& "../../../Bin/WIN/lua.exe" "../../Examples/Source/Example Duel/Tests/Integration.lua" ../..
 ```
 
 ## Application structure and discovery
@@ -461,8 +461,8 @@ each presentation; rules remain with the game.
 
 From Bin/Windows (so native runtime dependencies are discoverable):
 
-    & '../../../Bin/lua.exe' ../../Scripts/Tests/Framework.lua ../..
-    & '../../../Bin/lua.exe' ../../Scripts/Tests/Zones.lua ../..
+    & '../../../Bin/WIN/lua.exe' ../../Scripts/Tests/Framework.lua ../..
+    & '../../../Bin/WIN/lua.exe' ../../Scripts/Tests/Zones.lua ../..
     & "./Card Forge Engine.exe" --smoke
 
 Framework.lua uses in-memory games only; it does not edit the home game library.
@@ -504,9 +504,9 @@ once per page and explicitly released before the window is destroyed.
 From `Bin/Windows`:
 
 ```powershell
-& '../../../Bin/lua.exe' '../../Scripts/Tests/CardAnimations.lua' '../..'
-& '../../../Bin/lua.exe' '../../Scripts/Tests/CardAnimationUI.lua' '../..'
-& '../../../Bin/lua.exe' '../../Scripts/Plugins/OpenGL/tests/Verify.lua' '../../Scripts/Plugins'
+& '../../../Bin/WIN/lua.exe' '../../Scripts/Tests/CardAnimations.lua' '../..'
+& '../../../Bin/WIN/lua.exe' '../../Scripts/Tests/CardAnimationUI.lua' '../..'
+& '../../../Bin/WIN/lua.exe' '../../Scripts/Plugins/OpenGL/tests/Verify.lua' '../../Scripts/Plugins'
 ```
 
 An optional second argument to CardAnimations.lua is an existing directory for
@@ -519,12 +519,12 @@ and keyboard shortcut groups passed. Windows/RTX 3060 Ti is the verified platfor
 other operating systems and GPU models are not verified.
 ## Native builds and launcher
 
-The engine uses Card Forge Studio's shared runtime in the parent Bin directory.
+The engine uses Card Forge Studio's shared runtime in the parent Bin/WIN directory.
 The Windows launcher sources and build scripts live in Bin/Windows/Src.
 
 ### Windows application launcher
 
-The Engine launcher is Bin/Windows/Card Forge Engine.exe and uses Studio's parent Bin directory.
+The Engine launcher is Bin/Windows/Card Forge Engine.exe and uses Studio's parent Bin/WIN directory.
 The executable resolves the installation from its own location and executes root
 init.lua. Scripts/Bootstrap.lua loads the bundled wxLuma and opens the initial
 window. Application behavior stays in Lua; Bin/Windows/Src/main.c only hosts Lua,
@@ -577,7 +577,7 @@ artwork. Decks.lua stays beside the game archive.
 Run the builder from the Studio/Engine folder. Pass an existing alternate library
 path to rebuild into a fresh game folder.
 
-    & '../Bin/lua.exe' ./Dev/BuildExampleCFA.lua
+    & '../Bin/WIN/lua.exe' ./Dev/BuildExampleCFA.lua
 
 The builder verifies both archives against source and publishes the complete
 game folder together. The game and set UUIDs are stable across builds.
@@ -592,7 +592,7 @@ and its trust policy remain open.
 See the [CFA README](../Scripts/CFA/README.md) for
 the standalone checks. Verify the shipped example from the Engine folder:
 
-    & '../Bin/lua.exe' './Scripts/Tests/CFA.lua'
+    & '../Bin/WIN/lua.exe' './Scripts/Tests/CFA.lua'
 
 ## Verification and remaining work
 
