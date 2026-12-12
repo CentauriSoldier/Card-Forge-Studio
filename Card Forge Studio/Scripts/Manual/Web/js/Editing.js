@@ -135,6 +135,45 @@
         else before();
     });
     editor.addEventListener('keydown', event => {
+        if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
+            event.preventDefault();
+            const original = editor.value;
+            let ranges = mergeEditorSelections(editorSelections.map(range => ({...range})));
+            if (selectionKey() !== activeSelection || !ranges.length) ranges = [{start: editor.selectionStart, end: editor.selectionEnd}];
+            const edits = [];
+            const lines = new Set();
+            for (const range of ranges) {
+                if (range.start === range.end && !event.shiftKey) {
+                    edits.push({start: range.start, removed: 0, text: '    '});
+                    continue;
+                }
+                let start = original.slice(0, range.start).lastIndexOf('\n') + 1;
+                while (start <= Math.max(range.start, range.end - 1)) {
+                    lines.add(start);
+                    const next = original.indexOf('\n', start);
+                    if (next < 0) break;
+                    start = next + 1;
+                }
+            }
+            for (const start of lines) {
+                const removed = event.shiftKey ? (/^ {1,4}|^\t/.exec(original.slice(start))?.[0].length || 0) : 0;
+                edits.push({start, removed, text: event.shiftKey ? '' : '    '});
+            }
+            edits.sort((left, right) => left.start - right.start);
+            const offset = point => point + edits.reduce((total, edit) => total + (edit.start <= point ? edit.text.length - Math.min(edit.removed, point - edit.start) : 0), 0);
+            const selections = ranges.map(range => ({start: offset(range.start), end: offset(range.end)}));
+            let text = original;
+            for (const edit of edits.slice().reverse()) text = text.slice(0, edit.start) + edit.text + text.slice(edit.start + edit.removed);
+            if (text === original) return;
+            before();
+            const top = editor.scrollTop, left = editor.scrollLeft;
+            editor.value = text;
+            editor.setSelectionRange(selections[0].start, selections[0].end);
+            editorSelections = selections; selectionBase = []; activeSelection = selectionKey();
+            changed(); drawEditorSelections();
+            editor.scrollTop = top; editor.scrollLeft = left;
+            return;
+        }
         const match = action => window.CFSKeybinds.matches('Manual Editor', action, event);
         if (match('Undo')) { event.preventDefault(); travel(-1); return; }
         if (match('Redo') || match('RedoAlternate')) { event.preventDefault(); travel(1); return; }

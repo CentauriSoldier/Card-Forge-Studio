@@ -800,19 +800,41 @@ function PDF.create(tOptions)
 
     --[[!
     @fqxn CFS.Manual.PDF.Document.withClip
-    @desc Clips vector effect bands in top-left coordinates and restores state.
+    @desc Clips a rectangle or rounded rectangle in top-left coordinates and restores state.
     @param table tPage Page handle.
     @param number nX Left.
     @param number nY Top.
     @param number nWidth Width.
     @param number nHeight Height.
     @param function fDraw Drawing callback.
+    @param number|nil nRadius Corner radius in points; clamped to half the shorter side.
     !]]
-    function oDocument.withClip(tPage, nX, nY, nWidth, nHeight, fDraw)
+    function oDocument.withClip(tPage, nX, nY, nWidth, nHeight, fDraw, nRadius)
         local bOK, vError;
 
         fPage(tPage);
-        tPage.contents[#tPage.contents + 1] = "q "..number(nX).." "..number(tPage.height - nY - nHeight).." "..number(nWidth).." "..number(nHeight).." re W n";
+        number(nX); number(nY); number(nWidth); number(nHeight); number(nRadius or 0);
+        assert(nWidth > 0 and nHeight > 0 and (nRadius or 0) >= 0, "Invalid clip dimensions or radius.");
+        nRadius = math.min(nRadius or 0, nWidth / 2, nHeight / 2);
+        if (nRadius == 0) then
+            tPage.contents[#tPage.contents + 1] = "q "..number(nX).." "..number(tPage.height - nY - nHeight).." "..number(nWidth).." "..number(nHeight).." re W n";
+        else
+            local nLeft, nRight = nX, nX + nWidth;
+            local nBottom, nTop = tPage.height - nY - nHeight, tPage.height - nY;
+            local nControl = nRadius * 0.5522847498307936;
+            local tPath = {"q"};
+            local function fPoint(nA, nB) return number(nA).." "..number(nB); end
+            tPath[#tPath + 1] = fPoint(nLeft + nRadius, nBottom).." m";
+            tPath[#tPath + 1] = fPoint(nRight - nRadius, nBottom).." l";
+            tPath[#tPath + 1] = fPoint(nRight - nRadius + nControl, nBottom).." "..fPoint(nRight, nBottom + nRadius - nControl).." "..fPoint(nRight, nBottom + nRadius).." c";
+            tPath[#tPath + 1] = fPoint(nRight, nTop - nRadius).." l";
+            tPath[#tPath + 1] = fPoint(nRight, nTop - nRadius + nControl).." "..fPoint(nRight - nRadius + nControl, nTop).." "..fPoint(nRight - nRadius, nTop).." c";
+            tPath[#tPath + 1] = fPoint(nLeft + nRadius, nTop).." l";
+            tPath[#tPath + 1] = fPoint(nLeft + nRadius - nControl, nTop).." "..fPoint(nLeft, nTop - nRadius + nControl).." "..fPoint(nLeft, nTop - nRadius).." c";
+            tPath[#tPath + 1] = fPoint(nLeft, nBottom + nRadius).." l";
+            tPath[#tPath + 1] = fPoint(nLeft, nBottom + nRadius - nControl).." "..fPoint(nLeft + nRadius - nControl, nBottom).." "..fPoint(nLeft + nRadius, nBottom).." c h W n";
+            tPage.contents[#tPage.contents + 1] = table.concat(tPath, " ");
+        end
         bOK, vError = pcall(fDraw);
         tPage.contents[#tPage.contents + 1] = "Q";
         assert(bOK, vError);

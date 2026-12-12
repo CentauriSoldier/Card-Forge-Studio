@@ -75,16 +75,57 @@ for nLevel = 1, 6 do
     local sLevel = tostring(nLevel);
     local sSection = '.manual-heading-level-'..sLevel;
     for _, tTarget in ipairs({
-        {key = 'Section', label = 'section', selector = sSection},
-        {key = 'Heading', label = 'heading bar', selector = sSection..' > .section-heading'},
-        {key = 'Content', label = 'content backing', selector = sSection..' > .section-copy'},
-        {key = 'Rail', label = 'connecting rail', selector = sSection..'::before'},
-        {key = 'Accent', label = 'heading accent', selector = sSection..' > .section-heading > .heading-anchor'},
+        {key = 'Section', label = 'whole section', selector = sSection},
+        {key = 'Heading', label = 'heading background', selector = sSection..' > .section-heading'},
+        {key = 'Content', label = 'text area', selector = sSection..' > .section-copy'},
+        {key = 'Rail', label = 'decorative connector', selector = sSection..'::before'},
+        {key = 'Accent', label = 'heading ornament', selector = sSection..' > .section-heading > .heading-anchor'},
     }) do
         Appearance.targets[#Appearance.targets + 1] = {key = tTarget.key..sLevel,
-            label = string.rep('#', nLevel)..' '..tTarget.label, selector = tTarget.selector,
+            label = 'Level '..sLevel..' — '..tTarget.label, selector = tTarget.selector,
             textSelector = tTarget.key == 'Heading' and sSection..' > .section-heading > :is(h1,h2,h3,h4,h5,h6)' or nil};
     end
+end
+-- Presentation metadata only; saved target keys and rendering selectors stay unchanged.
+Appearance.groups = {"Page and chapters", "Headings and sections", "Text and links", "Lists and tables", "Glossary", "Contents and navigation", "Pictures and cover"};
+local tGroups = {
+    {"Page", "Layout", "Container", "Banner", "Title", "Subtitle", "ChapterStrip", "Footer", "FooterLink", "Quicksheet"},
+    {"Sections", "Headings", "BodyText", "Accents"},
+    {"Paragraph", "Strong", "Emphasis", "Strike", "Superscript", "InlineCode", "Link", "LinkHover", "Quote", "Code", "Divider"},
+    {"Table", "TableHead", "TableHeadStrong", "TableCell", "TableStripe", "BulletList", "NumberList", "ListItem", "ListMarker"},
+    {}, {}, {"Image", "Cover", "CoverScene", "CoverTitle"},
+};
+local tHelp = {
+    Page = "The background behind the manual and its overall text defaults.",
+    Layout = "The width and spacing of the manual on the page.",
+    Sections = "The frame and background around every headed section.",
+    Headings = "The title area at the top of every headed section.",
+    BodyText = "Normal text and the area behind it inside all sections.",
+    Accents = "The small decorative ornament beside section headings.",
+    Container = "The outer chapter frame surrounding its smaller sections.",
+    Glossary = "The arrangement of the glossary as a whole, including its columns.",
+    GlossaryIntro = "The glossary title and introductory text before the individual terms.",
+    GlossaryParagraph = "Text paragraphs and list items inside term definitions.",
+    GlossaryEntry = "One complete glossary entry: its term heading and definition together.",
+    GlossaryHeading = "The heading that names a glossary term.",
+    GlossaryDefinition = "The area beneath a term heading containing its definition.",
+    GlossaryLink = "A linked glossary term within ordinary manual text.",
+    GlossaryPopup = "The definition card shown when hovering over a glossary term.",
+    GlossaryPopupTitle = "The term name at the top of the hover definition card.",
+    GlossaryPopupContent = "The definition text inside the hover card.",
+};
+for _, tTarget in ipairs(Appearance.targets) do
+    for nGroup, tKeys in ipairs(tGroups) do
+        for _, sKey in ipairs(tKeys) do if (sKey == tTarget.key) then tTarget.group = Appearance.groups[nGroup]; end end
+    end
+    local sPart, sLevel = tTarget.key:match("^(%a+)(%d)$");
+    if (sLevel) then
+        tTarget.group = Appearance.groups[2];
+        local tParts = {Section = "The entire section, including its heading and text", Heading = "The heading text and the area behind it", Content = "The body text and the area behind it", Rail = "The decorative strip connecting the heading and body", Accent = "The small ornament beside the heading"};
+        tTarget.help = tParts[sPart].." for Markdown heading level "..sLevel.." ("..string.rep("#", tonumber(sLevel))..").";
+    elseif (tTarget.key:match("^Glossary")) then tTarget.group = Appearance.groups[5];
+    elseif (tTarget.key:match("^Navigation") or tTarget.key:match("^ViewButton")) then tTarget.group = Appearance.groups[6]; end
+    tTarget.help = tTarget.help or tHelp[tTarget.key] or ("Changes "..tTarget.label:lower()..". The preview shows this part in context.");
 end
 Appearance.fields = {
     {key = 'textStyle', label = 'Named text style', kind = 'style'},
@@ -97,10 +138,10 @@ Appearance.fields = {
     {key = 'fontFamily', label = 'Font family', css = 'font-family'},
     {key = 'fontSize', label = 'Text size', css = 'font-size'},
     {key = 'fontWeight', label = 'Text weight', css = 'font-weight'},
-    {key = 'lineHeight', label = 'Line height', css = 'line-height'},
-    {key = 'fontStyle', label = 'Text slant', css = 'font-style'},
+    {key = 'lineHeight', label = 'Space between text lines', css = 'line-height'},
+    {key = 'fontStyle', label = 'Italic text', css = 'font-style'},
     {key = 'letterSpacing', label = 'Letter spacing', css = 'letter-spacing'},
-    {key = 'textDecoration', label = 'Text decoration', css = 'text-decoration'},
+    {key = 'textDecoration', label = 'Underline / strikethrough', css = 'text-decoration'},
     {key = 'textShadow', label = 'Text shadow', css = 'text-shadow'},
     {key = 'listStyleType', label = 'List markers', css = 'list-style-type'},
     {key = 'gridTemplateColumns', label = 'Grid columns', css = 'grid-template-columns'},

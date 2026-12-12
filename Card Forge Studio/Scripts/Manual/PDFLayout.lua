@@ -333,7 +333,7 @@ function PDFLayout.build(tData, tSettings, tOptions)
             assert(tCustom, "PDF style requires a native layout descriptor: "..sName);
             for sKey, vValue in pairs(tCustom) do
                 assert(tAllowed[sKey], "Unsupported PDF style property: "..sName.."."..sKey);
-                tNext[sKey] = vValue;
+                if (sKey ~= "size" or not tNode.attributes["data-container-text"]) then tNext[sKey] = vValue; end
             end
         end
         for _, tChild in ipairs(tNode.children) do fInline(tChild, tNext, tRuns, bLiteral, fCheckText); end
@@ -708,13 +708,16 @@ function PDFLayout.build(tData, tSettings, tOptions)
             end
             return assert(tonumber(sValue)) * 0.75;
         end
+        local nPadding = dimension("padding", nil, 0);
+        local sBackground = tAttributes["data-container-background"];
+        local tContentStyle = copy(tStyle);
         local nBoxWidth = dimension("width", nAvailable, nAvailable);
         local nBoxHeight = dimension("height", tParent and tParent.height, nil);
         local bPositioned = tAttributes["data-container-x"] or tAttributes["data-container-y"];
         local nX = dimension("x", tParent and tParent.width, 0);
         local nOffsetY = dimension("y", tParent and tParent.height, 0);
         local sAlign = tAttributes["data-container-align"];
-        assert(nBoxWidth > 0, "Container has no usable width.");
+        assert(nBoxWidth > nPadding * 2, "Container has no usable width after padding.");
         if (not bPositioned) then nX = sAlign == "center" and (nAvailable - nBoxWidth) / 2 or sAlign == "right" and nAvailable - nBoxWidth or 0; end
         local tSaved = {current = tCurrent, y = nY, height = nHeight, top = nTop, bottom = nBottom,
             pending = tPendingAnchors, marker = tPendingMarker};
@@ -722,29 +725,37 @@ function PDFLayout.build(tData, tSettings, tOptions)
         for sID in pairs(tDestinations) do tKnown[sID] = true; end
         local tLocal = {operations = {}, left = 0};
         tContainerFrame = {width = nBoxWidth, height = nBoxHeight};
-        tCurrent, nY, nHeight, nTop, nBottom = tLocal, 0, 1000000000, 0, 0;
+        tCurrent, nY, nHeight, nTop, nBottom = tLocal, nPadding, 1000000000, 0, 0;
         tPendingAnchors, tPendingMarker = {}, nil;
-        for _, tChild in ipairs(tNode.children) do fWalk(tChild, tStyle, 0, nBoxWidth); end
-        local nNatural = nY;
-        local nExtent = nBoxHeight or nNatural;
-        for _, tOperation in ipairs(tLocal.operations) do
-            nExtent = math.max(nExtent, (tOperation.top or tOperation.y or 0) + (tOperation.height or 0));
+        for _, tChild in ipairs(tNode.children) do fWalk(tChild, tContentStyle, nPadding, nBoxWidth - nPadding * 2); end
+        local nNatural = nY + nPadding;
+        if (sBackground) then
+            local tColor = {};
+            for nIndex = 1, 3 do tColor[nIndex] = tonumber(sBackground:sub(nIndex * 2, nIndex * 2 + 1), 16) / 255; end
+            table.insert(tLocal.operations, 1, {kind = "rectangle", x = 0, y = 0, width = nBoxWidth, height = nBoxHeight or nNatural,
+                color = tColor, opacity = #sBackground == 9 and tonumber(sBackground:sub(8, 9), 16) / 255 or 1});
         end
+        local nExtent = nBoxHeight or nNatural;
+        local sShape = tAttributes["data-container-shape"] or "rectangle";
+        local nRadius = sShape == "circle" and nBoxWidth / 2 or sShape == "rounded" and dimension("radius", nil, 12) or 0;
+        nRadius = math.min(nRadius, nBoxWidth / 2, nExtent / 2);
         tCurrent, nY, nHeight, nTop, nBottom = tSaved.current, tSaved.y, tSaved.height, tSaved.top, tSaved.bottom;
         tPendingAnchors, tPendingMarker, tContainerFrame = tSaved.pending, tSaved.marker, tParent;
         if (not tParent) then
             assert(nBoxWidth <= nAvailable + 0.001, "Container is wider than the PDF content area.");
-            for _, tOperation in ipairs(tLocal.operations) do
-                local nRight = tOperation.x + (tOperation.width or (tOperation.piece and tOperation.piece.width) or 0);
-                assert(nX + tOperation.x >= -0.001 and nX + nRight <= nAvailable + 0.001, "Container content extends beyond the PDF content width.");
-            end
             fEnsure(nExtent);
         end
         local nOriginY = bPositioned and nOffsetY or nY;
-        local nOriginX = tCurrent.left + nIndent + nX;
+        local nOriginX = tCurrent.left + (bPositioned and 0 or nIndent) + nX;
         for _, tOperation in ipairs(tLocal.operations) do
             tOperation.x, tOperation.y = tOperation.x + nOriginX, tOperation.y + nOriginY;
             if (tOperation.top) then tOperation.top = tOperation.top + nOriginY; end
+            local tClips = {};
+            for _, tClip in ipairs(tOperation.clips or {}) do
+                tClips[#tClips + 1] = {x = tClip.x + nOriginX, y = tClip.y + nOriginY, width = tClip.width, height = tClip.height, radius = tClip.radius};
+            end
+            if (nExtent > 0) then tClips[#tClips + 1] = {x = nOriginX, y = nOriginY, width = nBoxWidth, height = nExtent, radius = nRadius}; end
+            tOperation.clips = tClips;
             tCurrent.operations[#tCurrent.operations + 1] = tOperation;
         end
         for sID, tDestination in pairs(tDestinations) do
@@ -972,40 +983,48 @@ function PDFLayout.build(tData, tSettings, tOptions)
         fCheckpoint();
         for nOperation, tOperation in ipairs(tPlan.operations) do
             if (nOperation % 64 == 0) then fCheckpoint(); end
-            if (tOperation.kind == "rectangle") then
-                oDocument.rectangle(tPage, tOperation.x, tOperation.y, tOperation.width, tOperation.height, tOperation.color);
-            elseif (tOperation.kind == "image") then
-                oDocument.image(tPage, tOperation.image, tOperation.x, tOperation.y, tOperation.width, tOperation.height);
-                if (tOperation.link) then oDocument.link(tPage, tOperation.x, tOperation.y, tOperation.width, tOperation.height, tOperation.link); end
-            elseif (tOperation.kind == "contentsNumber") then
-                local tDestination = assert(tDestinations[tOperation.target], "Unresolved PDF contents entry: "..tOperation.target);
-                local sNumber = tostring(tDestination.page);
-                local tStyle = tOperation.style;
-                local nTextWidth = fMeasure(tStyle, sNumber);
-                local nBaseline = tOperation.y + fFont(tStyle).ascent * tStyle.size / 1000;
+            local function fDraw(nClip)
+                local tClip = tOperation.clips and tOperation.clips[nClip];
+                if (tClip) then
+                    oDocument.withClip(tPage, tClip.x, tClip.y, tClip.width, tClip.height, function() fDraw(nClip + 1); end, tClip.radius);
+                    return;
+                end
+                if (tOperation.kind == "rectangle") then
+                    oDocument.rectangle(tPage, tOperation.x, tOperation.y, tOperation.width, tOperation.height, tOperation.color, tOperation.opacity);
+                elseif (tOperation.kind == "image") then
+                    oDocument.image(tPage, tOperation.image, tOperation.x, tOperation.y, tOperation.width, tOperation.height);
+                    if (tOperation.link) then oDocument.link(tPage, tOperation.x, tOperation.y, tOperation.width, tOperation.height, tOperation.link); end
+                elseif (tOperation.kind == "contentsNumber") then
+                    local tDestination = assert(tDestinations[tOperation.target], "Unresolved PDF contents entry: "..tOperation.target);
+                    local sNumber = tostring(tDestination.page);
+                    local tStyle = tOperation.style;
+                    local nTextWidth = fMeasure(tStyle, sNumber);
+                    local nBaseline = tOperation.y + fFont(tStyle).ascent * tStyle.size / 1000;
 
-                assert(nTextWidth <= 30, "PDF contents page number exceeds its reserved column.");
-                oDocument.text(tPage, fFont(tStyle), tStyle.size, tOperation.x + 30 - nTextWidth, nBaseline, sNumber, tStyle);
-                oDocument.link(tPage, tOperation.x, tOperation.y, 30, tStyle.size * 1.25, "#"..tOperation.target);
-            elseif (tOperation.kind == "text") then
-                local tPiece = tOperation.piece;
-                local tStyle = tPiece.style;
+                    assert(nTextWidth <= 30, "PDF contents page number exceeds its reserved column.");
+                    oDocument.text(tPage, fFont(tStyle), tStyle.size, tOperation.x + 30 - nTextWidth, nBaseline, sNumber, tStyle);
+                    oDocument.link(tPage, tOperation.x, tOperation.y, 30, tStyle.size * 1.25, "#"..tOperation.target);
+                elseif (tOperation.kind == "text") then
+                    local tPiece = tOperation.piece;
+                    local tStyle = tPiece.style;
 
-                local bStyled = tOptions.drawStyledText and tStyle.nativeStyle and tOptions.drawStyledText(oDocument, tPage, tOperation);
+                    local bStyled = tOptions.drawStyledText and tStyle.nativeStyle and tOptions.drawStyledText(oDocument, tPage, tOperation);
 
-                if (not bStyled) then oDocument.text(tPage, tPiece.font, tStyle.size, tOperation.x, tOperation.y, tPiece.text, tStyle); end
-                if (tPiece.width > 0) then
-                    if (tStyle.link) then oDocument.link(tPage, tOperation.x, tOperation.top, tPiece.width, tOperation.height, tStyle.link); end
-                    if (not bStyled and (tStyle.underline or tStyle.strike)) then
-                        if (tStyle.underline) then
-                            oDocument.rectangle(tPage, tOperation.x, tOperation.y + tStyle.size * 0.08, tPiece.width, math.max(0.4, tStyle.size / 18), tStyle.color);
-                        end
-                        if (tStyle.strike) then
-                            oDocument.rectangle(tPage, tOperation.x, tOperation.y - tStyle.size * 0.3, tPiece.width, math.max(0.4, tStyle.size / 18), tStyle.color);
+                    if (not bStyled) then oDocument.text(tPage, tPiece.font, tStyle.size, tOperation.x, tOperation.y, tPiece.text, tStyle); end
+                    if (tPiece.width > 0) then
+                        if (tStyle.link) then oDocument.link(tPage, tOperation.x, tOperation.top, tPiece.width, tOperation.height, tStyle.link); end
+                        if (not bStyled and (tStyle.underline or tStyle.strike)) then
+                            if (tStyle.underline) then
+                                oDocument.rectangle(tPage, tOperation.x, tOperation.y + tStyle.size * 0.08, tPiece.width, math.max(0.4, tStyle.size / 18), tStyle.color);
+                            end
+                            if (tStyle.strike) then
+                                oDocument.rectangle(tPage, tOperation.x, tOperation.y - tStyle.size * 0.3, tPiece.width, math.max(0.4, tStyle.size / 18), tStyle.color);
+                            end
                         end
                     end
                 end
             end
+            fDraw(1);
         end
         if (tOptions.decoratePage) then tOptions.decoratePage(oDocument, tPage, nIndex, #tPagePlans, "foreground"); end
         if (tOptions.onProgress) then tOptions.onProgress("rendering", "Rendered page "..nIndex.." of "..#tPagePlans, nIndex); end

@@ -5,10 +5,22 @@ window.CFSManualContainers = (() => {
         const values = {};
         while (text.trim()) {
             const match = /^\s+([a-z]+)="([^"]*)"/.exec(text);
-            if (!match || !['width', 'height', 'x', 'y', 'align'].includes(match[1])) throw new Error('Invalid Container attribute. Use width, height, x, y, or align.');
+            if (!match || !['width', 'height', 'x', 'y', 'align', 'background', 'style', 'glossary', 'padding', 'shape', 'radius'].includes(match[1])) throw new Error('Invalid Container attribute. Use width, height, x, y, align, background, style, glossary, padding, shape, or radius.');
             const [, key, value] = match;
             if (Object.hasOwn(values, key)) throw new Error('Duplicate Container attribute: ' + key);
-            if (key === 'align') {
+            if (key === 'background') {
+                if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value)) throw new Error('Container backgrounds require #RRGGBB or #RRGGBBAA.');
+                values[key] = value.toLowerCase();
+            } else if (key === 'style' || key === 'glossary') {
+                if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(value)) throw new Error('Container style must be a named text style.');
+                values[key] = value;
+            } else if (key === 'shape') {
+                if (!['rectangle', 'rounded', 'circle'].includes(value)) throw new Error('Container shape must be rectangle, rounded, or circle.');
+                values[key] = value;
+            } else if (key === 'padding' || key === 'radius') {
+                if (!/^\d+\.?\d*$/.test(value) || !Number.isFinite(Number(value))) throw new Error('Container padding and radius must be nonnegative pixels.');
+                values[key] = String(Number(value));
+            } else if (key === 'align') {
                 if (!['left', 'center', 'right'].includes(value)) throw new Error('Container alignment must be left, center, or right.');
                 values[key] = value;
             } else {
@@ -19,6 +31,8 @@ window.CFSManualContainers = (() => {
         }
         if ((values.x !== undefined || values.y !== undefined) && (!parent?.width || !parent?.height)) throw new Error('Positioned containers require a parent with explicit width and height.');
         if (values.height?.endsWith('%') && !parent?.height) throw new Error('Percentage height requires a parent with explicit height.');
+        if (values.radius !== undefined && values.shape !== 'rounded') throw new Error('Use radius with shape="rounded".');
+        if (values.shape === 'circle' && (!values.width || !values.height || values.width.endsWith('%') || values.height.endsWith('%') || Number(values.width) !== Number(values.height))) throw new Error('Circle containers require equal width and height in pixels.');
         return values;
     }
     function parse(source) {
@@ -51,7 +65,7 @@ window.CFSManualContainers = (() => {
         return root;
     }
     function open(values) {
-        const css = ['position:relative', 'display:flow-root', 'box-sizing:border-box'];
+        const css = ['position:relative', 'display:flow-root', 'box-sizing:border-box', 'overflow:hidden'];
         let data = '';
         for (const key of ['width', 'height', 'x', 'y', 'align']) {
             const value = values[key];
@@ -63,13 +77,28 @@ window.CFSManualContainers = (() => {
             css.push('position:absolute');
             for (const [key, name] of [['x', 'left'], ['y', 'top']]) css.push(name + ':' + (values[key] === undefined ? '0' : values[key] + (values[key].endsWith('%') ? '' : 'px')));
         }
+        for (const key of ['background', 'padding']) {
+            if (values[key] === undefined) continue;
+            data += ` data-container-${key}="${values[key]}"`;
+            css.push(key + ':' + values[key] + (key === 'padding' ? 'px' : ''));
+        }
+        if (values.style) data += ` data-container-style="${values.style}"`;
+        if (values.glossary) data += ` data-container-glossary="${values.glossary}"`;
+        if (values.shape) data += ` data-container-shape="${values.shape}"`;
+        if (values.radius !== undefined) data += ` data-container-radius="${values.radius}"`;
+        if (values.shape === 'rounded') css.push('border-radius:' + (values.radius ?? '16') + 'px');
+        if (values.shape === 'circle') css.push('border-radius:50%');
         if (!values.width) css.push('width:100%');
         if (values.align === 'center') css.push('margin-left:auto;margin-right:auto');
         else if (values.align === 'right') css.push('margin-left:auto;margin-right:0');
         return '<div class="manual-container"' + data + ' style="' + css.join(';') + '">';
     }
     function render(source, renderMarkdown) {
-        const walk = node => node.children.map(child => typeof child === 'string' ? renderMarkdown(child, !!node.attributes) : open(child.attributes) + walk(child) + '</div>').join('\n');
+        const walk = (node, inheritedStyle, inheritedGlossary) => {
+            const style = node.attributes?.style || inheritedStyle;
+            const glossary = node.attributes?.glossary || inheritedGlossary;
+            return node.children.map(child => typeof child === 'string' ? renderMarkdown(child, !!node.attributes, style, glossary) : open(child.attributes) + walk(child, style, glossary) + '</div>').join('\n');
+        };
         return walk(parse(source));
     }
     function reference(value, catalog) {

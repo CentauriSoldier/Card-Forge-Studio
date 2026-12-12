@@ -9,9 +9,20 @@ function Containers.attributes(sText, tParent)
     local sRemaining = sText;
     while (sRemaining:match("%S")) do
         local sKey, sValue, nNext = sRemaining:match('^%s+([a-z]+)="([^"]*)"()');
-        assert(sKey and ({width = true, height = true, x = true, y = true, align = true})[sKey], "Invalid Container attribute. Use width, height, x, y, or align.");
+        assert(sKey and ({width = true, height = true, x = true, y = true, align = true, background = true, style = true, glossary = true, padding = true, shape = true, radius = true})[sKey], "Invalid Container attribute. Use width, height, x, y, align, background, style, glossary, padding, shape, or radius.");
         assert(not tAttributes[sKey], "Duplicate Container attribute: "..sKey);
-        if (sKey == "align") then assert(sValue == "left" or sValue == "center" or sValue == "right", "Container alignment must be left, center, or right.");
+        if (sKey == "background") then
+            assert(sValue:match("^#%x+$") and (#sValue == 7 or #sValue == 9), "Container backgrounds require #RRGGBB or #RRGGBBAA.");
+            sValue = sValue:lower();
+        elseif (sKey == "style" or sKey == "glossary") then
+            assert(sValue:match("^[A-Za-z_][A-Za-z0-9_-]*$"), "Container style must be a named text style.");
+        elseif (sKey == "shape") then
+            assert(sValue == "rectangle" or sValue == "rounded" or sValue == "circle", "Container shape must be rectangle, rounded, or circle.");
+        elseif (sKey == "padding" or sKey == "radius") then
+            local nValue = tonumber(sValue);
+            assert(sValue:match("^%d+%.?%d*$") and nValue and nValue < math.huge, "Container padding and radius must be nonnegative pixels.");
+            sValue = tostring(nValue);
+        elseif (sKey == "align") then assert(sValue == "left" or sValue == "center" or sValue == "right", "Container alignment must be left, center, or right.");
         else
             local sNumber, sUnit = sValue:match("^(%d+%.?%d*)(%%?)$");
             local nValue = tonumber(sNumber);
@@ -25,6 +36,10 @@ function Containers.attributes(sText, tParent)
         assert(tParent and tParent.width and tParent.height, "Positioned containers require a parent with explicit width and height.");
     end
     if (tAttributes.height and tAttributes.height:sub(-1) == "%") then assert(tParent and tParent.height, "Percentage height requires a parent with explicit height."); end
+    assert(not tAttributes.radius or tAttributes.shape == "rounded", 'Use radius with shape="rounded".');
+    if (tAttributes.shape == "circle") then
+        assert(tonumber(tAttributes.width) and tonumber(tAttributes.height) and tonumber(tAttributes.width) == tonumber(tAttributes.height), "Circle containers require equal width and height in pixels.");
+    end
     return tAttributes;
 end
 
@@ -62,7 +77,7 @@ function Containers.parse(sSource)
 end
 
 function Containers.open(tAttributes)
-    local tCSS = {"position:relative", "display:flow-root", "box-sizing:border-box"};
+    local tCSS = {"position:relative", "display:flow-root", "box-sizing:border-box", "overflow:hidden"};
     local tData = {};
     for _, sKey in ipairs({"width", "height", "x", "y", "align"}) do
         local sValue = tAttributes[sKey];
@@ -72,6 +87,19 @@ function Containers.open(tAttributes)
         end
     end
     if (tAttributes.x or tAttributes.y) then tCSS[#tCSS + 1] = "position:absolute"; tCSS[#tCSS + 1] = "left:"..(tAttributes.x and tAttributes.x..(tAttributes.x:sub(-1) == "%" and "" or "px") or "0"); tCSS[#tCSS + 1] = "top:"..(tAttributes.y and tAttributes.y..(tAttributes.y:sub(-1) == "%" and "" or "px") or "0"); end
+    for _, sKey in ipairs({"background", "padding"}) do
+        local sValue = tAttributes[sKey];
+        if (sValue) then
+            tData[#tData + 1] = ' data-container-'..sKey..'="'..sValue..'"';
+            tCSS[#tCSS + 1] = sKey..":"..sValue..(sKey == "padding" and "px" or "");
+        end
+    end
+    if (tAttributes.style) then tData[#tData + 1] = ' data-container-style="'..tAttributes.style..'"'; end
+    if (tAttributes.glossary) then tData[#tData + 1] = ' data-container-glossary="'..tAttributes.glossary..'"'; end
+    if (tAttributes.shape) then tData[#tData + 1] = ' data-container-shape="'..tAttributes.shape..'"'; end
+    if (tAttributes.radius) then tData[#tData + 1] = ' data-container-radius="'..tAttributes.radius..'"'; end
+    if (tAttributes.shape == "rounded") then tCSS[#tCSS + 1] = "border-radius:"..(tAttributes.radius or "16").."px";
+    elseif (tAttributes.shape == "circle") then tCSS[#tCSS + 1] = "border-radius:50%"; end
     if (not tAttributes.width) then tCSS[#tCSS + 1] = "width:100%"; end
     if (tAttributes.align == "center") then tCSS[#tCSS + 1] = "margin-left:auto;margin-right:auto";
     elseif (tAttributes.align == "right") then tCSS[#tCSS + 1] = "margin-left:auto;margin-right:0"; end

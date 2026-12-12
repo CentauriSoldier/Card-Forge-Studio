@@ -42,11 +42,13 @@ function Markdown.render(sSource, tOptions)
                 if (sKey) then tNested.references[sKey:lower():gsub("%s+", " ")] = {url = sURL, title = sTitle ~= "" and sTitle or nil}; end
             end
         end
-        local function render(tNode)
+        local function render(tNode, sInheritedStyle, sInheritedGlossary)
+            local sStyle = tNode.attributes and tNode.attributes.style or sInheritedStyle;
+            local sGlossary = tNode.attributes and tNode.attributes.glossary or sInheritedGlossary;
             local tHTML = {};
             for _, vChild in ipairs(tNode.children) do
-                if (type(vChild) == "string") then tNested.inContainer = tNode.attributes ~= nil; tHTML[#tHTML + 1] = Markdown.render(vChild, tNested);
-                else tHTML[#tHTML + 1] = Containers.open(vChild.attributes)..render(vChild).."</div>"; end
+                if (type(vChild) == "string") then tNested.inContainer = tNode.attributes ~= nil; tNested.containerStyle = sStyle; tNested.containerGlossary = sGlossary; tHTML[#tHTML + 1] = Markdown.render(vChild, tNested);
+                else tHTML[#tHTML + 1] = Containers.open(vChild.attributes)..render(vChild, sStyle, sGlossary).."</div>"; end
             end
             return table.concat(tHTML, "\n");
         end
@@ -59,6 +61,16 @@ function Markdown.render(sSource, tOptions)
 	local fList;
 	local fSpecial;
 	local tStyles	= tOptions.styles or {};
+    local sContainerStyle = tOptions.containerStyle and tOptions.containerStyle:lower();
+    if (sContainerStyle) then
+        local vStyle = assert(tStyles[sContainerStyle], "Unknown container text style: "..tOptions.containerStyle);
+        if (type(vStyle) == "string") then sContainerStyle = vStyle; end
+    end
+    local sContainerGlossary = tOptions.containerGlossary and tOptions.containerGlossary:lower();
+    if (sContainerGlossary) then
+        local vStyle = assert(tStyles[sContainerGlossary], "Unknown container glossary style: "..tOptions.containerGlossary);
+        if (type(vStyle) == "string") then sContainerGlossary = vStyle; end
+    end
 	local tTerms	= {};
 	if (tOptions.autoLinkTerms == true and tOptions.glossary) then
 		for sTerm, tEntry in pairs(tOptions.glossary) do
@@ -79,6 +91,9 @@ function Markdown.render(sSource, tOptions)
 	@vis private
 	!]]
 	local function fGlossaryLink(tEntry, sInside)
+        if (sContainerGlossary) then
+            sInside = '<span class="font-'..sContainerGlossary..'" data-font-style="'..sContainerGlossary..'" data-inline data-container-text="true">'..sInside..'</span>';
+        end
 		return '<a class="glossary-link" href="#'..Markdown.escape(tEntry.id)..'" data-glossary-title="'..Markdown.escape(tEntry.title)..'" data-glossary-definition="'..Markdown.escape(tEntry.plain)..'" data-glossary-html="'..Markdown.escape(tEntry.html)..'" data-glossary-delay="'..tostring(tOptions.delay or 0)..'">'..sInside..'</a>';
 	end
 
@@ -276,7 +291,11 @@ function Markdown.render(sSource, tOptions)
 			tHTML[#tHTML + 1] = sToken or Markdown.escape(sChar);
 			nIndex = nIndex + (nUsed or 1);
 		end
-		return table.concat(tHTML);
+        local sHTML = table.concat(tHTML);
+        if (sContainerStyle and nDepth == 0 and not bNoAuto) then
+            sHTML = '<span class="font-'..sContainerStyle..'" data-font-style="'..sContainerStyle..'" data-inline data-container-text="true">'..sHTML..'</span>';
+        end
+        return sHTML;
 	end;
 
 	--[[!

@@ -211,10 +211,19 @@
 	}
 	/** Renders entry titles as text, leaving definition Markdown independent. */
 	function renderGlossary(state) {
-		return '<h2 id="glossary">Glossary</h2>' + state.order.map(id => {
+		const container = document.createElement('div');
+		container.innerHTML = '<h2 id="glossary">Glossary</h2>';
+		window.CFSManualAppearance.sections(container);
+		const chapter = container.firstElementChild;
+		for (const id of state.order) {
 			const entry = state.entries[id];
-			return '<section class="manual-section"><h3 id="' + escape(id) + '">' + escape(entry.title) + '</h3>' + render(entry.markdown, true, id) + '</section>';
-		}).join('');
+			const section = document.createElement('div');
+			section.innerHTML = '<h3 id="' + escape(id) + '">' + escape(entry.title) + '</h3>';
+			window.CFSManualAppearance.sections(section);
+			section.querySelector('.section-copy').innerHTML = render(entry.markdown, true, id);
+			chapter.append(...section.childNodes);
+		}
+		return container.innerHTML;
 	}
 	function renderDocument(source, file) {
 		if (file === glossaryState().document.file) return snapshot.glossaryError ? '<p>' + escape(snapshot.glossaryError) + '</p>' : renderGlossary(glossaryState());
@@ -232,14 +241,26 @@
         return previewGlossary;
     }
 	/** Renders safe Markdown plus the existing style/glossary wrappers, including rich definitions. */
-	function render(source, linkGlossary = true, glossaryEntry = null, containerContent = false, inContainer = false, references = undefined) {
+	function render(source, linkGlossary = true, glossaryEntry = null, containerContent = false, inContainer = false, references = undefined, containerStyle = undefined, containerGlossary = undefined) {
         if (!containerContent && (source.includes('<Container') || source.includes('</Container>'))) {
             const environment = {}; md.parse(source, environment);
-            return window.CFSManualContainers.render(source, (content, inside) => render(content, linkGlossary, glossaryEntry, true, inside, environment.references));
+            const container = document.createElement('div');
+            container.innerHTML = window.CFSManualContainers.render(source, (content, inside, style, glossary) => render(content, linkGlossary, glossaryEntry, true, inside, environment.references, style, glossary));
+            if (linkGlossary && window.CFSManualAppearance) {
+                container.querySelectorAll('.manual-container').forEach(node => window.CFSManualAppearance.sections(node));
+                window.CFSManualAppearance.sections(container);
+            }
+            return container.innerHTML;
         }
 		const aliases = new Map();
 		for (const match of (snapshot.files['Styles/font-styles.css']?.text || '').matchAll(/\/\*\s*alias:\s*([\w-]+)\s*=\s*([\w-]+)\s*\*\//g)) aliases.set(match[1].toLowerCase(), match[2].toLowerCase());
 		const namedStyles = new Set([...styleNames().map(name => name.toLowerCase()), ...aliases.keys()]);
+        let glossaryStyle;
+        if (containerGlossary) {
+            const name = containerGlossary.toLowerCase();
+            if (!namedStyles.has(name)) throw new Error('Unknown container glossary style: ' + containerGlossary);
+            glossaryStyle = aliases.get(name) || name;
+        }
 		const styles = new Set([...namedStyles, 'g', 'gx', 'sup', 'u']);
 		const marker = 'CFSSTYLE'+Math.random().toString(36).slice(2)+'TOKEN';
 		const tags = [];
@@ -248,7 +269,22 @@
 		let text = source.replace(/<!-- section:[\s\S]*?-->/g, match => match.replace(/[^\n]/g,''));
 		text = text.replace(/(?<!\\)<G text="[^"\r\n]*">[\s\S]*?<\/G>/gi, whole => marker + (tags.push(escape(whole)) - 1) + 'END');
 		text = text.replace(/(?<!\\)<(\/?)(:?)([A-Za-z_][A-Za-z0-9_-]*)>/g, (whole,slash,prefix,name) => { if (!(prefix ? namedStyles : styles).has(name.toLowerCase())) return whole; const index=tags.push(escape(whole))-1; return marker+index+'END'; });
-		let html = md.render(text, {headingIds, references});
+        const environment = {headingIds, references};
+        const tokens = md.parse(text, environment);
+        if (containerStyle) {
+            const name = containerStyle.toLowerCase();
+            if (!namedStyles.has(name)) throw new Error('Unknown container text style: ' + containerStyle);
+            const key = aliases.get(name) || name;
+            for (let index = 0; index < tokens.length; index++) {
+                const token = tokens[index];
+                if (token.type !== 'inline' || ['heading_open', 'th_open'].includes(tokens[index - 1]?.type)) continue;
+                const open = new token.constructor('html_inline', '', 0);
+                open.content = '<span class="font-' + key + '" data-font-style="' + escape(key) + '" data-inline data-container-text="true">';
+                const close = new token.constructor('html_inline', '', 0); close.content = '</span>';
+                token.children.unshift(open); token.children.push(close);
+            }
+        }
+        let html = md.renderer.render(tokens, md.options, environment);
 		tags.forEach((tag,index) => { html=html.split(marker+index+'END').join(tag); });
 		const protectedCode=[];
 		html=html.replace(/<pre\b[\s\S]*?<\/pre>|<code\b[\s\S]*?<\/code>/g, code => marker+'CODE'+(protectedCode.push(code)-1)+'END');
@@ -259,6 +295,7 @@
 		if (linkGlossary) { try { const cached = glossaryForPreview(); glossary=cached.state; index=cached.index; terms=cached.terms; } catch (_) { /* Missing glossary must not prevent ordinary Markdown preview. */ } }
         /** Builds the same safe anchor for explicit tags and automatic text matches. */
         function glossaryAnchor(id, inside) {
+            if (glossaryStyle) inside = '<span class="font-' + glossaryStyle + '" data-font-style="' + escape(glossaryStyle) + '" data-inline data-container-text="true">' + inside + '</span>';
             const entry = glossary.entries[id];
             if (!definitions.has(id)) definitions.set(id, {html: render(entry.markdown, false), plain: plain(entry.markdown)});
             const definition = definitions.get(id);
@@ -296,7 +333,7 @@
 			}
 		});
 		container.querySelectorAll('img').forEach(image => { if(inContainer){image.style.display='block';image.style.width='100%';image.style.height='auto';image.style.maxHeight='none';image.style.margin='0';image.style.border='0';image.style.boxSizing='border-box';} const raw=image.getAttribute('src')||'';const referenced=window.CFSManualContainers.imageURL(raw,snapshot.imageCatalog);if(referenced){image.src=referenced;return;}if(/^images\//i.test(raw)){const base=snapshot.context.manualURL.replace(/\/$/,'')+'/Images/';const resolved=new URL(raw.slice(7),base);if(resolved.href.startsWith(base))image.src=freshAsset(resolved.href);else image.removeAttribute('src');} });
-		if (linkGlossary && window.CFSManualAppearance) window.CFSManualAppearance.sections(container);
+		if (!containerContent && linkGlossary && window.CFSManualAppearance) window.CFSManualAppearance.sections(container);
         if (terms.length) {
             /** Mirrors the exporter's word boundaries, including possessive apostrophes. */
             function wordPart(text, position) {

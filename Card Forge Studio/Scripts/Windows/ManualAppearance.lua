@@ -37,10 +37,10 @@ function ManualAppearance.create(dParent, pManual, tOptions)
     oTheme:Append("Whole manual");
     for _, tVariant in ipairs(tDraft.Variants or {}) do oTheme:Append(tVariant.Name); end
     oTheme:SetSelection(0);
-    oControls:Add(wx.wxStaticText(dControls, wx.wxID_ANY, "Theme"), 0, wx.wxBOTTOM, 4);
+    oControls:Add(wx.wxStaticText(dControls, wx.wxID_ANY, "1. Where should these changes apply?"), 0, wx.wxBOTTOM, 4);
     oControls:Add(oTheme, 0, wx.wxEXPAND + wx.wxBOTTOM, 6);
     local oThemeRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
-    local oAddTheme = wx.wxButton(dControls, wx.wxID_ANY, "Add section theme…");
+    local oAddTheme = wx.wxButton(dControls, wx.wxID_ANY, "Add section override…");
     local oAssignTheme = wx.wxButton(dControls, wx.wxID_ANY, "Choose sections…");
     oThemeRow:Add(oAddTheme, 1, wx.wxRIGHT, 6); oThemeRow:Add(oAssignTheme, 1);
     oControls:Add(oThemeRow, 0, wx.wxEXPAND + wx.wxBOTTOM, 6);
@@ -48,11 +48,16 @@ function ManualAppearance.create(dParent, pManual, tOptions)
     for _, tContext in ipairs(Appearance.contexts) do tContexts[#tContexts + 1] = tContext.label; end
     local oContext = wx.wxChoice(dControls, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tContexts);
     oContext:SetSelection(0);
-    oControls:Add(wx.wxStaticText(dControls, wx.wxID_ANY, "Size / output"), 0, wx.wxBOTTOM, 4);
+    oControls:Add(wx.wxStaticText(dControls, wx.wxID_ANY, "2. Screen size or print"), 0, wx.wxBOTTOM, 4);
     oControls:Add(oContext, 0, wx.wxEXPAND + wx.wxBOTTOM, 8);
+    local tGroups = {"All parts"};
+    for _, sGroup in ipairs(Appearance.groups) do tGroups[#tGroups + 1] = sGroup; end
+    local oGroup = wx.wxChoice(dControls, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tGroups);
+    oGroup:SetSelection(0);
     local tLabels = {};
     for _, tTarget in ipairs(Appearance.targets) do tLabels[#tLabels + 1] = tTarget.label; end
-    oControls:Add(wx.wxStaticText(dControls, wx.wxID_ANY, "Choose a part of the manual"), 0, wx.wxBOTTOM, 6);
+    oControls:Add(wx.wxStaticText(dControls, wx.wxID_ANY, "3. What would you like to change?"), 0, wx.wxBOTTOM, 6);
+    oControls:Add(oGroup, 0, wx.wxEXPAND + wx.wxBOTTOM, 6);
     local oSearch = wx.wxTextCtrl(dControls, wx.wxID_ANY, "");
     oSearch:SetHint("Find a part: heading, glossary, border…");
     oControls:Add(oSearch, 0, wx.wxEXPAND + wx.wxBOTTOM, 6);
@@ -60,10 +65,15 @@ function ManualAppearance.create(dParent, pManual, tOptions)
     for nIndex in ipairs(Appearance.targets) do tTargetIndices[nIndex] = nIndex; end
     local oTarget = wx.wxChoice(dControls, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tLabels);
     oTarget:SetSelection(0); oControls:Add(oTarget, 0, wx.wxEXPAND + wx.wxBOTTOM, 8);
-    local oReset = wx.wxButton(dControls, wx.wxID_ANY, "Restore this section's defaults");
+    local oReset = wx.wxButton(dControls, wx.wxID_ANY, "Reset selected part");
     oControls:Add(oReset, 0, wx.wxEXPAND + wx.wxBOTTOM, 8);
     local oHelp = wx.wxStaticText(dControls, wx.wxID_ANY, "Choose an element below. Inherit uses its defaults. Size-specific and section-theme changes override the whole manual. Save keeps changes; Cancel discards the draft.");
-    oHelp:Wrap(360); oControls:Add(oHelp, 0, wx.wxEXPAND + wx.wxBOTTOM, 8);
+    oTheme:SetToolTip("Whole manual sets the shared appearance. A section override changes only the sections assigned to it.");
+    oAddTheme:SetToolTip("Create a named set of appearance changes for selected sections. Other sections keep the whole-manual settings.");
+    oAssignTheme:SetToolTip("Choose which sections use the selected override. First create or select a section override above.");
+    oContext:SetToolTip("All sizes supplies the defaults. Narrow-screen and print settings override those defaults only for their output.");
+    oReset:SetToolTip("Remove overrides for this part in the selected scope and output only. Other parts remain unchanged.");
+    oHelp:Wrap(390); oControls:Add(oHelp, 0, wx.wxEXPAND + wx.wxBOTTOM, 8);
     local oBook = wx.wxNotebook(dControls, wx.wxID_ANY);
     local dVisual = wx.wxScrolledWindow(oBook, wx.wxID_ANY);
     local dArt = wx.wxScrolledWindow(oBook, wx.wxID_ANY);
@@ -77,9 +87,9 @@ function ManualAppearance.create(dParent, pManual, tOptions)
     local oArt = wx.wxBoxSizer(wx.wxVERTICAL);
     local oAdvanced = wx.wxBoxSizer(wx.wxVERTICAL);
     dVisual:SetScrollRate(0, 12); dArt:SetScrollRate(0, 12);
-    oBook:AddPage(dVisual, "Text", true); oBook:AddPage(dBox, "Box", false); oBook:AddPage(dLayout, "Layout", false); oBook:AddPage(dArt, "Artwork", false); oBook:AddPage(dAdvanced, "Advanced", false);
+    oBook:AddPage(dVisual, "Text", true); oBook:AddPage(dBox, "Background", false); oBook:AddPage(dLayout, "Spacing", false); oBook:AddPage(dArt, "Artwork", false); oBook:AddPage(dAdvanced, "Exact values", false);
     oControls:Add(oBook, 1, wx.wxEXPAND); dControls:SetSizer(oControls);
-    dControls:SetMinSize(wx.wxSize(420, -1)); oBody:Add(dControls, 0, wx.wxEXPAND + wx.wxALL, 12);
+    dControls:SetMinSize(wx.wxSize(450, -1)); oBody:Add(dControls, 0, wx.wxEXPAND + wx.wxALL, 12);
     local dPreview = wx.wxPanel(dFrame, wx.wxID_ANY);
     local oPreview = wx.wxBoxSizer(wx.wxVERTICAL);
     local oSampleLabel = wx.wxStaticText(dPreview, wx.wxID_ANY, "Live example");
@@ -101,6 +111,15 @@ function ManualAppearance.create(dParent, pManual, tOptions)
     oGrid:SetColSize(0, 190); oGrid:SetColSize(1, 180);
     oAdvanced:Add(wx.wxStaticText(dAdvanced, wx.wxID_ANY, "Optional exact values. Blank inherits the base theme."), 0, wx.wxALL, 8);
     oAdvanced:Add(oGrid, 1, wx.wxEXPAND); dAdvanced:SetSizer(oAdvanced);
+    for _, tPage in ipairs({
+        {dVisual, oVisual, "Text appearance. Default keeps the existing appearance; choose a value to override it."},
+        {dBox, oBox, "The area behind the selected part: fill, border, rounded corners and shadow."},
+        {dLayout, oPosition, "Spacing and arrangement. Inner space is inside the border; outer space separates this part from its neighbors."},
+        {dArt, oArt, "Pictures and decorative frames from this manual. Default keeps existing artwork; None removes it."},
+    }) do
+        local oNote = wx.wxStaticText(tPage[1], wx.wxID_ANY, tPage[3]);
+        oNote:Wrap(390); tPage[2]:Add(oNote, 0, wx.wxEXPAND + wx.wxALL, 10);
+    end
     local tBindings = {};
     local nTarget, nTheme, nContext = 1, 0, 1;
     local bDisplaying, bDirty, bClosed = false, false, false;
@@ -142,8 +161,32 @@ function ManualAppearance.create(dParent, pManual, tOptions)
         fProperties()[Appearance.targets[nTarget].key] = next(tValues) and tValues or nil;
         fChanged(); fDisplay();
     end
-    local function fRow(dPage, oSizer, sLabel)
-        oSizer:Add(wx.wxStaticText(dPage, wx.wxID_ANY, sLabel), 0, wx.wxLEFT + wx.wxRIGHT + wx.wxTOP, 10);
+    local tControlHelp = {
+        textStyle = "Use a named style from this game's Style Editor. This does not edit the named style itself.",
+        fontStyle = "Italic tilts the letters; Normal keeps them upright.",
+        lineHeight = "Distance between lines in a paragraph. Double uses twice the text size.",
+        textDecoration = "Draw a line beneath or through the text. None removes that line.",
+        padding = "Empty space inside this part, between its content and border.",
+        margin = "Empty space outside this part, separating it from nearby content.",
+        radius = "How round the corners are. Zero keeps square corners.",
+        fontWeight = "How thick or bold the letters appear.",
+        background = "Fill behind the selected part. A gradient blends two colors.",
+        display = "Hidden removes this part from the layout. Block stacks content; Flexible row arranges its children in a row.",
+        position = "Normal flow follows the page. A layer container anchors overlays; an overlay is placed using edge positions.",
+        clip = "Cuts the visible outline. Exact values accepts a CSS clip-path; None removes the cut.",
+        filter = "Effects applied to the artwork. Exact values accepts CSS filters; None removes them.",
+        frameSlice = "Where a frame image is cut into corners, edges and center. This depends on the source artwork.",
+        frameWidth = "How wide the decorative image border is drawn.",
+        frameOutset = "How far the decorative image border extends outside this part.",
+    };
+    local function fRow(dPage, oSizer, sLabel, sKey)
+        local oLabel = wx.wxStaticText(dPage, wx.wxID_ANY, sLabel);
+        oSizer:Add(oLabel, 0, wx.wxLEFT + wx.wxRIGHT + wx.wxTOP, 10);
+        if (tControlHelp[sKey]) then
+            local oExplanation = wx.wxStaticText(dPage, wx.wxID_ANY, tControlHelp[sKey]);
+            oExplanation:Wrap(380); oSizer:Add(oExplanation, 0, wx.wxLEFT + wx.wxRIGHT + wx.wxTOP, 10);
+            oLabel:SetToolTip(tControlHelp[sKey]);
+        end
         local oRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
         oSizer:Add(oRow, 0, wx.wxEXPAND + wx.wxALL, 10); return oRow;
     end
@@ -154,9 +197,9 @@ function ManualAppearance.create(dParent, pManual, tOptions)
     end
     local function fChoice(dPage, oSizer, sKey, sLabel, tChoices)
         if (dPage == dVisual) then dPage, oSizer = fPage(sKey); end
-        local tNames = {"Inherit"};
+        local tNames = {"Default"};
         for _, tChoice in ipairs(tChoices) do tNames[#tNames + 1] = tChoice[1]; end
-        local oRow = fRow(dPage, oSizer, sLabel);
+        local oRow = fRow(dPage, oSizer, sLabel, sKey);
         local oChoice = wx.wxChoice(dPage, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tNames);
         oRow:Add(oChoice, 1, wx.wxEXPAND);
         oChoice:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, function()
@@ -173,10 +216,10 @@ function ManualAppearance.create(dParent, pManual, tOptions)
     end
     local function fColor(sKey, sLabel)
         local dPage, oSizer = fPage(sKey);
-        local oRow = fRow(dPage, oSizer, sLabel);
+        local oRow = fRow(dPage, oSizer, sLabel, sKey);
         local oPick = wx.wxColourPickerCtrl(dPage, wx.wxID_ANY, wx.wxColour("#ffffff"));
-        local oCurrent = wx.wxStaticText(dPage, wx.wxID_ANY, "Inherit");
-        local oInherit = wx.wxButton(dPage, wx.wxID_ANY, "Inherit");
+        local oCurrent = wx.wxStaticText(dPage, wx.wxID_ANY, "Default");
+        local oInherit = wx.wxButton(dPage, wx.wxID_ANY, "Default");
         oRow:Add(oPick, 0, wx.wxRIGHT, 8); oRow:Add(oCurrent, 1, wx.wxALIGN_CENTER_VERTICAL); oRow:Add(oInherit, 0);
         oPick:Connect(wx.wxEVT_COMMAND_COLOURPICKER_CHANGED, function()
             local oColor = oPick:GetColour();
@@ -187,13 +230,13 @@ function ManualAppearance.create(dParent, pManual, tOptions)
             local sValue = tValues[sKey];
             local bSimple = sValue and sValue:match("^#%x%x%x%x%x%x$");
             oPick:SetColour(wx.wxColour(bSimple and sValue or "#ffffff"));
-            oCurrent:SetLabel(not sValue and "Inherit" or bSimple and sValue or "Custom (Advanced)");
+            oCurrent:SetLabel(not sValue and "Default" or bSimple and sValue or "Custom (Exact values)");
         end;
     end
     local function fArtwork(sKey, sLabel)
-        local oRow = fRow(dArt, oArt, sLabel);
+        local oRow = fRow(dArt, oArt, sLabel, sKey);
         local oPick = wx.wxButton(dArt, wx.wxID_ANY, "Choose image…");
-        local oDefault = wx.wxButton(dArt, wx.wxID_ANY, "Inherit");
+        local oDefault = wx.wxButton(dArt, wx.wxID_ANY, "Default");
         local oNone = wx.wxButton(dArt, wx.wxID_ANY, "None");
         oRow:Add(oPick, 1, wx.wxRIGHT, 6); oRow:Add(oDefault, 0, wx.wxRIGHT, 6); oRow:Add(oNone, 0);
         local oCurrent = wx.wxStaticText(dArt, wx.wxID_ANY, "Inherited artwork");
@@ -215,11 +258,11 @@ function ManualAppearance.create(dParent, pManual, tOptions)
 
     local function fValue(sKey, sLabel, sHint)
         local dPage, oSizer = fPage(sKey);
-        local oRow = fRow(dPage, oSizer, sLabel);
+        local oRow = fRow(dPage, oSizer, sLabel, sKey);
         local oValue = wx.wxTextCtrl(dPage, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxTE_PROCESS_ENTER);
         oValue:SetHint(sHint or "Blank = inherit");
         local oApply = wx.wxButton(dPage, wx.wxID_ANY, "Apply");
-        local oInherit = wx.wxButton(dPage, wx.wxID_ANY, "Inherit");
+        local oInherit = wx.wxButton(dPage, wx.wxID_ANY, "Default");
         oRow:Add(oValue, 1, wx.wxRIGHT, 6); oRow:Add(oApply, 0, wx.wxRIGHT, 6); oRow:Add(oInherit, 0);
         local function fApply() fSet(sKey, oValue:GetValue():match("^%s*(.-)%s*$")); end
         oApply:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, fApply);
@@ -260,9 +303,9 @@ function ManualAppearance.create(dParent, pManual, tOptions)
     fChoice(dVisual, oVisual, "textStyle", "Named text style", tStyles);
     fChoice(dVisual, oVisual, "fontSize", "Text size", {{"Small", "14px"}, {"Body", "18px"}, {"Subheading", "24px"}, {"Heading", "32px"}, {"Title", "48px"}});
     fChoice(dVisual, oVisual, "fontWeight", "Text weight", {{"Normal", "400"}, {"Medium", "500"}, {"Semibold", "600"}, {"Bold", "700"}});
-    fChoice(dVisual, oVisual, "fontStyle", "Text slant", {{"Normal", "normal"}, {"Italic", "italic"}});
-    fChoice(dVisual, oVisual, "lineHeight", "Line spacing", {{"Compact", "1.2"}, {"Comfortable", "1.5"}, {"Open", "1.8"}, {"Double", "2"}});
-    fChoice(dVisual, oVisual, "textDecoration", "Text decoration", {{"None", "none"}, {"Underline", "underline"}, {"Strike through", "line-through"}});
+    fChoice(dVisual, oVisual, "fontStyle", "Italic text", {{"Normal", "normal"}, {"Italic", "italic"}});
+    fChoice(dVisual, oVisual, "lineHeight", "Space between text lines", {{"Compact", "1.2"}, {"Comfortable", "1.5"}, {"Open", "1.8"}, {"Double", "2"}});
+    fChoice(dVisual, oVisual, "textDecoration", "Underline / strikethrough", {{"None", "none"}, {"Underline", "underline"}, {"Strike through", "line-through"}});
     fChoice(dVisual, oVisual, "background", "Background fill", {{"Transparent", "transparent"}, {"White", "#ffffff"}, {"Cream", "#fff5df"}, {"Dark", "#18232b"}});
     fChoice(dVisual, oVisual, "textAlign", "Text alignment", {{"Left", "left"}, {"Center", "center"}, {"Right", "right"}});
     fChoice(dVisual, oVisual, "justifyContent", "Heading / item alignment", {{"Left", "flex-start"}, {"Center", "center"}, {"Right", "flex-end"}, {"Spread out", "space-between"}});
@@ -340,7 +383,10 @@ function ManualAppearance.create(dParent, pManual, tOptions)
             oGrid:SetCellValue(nRow - 1, 1, tValues[tField.key] or "");
         end
         oAssignTheme:Enable(nTheme > 0);
-        oSampleLabel:SetLabel("Live example — "..Appearance.targets[nTarget].label.." / "..Appearance.contexts[nContext].label);
+        local tTarget = Appearance.targets[nTarget];
+        oHelp:SetLabel(tTarget.help.."\nDefault uses the existing theme. Save keeps changes; Cancel discards this draft.");
+        oHelp:Wrap(390); oControls:Layout();
+        oSampleLabel:SetLabel("Preview (gold outline marks selected part) — "..Appearance.targets[nTarget].label.." / "..Appearance.contexts[nContext].label);
         dVisual:FitInside(); dBox:FitInside(); dLayout:FitInside(); dArt:FitInside(); bDisplaying = false;
     end;
     local function fCommitGrid()
@@ -360,24 +406,48 @@ function ManualAppearance.create(dParent, pManual, tOptions)
             if (nContext > 1) then fMerge(tDraft[Appearance.contexts[nContext].key]); end
             if (nTheme > 0) then fMerge(fTheme().Properties); if (nContext > 1) then fMerge(fTheme()[Appearance.contexts[nContext].key]); end end
             local sCSS, tWarnings = Appearance.css(pManual, ".manual-appearance", sImages, tSample);
-            local nLevel = tonumber(Appearance.targets[nTarget].key:match("(%d)$")) or 1;
+            local tTarget = Appearance.targets[nTarget];
+            local sKey = tTarget.key;
+            local nLevel = tonumber(sKey:match("(%d)$")) or 1;
             local nHeading = nLevel == 2 and 1 or nLevel;
-            local sExamples = '<p>A paragraph with <strong>bold text</strong>, <em>italic text</em>, <s>strikethrough</s>, a superscript<sup>2</sup>, and <code>inline code</code>.</p><p><a href="#example">An ordinary link</a> and a <a class="glossary-link" href="#glossary-example">glossary term</a>. Hover the links to see their hover styling.</p><ul><li>A bulleted item<ul><li>A nested item</li></ul></li><li>Another item</li></ul><ol><li>A numbered item</li><li>Another numbered item</li></ol><hr><blockquote>A quotation with its own backing and border.</blockquote><pre><code>Example code block\nsecond line</code></pre><table class="table"><thead><tr><th><strong>Table heading</strong></th><th>Value</th></tr></thead><tbody><tr><td>First row</td><td>12</td></tr><tr><td>Alternating row</td><td>24</td></tr></tbody></table><p><img class="source-figure" src="'..sImages..'Appearance/Defaults/Banner.svg" alt="Sample artwork"></p>';
-            local sSection = '<section class="manual-section metal-panel manual-heading-level-'..nLevel..' section-level-'..(nLevel == 1 and 2 or nLevel)..'"><div class="section-heading"><span class="heading-anchor"></span><h'..nHeading..'>Heading '..nLevel..' example</h'..nHeading..'></div><div class="section-copy">'..sExamples..'</div></section>';
-            sSection = sSection..'<section id="glossary"><div class="section-heading"><h2>Glossary example</h2></div><section id="glossary-example" class="manual-section manual-heading-level-3 section-level-3"><div class="section-heading"><span class="heading-anchor"></span><h3>Example term</h3></div><div class="section-copy"><p>A definition shows entry spacing and column layout.</p></div></section><section id="glossary-second" class="manual-section manual-heading-level-3 section-level-3"><div class="section-heading"><h3>Second term</h3></div><div class="section-copy"><p>A second definition demonstrates how entries flow.</p></div></section></section><aside class="glossary-popup" style="position:relative;inset:auto;margin:1rem 0"><strong>Definition popup</strong><div class="glossary-popup-content"><p>This example stays visible while you adjust its appearance.</p></div></aside>';
-            for nExample = 1, 6 do
-                if (nExample ~= nLevel) then
-                    local nTag = nExample == 2 and 1 or nExample;
-                    sSection = sSection..'<section class="manual-section manual-heading-level-'..nExample..' section-level-'..(nExample == 1 and 2 or nExample)..'"><div class="section-heading"><span class="heading-anchor"></span><h'..nTag..'>Heading '..nExample..' example</h'..nTag..'></div><div class="section-copy"><p>Body text for heading level '..nExample..'.</p></div></section>';
-                end
-            end
+            local sText = '<p>A paragraph of normal manual text, with <strong>bold</strong>, <em>italic</em>, <s>strikethrough</s>, a superscript<sup>2</sup>, and <code>inline code</code>.</p><p><a href="#example">An ordinary link</a> and a <a class="glossary-link" href="#glossary-example">glossary term</a>. Hover a link to see its hover appearance.</p>';
+            local sLists = '<ul><li>A bulleted item</li><li>Another item</li></ul><ol><li>A numbered item</li><li>Another numbered item</li></ol>';
+            local sTable = '<table class="table"><thead><tr><th><strong>Table heading</strong></th><th>Value</th></tr></thead><tbody><tr><td>First row</td><td>12</td></tr><tr><td>Alternating row</td><td>24</td></tr></tbody></table>';
+            local sContent = sText;
+            if (sKey:match("^Table")) then sContent = sTable;
+            elseif (sKey:match("List")) then sContent = sLists;
+            elseif (sKey == "Quote") then sContent = '<blockquote>A quotation with its own background and border.</blockquote>';
+            elseif (sKey == "Code") then sContent = '<pre><code>Example code block\nsecond line</code></pre>';
+            elseif (sKey == "Divider") then sContent = '<p>Text before the divider.</p><hr><p>Text after the divider.</p>';
+            elseif (sKey == "Image") then sContent = '<p><img class="source-figure" src="'..sImages..'Appearance/Defaults/Banner.svg" alt="Sample artwork"></p>'; end
+            local sSection = '<section class="manual-section metal-panel manual-heading-level-'..nLevel..' section-level-'..(nLevel == 1 and 2 or nLevel)..'"><div class="section-heading"><span class="heading-anchor"></span><h'..nHeading..'>Section heading</h'..nHeading..'></div><div class="section-copy">'..sContent..'</div></section>';
+            local sBanner = '<header class="title-assembly"><span class="web-game-title">Your manual</span><span class="web-manual-subtitle">Manual subtitle</span></header>';
+            local sNavigation = '<nav class="navigation-assembly"><button class="navigation-toggle">Contents</button><div class="manual-view-buttons"><button class="btn">Chapter view</button><button class="btn active">Full manual</button></div><div class="toc"><div class="has-current"><div class="toc-group-header"><a href="#example">Chapter group</a></div></div><a href="#example">Contents item</a><a class="is-current" href="#example">Selected item</a></div><label class="toc-accordion-option">Contents option</label></nav>';
             local function fPicture(sTarget)
                 local sPath = (tSample.Properties[sTarget] or {}).sourceImage;
                 if (not sPath or sPath == "none" or not wx.wxFileExists(pManual.."/"..sPath)) then sPath = "Images/Appearance/Defaults/Banner.svg"; end
                 return sImages..sPath:sub(8):gsub('([^%w%-%._~/])', function(sChar) return string.format('%%%02X', sChar:byte()); end);
             end
-            sSection = sSection..'<p class="manual-cover"><img class="source-figure manual-cover-scene" src="'..fPicture("CoverScene")..'" alt="Cover scene"><img class="source-figure manual-cover-title" src="'..fPicture("CoverTitle")..'" alt="Cover title"></p><div class="quicksheet-card">Quick reference example</div><footer class="chapter-footer">Chapter footer <a href="#example">Next chapter</a></footer>';
-            local sHTML = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0}*{box-sizing:border-box}</style><style>'..sCSS..'</style></head><body class="manual-appearance"><main class="manual-shell"><header class="title-assembly"><span class="web-game-title">Your manual</span><span class="web-manual-subtitle">APPEARANCE EXAMPLE</span></header><nav class="navigation-assembly"><button class="navigation-toggle">Contents</button><div class="manual-view-buttons"><button class="btn">Chapter view</button><button class="btn active">Full manual</button></div><div class="toc"><div class="has-current"><div class="toc-group-header"><a href="#example">Chapter group</a></div></div><a href="#example">Contents item</a><a class="is-current" href="#example">Selected item</a></div><label class="toc-accordion-option">Contents option</label></nav><div class="chapter-strip">Chapter information</div>'..sSection..'</main></body></html>';
+            if (sKey:match("^GlossaryPopup")) then
+                sSection = '<aside class="glossary-popup" style="position:relative;inset:auto;margin:1rem"><strong>Example term</strong><div class="glossary-popup-content"><p>The definition card stays open here so you can edit its appearance.</p></div></aside>';
+            elseif (sKey:match("^Glossary") and sKey ~= "GlossaryLink") then
+                sSection = '<section id="glossary" class="manual-section"><div class="section-heading"><h2>Glossary</h2></div><div class="section-copy"><p>Find the meaning of a game term here.</p></div>';
+                for _, sTerm in ipairs({"example", "second"}) do
+                    sSection = sSection..'<section id="glossary-'..sTerm..'" class="manual-section manual-heading-level-3 section-level-3"><div class="section-heading"><span class="heading-anchor"></span><h3>'..(sTerm == "example" and "Example term" or "Second term")..'</h3></div><div class="section-copy"><p>A definition explains what this term means in the game.</p></div></section>';
+                end
+                sSection = sSection..'</section>';
+            elseif (tTarget.group == "Contents and navigation") then sSection = sNavigation;
+            elseif (sKey == "Banner" or sKey == "Title" or sKey == "Subtitle") then sSection = sBanner;
+            elseif (sKey == "ChapterStrip") then sSection = '<div class="chapter-strip">Chapter information</div>';
+            elseif (sKey:match("^Footer")) then sSection = '<footer class="chapter-footer">Chapter footer <a href="#example">Next chapter</a></footer>';
+            elseif (sKey == "Quicksheet") then sSection = '<div class="quicksheet-card">Quick reference example</div>';
+            elseif (sKey:match("^Cover")) then sSection = '<p class="manual-cover"><img class="source-figure manual-cover-scene" src="'..fPicture("CoverScene")..'" alt="Cover scene"><img class="source-figure manual-cover-title" src="'..fPicture("CoverTitle")..'" alt="Cover title"></p>';
+            elseif (sKey == "Page" or sKey == "Layout") then sSection = sBanner..sSection; end
+            -- The outline is preview-only. Pseudo-elements are identified by their owning part.
+            local sFocus = tTarget.selector:gsub("::[%w-]+", ""):gsub(":hover", "");
+            sFocus = sFocus == "&" and ".manual-appearance" or ".manual-appearance "..sFocus;
+            local sGuide = sFocus..'{outline:2px dashed #eab24e !important;outline-offset:3px;}';
+            local sHTML = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0}*{box-sizing:border-box}</style><style>'..sCSS..'</style><style>'..sGuide..'</style></head><body class="manual-appearance"><main class="manual-shell">'..sSection..'</main></body></html>';
             local hFile = assert(io.open(pPage, "wb")); assert(hFile:write(sHTML)); assert(hFile:close());
             nRevision = nRevision + 1; oBrowser:LoadURL(sPageURL.."?revision="..nRevision);
             if (tOptions.onPreview) then tOptions.onPreview(tDraft); end
@@ -427,20 +497,26 @@ function ManualAppearance.create(dParent, pManual, tOptions)
         end
         dDialog:Destroy();
     end);
-    oSearch:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED, function()
+    local function fFilterTargets()
         fCommitGrid();
         local sQuery = oSearch:GetValue():lower();
         oTarget:Clear(); tTargetIndices = {};
         for nIndex, tTarget in ipairs(Appearance.targets) do
-            if (sQuery == "" or tTarget.label:lower():find(sQuery, 1, true) or tTarget.key:lower():find(sQuery, 1, true)) then
+            local bGroup = oGroup:GetSelection() == 0 or tTarget.group == tGroups[oGroup:GetSelection() + 1];
+            if (bGroup and (sQuery == "" or tTarget.label:lower():find(sQuery, 1, true) or tTarget.key:lower():find(sQuery, 1, true) or tTarget.help:lower():find(sQuery, 1, true))) then
                 tTargetIndices[#tTargetIndices + 1] = nIndex; oTarget:Append(tTarget.label);
                 if (nIndex == nTarget) then oTarget:SetSelection(#tTargetIndices - 1); end
             end
         end
         if (oTarget:GetSelection() == wx.wxNOT_FOUND and #tTargetIndices > 0) then
-            oTarget:SetSelection(0); nTarget = tTargetIndices[1]; fDisplay(); oTimer:StartOnce(1);
+            oTarget:SetSelection(0); nTarget = tTargetIndices[1]; oTimer:StartOnce(1);
         end
-    end);
+        if (#tTargetIndices > 0) then fDisplay(); end
+        oTarget:Enable(#tTargetIndices > 0);
+        if (#tTargetIndices == 0) then oHelp:SetLabel("No matching parts. Clear the search or choose another group. The controls still show the last selected part."); oHelp:Wrap(390); oControls:Layout(); end
+    end
+    oSearch:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED, fFilterTargets);
+    oGroup:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, fFilterTargets);
     oTarget:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, function() fCommitGrid(); nTarget = tTargetIndices[oTarget:GetSelection() + 1]; fDisplay(); oTimer:StartOnce(1); end);
     oReset:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function() fCommitGrid(); fProperties()[Appearance.targets[nTarget].key] = nil; fChanged(); fDisplay(); end);
     dFrame:Connect(oTimer:GetId(), wx.wxEVT_TIMER, fPreview);
