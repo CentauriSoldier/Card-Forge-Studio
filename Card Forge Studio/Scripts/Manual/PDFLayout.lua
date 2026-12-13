@@ -198,6 +198,7 @@ function PDFLayout.build(tData, tSettings, tOptions)
     local fLink;
     local fContainer;
     local tContainerFrame;
+    local sContentAlign;
 
     tOptions = tOptions or {};
     assert(tPDF.units == "in", "PDF layout dimensions must use inches.");
@@ -494,14 +495,16 @@ function PDFLayout.build(tData, tSettings, tOptions)
         tImage = tImageCache[sRelative];
         nDisplayWidth = tImage.width * 72 / (tOptions.imageDPI or 96);
         nDisplayHeight = tImage.height * 72 / (tOptions.imageDPI or 96);
-        nScale = math.min(tContainerFrame and math.huge or 1, nAvailable / nDisplayWidth, (nMaxHeight or nHeight - nTop - nBottom) / nDisplayHeight);
+        nScale = math.min(tContainerFrame and not sContentAlign and math.huge or 1, nAvailable / nDisplayWidth, (nMaxHeight or nHeight - nTop - nBottom) / nDisplayHeight);
         return tImage, nDisplayWidth * nScale, nDisplayHeight * nScale;
     end;
     fImage = function(sSource, nIndent, nAvailable, tStyle)
         local tImage, nDisplayWidth, nDisplayHeight = fImageData(sSource, nAvailable);
 
+        local nFree = nAvailable - nDisplayWidth;
+        local nOffset = sContentAlign == "left" and 0 or sContentAlign == "right" and nFree or nFree / 2;
         fEnsure(nDisplayHeight);
-        tCurrent.operations[#tCurrent.operations + 1] = {kind = "image", image = tImage, x = tCurrent.left + nIndent + (nAvailable - nDisplayWidth) / 2,
+        tCurrent.operations[#tCurrent.operations + 1] = {kind = "image", image = tImage, x = tCurrent.left + nIndent + nOffset,
             y = nY, width = nDisplayWidth, height = nDisplayHeight, link = tStyle and tStyle.link};
         nY = nY + nDisplayHeight;
         tPendingAnchors = {};
@@ -552,7 +555,7 @@ function PDFLayout.build(tData, tSettings, tOptions)
                             tCurrent.operations[#tCurrent.operations + 1] = {kind = "rectangle", x = tCurrent.left + nIndent, y = nY,
                                 width = nAvailable, height = tLines[nIndex].height, color = tPolicy.background};
                         end
-                        fLine(tLines[nIndex], nIndent, nAvailable, tPolicy.align);
+                        fLine(tLines[nIndex], nIndent, nAvailable, tPolicy.align or sContentAlign);
                         nIndex = nIndex + 1;
                     end
                     if (nIndex <= #tLines and not tLines[nIndex].kind) then fNewPage(); end
@@ -589,6 +592,24 @@ function PDFLayout.build(tData, tSettings, tOptions)
         end;
         fRows(tNode, false);
         assert(nColumns > 0 and nColumns <= (tOptions.maxTableColumns or 32), "Invalid PDF table column count.");
+        if (sContentAlign) then
+            local nPreferred = 0;
+            for _, tRow in ipairs(tRows) do
+                for _, tCell in ipairs(tRow.cells) do
+                    local tRuns, tCellStyle = {}, copy(tStyle);
+                    tCellStyle.bold = tRow.header or tCellStyle.bold;
+                    fInline(tCell, tCellStyle, tRuns);
+                    for _, tLine in ipairs(fWrap(tRuns, nAvailable)) do
+                        local nWidth = tLine.kind == "image" and select(2, fImageData(tLine.source, nAvailable)) or tLine.width;
+                        nPreferred = math.max(nPreferred, nWidth + 11);
+                    end
+                end
+            end
+            local nWidth = math.min(nAvailable, math.max(12, nPreferred) * nColumns);
+            local nFree = nAvailable - nWidth;
+            nIndent = nIndent + (sContentAlign == "right" and nFree or sContentAlign == "center" and nFree / 2 or 0);
+            nAvailable = nWidth;
+        end
         nColumnWidth = nAvailable / nColumns;
         for _, tRow in ipairs(tRows) do
             tRow.lines, tRow.count, tRow.heights, tRow.ascents = {}, 0, {}, {};
@@ -790,7 +811,18 @@ function PDFLayout.build(tData, tSettings, tOptions)
             fEnsure(tBase.size * 4);
             fAnchor(tNode.attributes.id, nIndent);
         end
-        if (hasClass(tNode, "manual-container")) then fContainer(tNode, tStyle, nIndent, nAvailable);
+        if (hasClass(tNode, "manual-container")) then
+            local sParentAlign = sContentAlign;
+            sContentAlign = tNode.attributes["data-content-align"];
+            if (sContentAlign and not tNode.attributes["data-container-width"] and not tNode.attributes["data-container-height"]
+                and not tNode.attributes["data-container-padding"] and not tNode.attributes["data-container-background"]
+                and not tNode.attributes["data-container-x"] and not tNode.attributes["data-container-y"] and not tNode.attributes["data-container-shape"]) then
+                -- A plain alignment wrapper can flow across page breaks.
+                for _, tChild in ipairs(tNode.children) do fWalk(tChild, tStyle, nIndent, nAvailable); end
+            else
+                fContainer(tNode, tStyle, nIndent, nAvailable);
+            end
+            sContentAlign = sParentAlign;
         elseif (nHeading) then
             local tHeading = copy(tStyle);
             local tSizes = tOptions.headingSizes or {24, 20, 16, 14, 12, 11};

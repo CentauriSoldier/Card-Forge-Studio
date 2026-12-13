@@ -9,7 +9,7 @@ function Containers.attributes(sText, tParent)
     local sRemaining = sText;
     while (sRemaining:match("%S")) do
         local sKey, sValue, nNext = sRemaining:match('^%s+([a-z]+)="([^"]*)"()');
-        assert(sKey and ({width = true, height = true, x = true, y = true, align = true, background = true, style = true, glossary = true, padding = true, shape = true, radius = true})[sKey], "Invalid Container attribute. Use width, height, x, y, align, background, style, glossary, padding, shape, or radius.");
+        assert(sKey and ({width = true, height = true, x = true, y = true, align = true, contentalign = true, background = true, style = true, glossary = true, padding = true, shape = true, radius = true})[sKey], "Invalid Container attribute. Use width, height, x, y, align, contentalign, background, style, glossary, padding, shape, or radius.");
         assert(not tAttributes[sKey], "Duplicate Container attribute: "..sKey);
         if (sKey == "background") then
             assert(sValue:match("^#%x+$") and (#sValue == 7 or #sValue == 9), "Container backgrounds require #RRGGBB or #RRGGBBAA.");
@@ -22,7 +22,7 @@ function Containers.attributes(sText, tParent)
             local nValue = tonumber(sValue);
             assert(sValue:match("^%d+%.?%d*$") and nValue and nValue < math.huge, "Container padding and radius must be nonnegative pixels.");
             sValue = tostring(nValue);
-        elseif (sKey == "align") then assert(sValue == "left" or sValue == "center" or sValue == "right", "Container alignment must be left, center, or right.");
+        elseif (sKey == "align" or sKey == "contentalign") then assert(sValue == "left" or sValue == "center" or sValue == "right", "Container alignment must be left, center, or right.");
         else
             local sNumber, sUnit = sValue:match("^(%d+%.?%d*)(%%?)$");
             local nValue = tonumber(sNumber);
@@ -79,6 +79,7 @@ end
 function Containers.open(tAttributes)
     local tCSS = {"position:relative", "display:flow-root", "box-sizing:border-box", "overflow:hidden"};
     local tData = {};
+    if (tAttributes.contentalign) then tData[#tData + 1] = ' data-content-align="'..tAttributes.contentalign..'"'; end
     for _, sKey in ipairs({"width", "height", "x", "y", "align"}) do
         local sValue = tAttributes[sKey];
         if (sValue) then

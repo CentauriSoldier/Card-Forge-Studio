@@ -51,7 +51,16 @@ function Adapter.create(dParent, pManual, tOptions)
 	local pPage;
 	local pTemporary;
 	local sPageURL;
-	local sSelected = "intro.md";
+	local sGameUUID = CFS.Game.GetActive().GetUUID();
+	local sRemembered = INIFile.GetValue(FS.AppCFG, "LastManualPages", sGameUUID);
+	local sSelected = sRemembered;
+	tService.rememberPage = function(sFile)
+		if (sRemembered ~= sFile) then
+			INIFile.SetValue(FS.AppCFG, "LastManualPages", sGameUUID, sFile);
+			sRemembered = sFile;
+		end
+		sSelected = sFile;
+	end;
 	local nPageRevision = 0;
 	local bClosed = false;
 	local bDispatching = false;
@@ -94,7 +103,7 @@ function Adapter.create(dParent, pManual, tOptions)
 		sTemplate = assert(hTemplate:read("a"));
 		assert(hTemplate:close());
 		tSnapshot.keybindings = CFS.Keybinds.Snapshot();
-		tSnapshot.selected = sSelected;
+		tSnapshot.selected = tSnapshot.files["Content/"..sSelected] and sSelected or "intro.md";
 		tSnapshot.context.bridgeReplyURL = fileURL(pPage..".reply.js");
 		nPageRevision = nPageRevision + 1;
 		tTokens.ASSET_BASE = fileURL(_pWeb.."/Editor.html");

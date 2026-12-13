@@ -376,6 +376,13 @@ function Appearance.css(pManual, sScope, sImages, tSettings, sFontCSS)
         elseif (tTarget.key == 'Cover' and sScene and sTitle) then sSelector = 'p:has(> :is('..sScene..')):has(> :is('..sTitle..'))'; end
         if (not sSection) then return (sSelector == '&' and sScope or sScope..' '..sSelector)..sSuffix; end
         if (sSelector == '&') then return sScope..':has(:is('..sSection..'):not([hidden]):not([hidden] *))'..sSuffix; end
+        -- Match the selected section's own heading as well as headings in its descendants.
+        local sRoot, sHeading = sSelector:match('^(%.manual%-heading%-level%-%d)( > %.section%-heading.*)$');
+        if (not sRoot) then sRoot, sHeading = sSelector:match('^(%.manual%-section)( > %.section%-heading.*)$'); end
+        if (sRoot) then
+            local sSelected = sScope..' :is('..sSection..')';
+            return sSelected..sRoot..sHeading..sSuffix..','..sSelected..' '..sSelector..sSuffix;
+        end
         local sElement, sPseudo = sSelector:match('^(.-)(::[%w-]+)$');
         sElement, sPseudo = sElement or sSelector, sPseudo or '';
         return sScope..' :is('..sSection..'):is('..sElement..')'..sPseudo..sSuffix..','..sScope..' :is('..sSection..') '..sSelector..sSuffix;
@@ -455,6 +462,13 @@ function Appearance.css(pManual, sScope, sImages, tSettings, sFontCSS)
             tSections[#tSections + 1] = '.manual-section:is([data-section="'..sID..'"],#'..sID..',:has(> .section-heading > #'..sID..'))';
         end
         if (#tSections > 0) then fTheme(tVariant, table.concat(tSections, ',')); end
+    end
+    for _, sAlign in ipairs({"left", "center", "right"}) do
+        local sBox = sScope..' .manual-container[data-content-align="'..sAlign..'"]';
+        local sMargins = 'margin-left:'..(sAlign == "left" and "0" or "auto")..' !important;margin-right:'..(sAlign == "right" and "0" or "auto")..' !important;';
+        tCSS[#tCSS + 1] = sBox..' > :is(p,pre,blockquote,ul,ol,h1,h2,h3,h4,h5,h6){text-align:'..sAlign..' !important;}';
+        tCSS[#tCSS + 1] = sBox..' > p > img,'..sBox..' > img,'..sBox..' > p > a > img{display:block;'..sMargins..'}';
+        tCSS[#tCSS + 1] = sBox..' > table,'..sBox..' > .table-responsive > table{width:fit-content !important;'..sMargins..'}';
     end
     return table.concat(tCSS, '\n'), tWarnings;
 end

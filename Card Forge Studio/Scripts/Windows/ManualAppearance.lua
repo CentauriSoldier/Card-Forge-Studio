@@ -115,7 +115,7 @@ function ManualAppearance.create(dParent, pManual, tOptions)
         {dVisual, oVisual, "Text appearance. Default keeps the existing appearance; choose a value to override it."},
         {dBox, oBox, "The area behind the selected part: fill, border, rounded corners and shadow."},
         {dLayout, oPosition, "Spacing and arrangement. Inner space is inside the border; outer space separates this part from its neighbors."},
-        {dArt, oArt, "Pictures and decorative frames from this manual. Default keeps existing artwork; None removes it."},
+        {dArt, oArt, "Hover over a thumbnail to enlarge it. Click to mark its location in the example. Default restores inherited artwork. None removes it."},
     }) do
         local oNote = wx.wxStaticText(tPage[1], wx.wxID_ANY, tPage[3]);
         oNote:Wrap(390); tPage[2]:Add(oNote, 0, wx.wxEXPAND + wx.wxALL, 10);
@@ -233,12 +233,181 @@ function ManualAppearance.create(dParent, pManual, tOptions)
             oCurrent:SetLabel(not sValue and "Default" or bSimple and sValue or "Custom (Exact values)");
         end;
     end
+    -- Read resolved artwork from the sample, including images inherited from the base CSS.
+    -- Only this preview page receives the inspection tools.
+    local sArtworkScript = [=[
+<script>
+(() => {
+    const scope = document.currentScript.dataset;
+    const part = document.querySelector(scope.focus);
+    if (!part) { document.title = 'art/' + scope.revision + '/files/'; return; }
+    const style = getComputedStyle(part, scope.pseudo || null);
+    const corners = getComputedStyle(part, '::after');
+    const urls = value => Array.from(value.matchAll(/url\("([^"]+)"\)|\bnone\b/g), m => m[1] || '');
+    const art = {
+        image: urls(style.backgroundImage).find(Boolean),
+        frameImage: urls(style.borderImageSource)[0],
+        sourceImage: part.matches('img.manual-cover-scene,img.manual-cover-title') ? part.src : ''
+    };
+    ['cornerTL','cornerTR','cornerBL','cornerBR'].forEach((key,i) => {
+        art[key] = urls(corners.backgroundImage)[i];
+    });
+    const send = msg => { document.title = 'art/' + scope.revision + '/' + msg; };
+    const paths = [];
+    for (const [key,url] of Object.entries(art)) {
+        if (url && url.startsWith(scope.root)) paths.push(key + '=' + encodeURIComponent(url.slice(scope.root.length)));
+    }
+    send('files/' + paths.join('&'));
+
+    // Rasterize vector artwork at thumbnail size. The full preview uses the original.
+    window.makeThumb = (key,src) => {
+        const img = new Image();
+        img.onload = () => {
+            const box = document.createElement('canvas');
+            box.width = box.height = 40;
+            const scale = 40 / Math.max(img.width,img.height,1);
+            const w = img.width * scale, h = img.height * scale;
+            box.getContext('2d').drawImage(img,(40-w)/2,(40-h)/2,w,h);
+            send(key + '/' + box.toDataURL().split(',')[1]);
+        };
+        img.src = src;
+    };
+    const panel = document.createElement('div');
+    panel.style = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none';
+    document.body.append(panel);
+    const root = panel.attachShadow({mode:'closed'});
+    root.innerHTML = '<style>div{position:absolute;box-sizing:border-box;border:3px solid #27c9ed;box-shadow:0 0 0 1px #1239;border-radius:4px}figure{position:absolute;right:12px;max-width:70%;margin:0;background:white;padding:9px;border-radius:8px;box-shadow:0 3px 18px #0006;color:#202830;font:14px system-ui}img{display:block;width:220px;max-width:100%;height:160px;object-fit:contain;background:repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0 0/16px 16px}figcaption{padding-top:5px}</style><div></div><figure><img><figcaption></figcaption></figure>';
+    panel.style.display = 'none';
+    window.showArtwork = (key,label,zoom) => {
+        panel.style.display = key && art[key] ? 'block' : 'none';
+        if (panel.style.display === 'none') return;
+        if (!zoom) part.scrollIntoView({block:'nearest'});
+        const rect = part.getBoundingClientRect();
+        let {left,top,width,height} = rect;
+        if (key.startsWith('corner')) {
+            const sizes = corners.backgroundSize.split(',')[0].split(' ');
+            const size = (s,total) => s.endsWith('%') ? total*parseFloat(s)/100 : parseFloat(s)||24;
+            width = size(sizes[0],width); height = size(sizes[1]||'auto',height);
+            left += key.endsWith('R') ? part.clientLeft+part.clientWidth-width : part.clientLeft;
+            top += key[6]==='B' ? part.clientTop+part.clientHeight-height : part.clientTop;
+        }
+        Object.assign(root.querySelector('div').style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
+        const fig = root.querySelector('figure');
+        fig.style.top = top < innerHeight/2 ? 'auto' : '12px';
+        fig.style.bottom = top < innerHeight/2 ? '12px' : 'auto';
+        root.querySelector('figcaption').textContent = label;
+        const img = root.querySelector('img');
+        img.style.display = zoom ? 'block' : 'none';
+        if (zoom) img.src = art[key];
+    };
+})();
+</script>]=];
+    local Base64 = require("Plugins.LuaEx.lib.base64");
+    local tArtwork, tPending = {}, {};
+    local oArtTimer = wx.wxTimer(dFrame, wx.wxNewId());
+    local oBlank = wx.wxImage(40, 40, true);
+    oBlank:SetRGB(wx.wxRect(0, 0, 40, 40), 236, 236, 236);
+    local oEmpty = wx.wxBitmap(oBlank);
+    oBlank:delete();
+
+    local function fThumbnail(tArt, oImage)
+        if (oImage:IsOk()) then
+            local nScale = 40 / math.max(oImage:GetWidth(), oImage:GetHeight());
+            local nW = math.max(1, math.floor(oImage:GetWidth() * nScale + 0.5));
+            local nH = math.max(1, math.floor(oImage:GetHeight() * nScale + 0.5));
+            local oScaled = oImage:Scale(nW, nH, wx.wxIMAGE_QUALITY_HIGH);
+            local oBitmap = wx.wxBitmap(oScaled);
+            tArt.button:SetBitmapLabel(oBitmap);
+            oBitmap:delete(); oScaled:delete();
+        end
+        oImage:delete();
+    end
+    local function fDecode(sText)
+        return (sText:gsub("%%(%x%x)", function(sHex) return string.char(tonumber(sHex, 16)); end));
+    end
+    local function fArtworkFiles(sList)
+        local tPaths = {};
+        for sKey, sFile in sList:gmatch("(%w+)=([^&]+)") do
+            local sPath = fDecode(fDecode(sFile));
+            if (not sPath:find("[%z\1-\31\\:]") and not ("/"..sPath.."/"):find("/../", 1, true)) then
+                tPaths[sKey] = "Images/"..sPath;
+            end
+        end
+        for sKey, tArt in pairs(tArtwork) do
+            local sPath = tPaths[sKey];
+            local pFile = sPath and pManual.."/"..sPath;
+            tArt.button:SetBitmapLabel(oEmpty);
+            tArt.button:Enable(false);
+            tArt.button:SetToolTip("No image on this part");
+            if (pFile and wx.wxFileExists(pFile)) then
+                tArt.button:Enable(true);
+                tArt.button:SetToolTip(sPath);
+                if (wx.wxImage.CanRead(pFile)) then
+                    fThumbnail(tArt, wx.wxImage(pFile, wx.wxBITMAP_TYPE_ANY));
+                else
+                    -- Local file URLs can taint a canvas. Supply the selected file as image data instead.
+                    local sType = sPath:lower():match("%.([%w]+)$");
+                    if (sType == "svg" or sType == "webp") then
+                        local sData = Documents.read(pFile);
+                        local sSource;
+                        if (sType == "svg") then
+                            sSource = "data:image/svg+xml,"..sData:gsub("[^%w%-._~]", function(sChar) return string.format("%%%02X", sChar:byte()); end);
+                        else
+                            sSource = "data:image/webp;base64,"..Base64.enc(sData);
+                        end
+                        oBrowser:RunScript("window.makeThumb('"..sKey.."','"..sSource.."')");
+                    end
+                end
+            end
+        end
+    end
+    -- Defer calls back into Edge until its title event has returned.
+    oBrowser:Connect(WebView.wxEVT_WEBVIEW_TITLE_CHANGED, function(oEvent)
+        if (bClosed or oEvent:GetURL():match("^[^?#]*") ~= sPageURL) then return; end
+        local sRevision, sKey, sData = oEvent:GetString():match("^art/(%d+)/(%w+)/(.*)$");
+        if (tonumber(sRevision) ~= nRevision or not (sKey == "files" or tArtwork[sKey])) then return; end
+        tPending[#tPending + 1] = {key = sKey, data = sData, revision = nRevision};
+        oArtTimer:StartOnce(1);
+    end);
+    dFrame:Connect(oArtTimer:GetId(), wx.wxEVT_TIMER, function()
+        local tBatch = tPending; tPending = {};
+        for _, tMessage in ipairs(tBatch) do
+            if (not bClosed and tMessage.revision == nRevision) then
+                local bSuccess, sError = pcall(function()
+                    if (tMessage.key == "files") then
+                        fArtworkFiles(tMessage.data);
+                    elseif (#tMessage.data < 16384 and tMessage.data:match("^iVBORw0KGgo")) then
+                        local sBytes = Base64.dec(tMessage.data);
+                        local oStream = wx.wxMemoryInputStream(sBytes, #sBytes);
+                        local oImage = wx.wxImage(oStream, wx.wxBITMAP_TYPE_PNG);
+                        oStream:delete();
+                        fThumbnail(tArtwork[tMessage.key], oImage);
+                    end
+                end);
+                if (not bSuccess) then oStatus:SetLabel("Artwork preview unavailable"); oStatus:SetToolTip(tostring(sError)); end
+            end
+        end
+    end);
     local function fArtwork(sKey, sLabel)
         local oRow = fRow(dArt, oArt, sLabel, sKey);
+        local oThumb = wx.wxBitmapButton(dArt, wx.wxID_ANY, oEmpty, wx.wxDefaultPosition, wx.wxSize(52, 52));
+        oThumb:SetName("Preview "..sLabel);
+        oThumb:Enable(false);
+        tArtwork[sKey] = {button = oThumb};
+        oRow:Add(oThumb, 0, wx.wxRIGHT, 6);
+        local function fShow(sPart, bZoom)
+            if (not bClosed) then
+                oBrowser:RunScript(string.format("window.showArtwork?.('%s','%s',%s)", sPart, sLabel, tostring(bZoom)));
+            end
+        end
+        local bPinned = false;
+        oThumb:Connect(wx.wxEVT_ENTER_WINDOW, function(oEvent) bPinned = false; fShow(sKey, true); oEvent:Skip(); end);
+        oThumb:Connect(wx.wxEVT_LEAVE_WINDOW, function(oEvent) fShow(bPinned and sKey or "", false); oEvent:Skip(); end);
+        oThumb:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function() bPinned = not bPinned; fShow(bPinned and sKey or "", false); end);
         local oPick = wx.wxButton(dArt, wx.wxID_ANY, "Choose image…");
         local oDefault = wx.wxButton(dArt, wx.wxID_ANY, "Default");
         local oNone = wx.wxButton(dArt, wx.wxID_ANY, "None");
-        oRow:Add(oPick, 1, wx.wxRIGHT, 6); oRow:Add(oDefault, 0, wx.wxRIGHT, 6); oRow:Add(oNone, 0);
+        oRow:Add(oPick, 1, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 6); oRow:Add(oDefault, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 6); oRow:Add(oNone, 0, wx.wxALIGN_CENTER_VERTICAL);
         local oCurrent = wx.wxStaticText(dArt, wx.wxID_ANY, "Inherited artwork");
         oCurrent:Wrap(355); oArt:Add(oCurrent, 0, wx.wxLEFT + wx.wxRIGHT + wx.wxBOTTOM, 10);
         oPick:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
@@ -448,6 +617,10 @@ function ManualAppearance.create(dParent, pManual, tOptions)
             sFocus = sFocus == "&" and ".manual-appearance" or ".manual-appearance "..sFocus;
             local sGuide = sFocus..'{outline:2px dashed #eab24e !important;outline-offset:3px;}';
             local sHTML = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0}*{box-sizing:border-box}</style><style>'..sCSS..'</style><style>'..sGuide..'</style></head><body class="manual-appearance"><main class="manual-shell">'..sSection..'</main></body></html>';
+            if (oBook:GetSelection() == 3) then
+                local sTag = '<script data-focus="'..sFocus:gsub("&", "&amp;"):gsub('"', "&quot;")..'" data-root="'..sImages:gsub("&", "&amp;")..'" data-revision="'..(nRevision + 1)..'" data-pseudo="'..(tTarget.selector:match("::[%w-]+$") or "")..'">';
+                sHTML = sHTML:gsub("</body>", function() return sArtworkScript:gsub("<script>", function() return sTag; end).."</body>"; end);
+            end
             local hFile = assert(io.open(pPage, "wb")); assert(hFile:write(sHTML)); assert(hFile:close());
             nRevision = nRevision + 1; oBrowser:LoadURL(sPageURL.."?revision="..nRevision);
             if (tOptions.onPreview) then tOptions.onPreview(tDraft); end
@@ -519,6 +692,10 @@ function ManualAppearance.create(dParent, pManual, tOptions)
     oGroup:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, fFilterTargets);
     oTarget:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, function() fCommitGrid(); nTarget = tTargetIndices[oTarget:GetSelection() + 1]; fDisplay(); oTimer:StartOnce(1); end);
     oReset:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function() fCommitGrid(); fProperties()[Appearance.targets[nTarget].key] = nil; fChanged(); fDisplay(); end);
+    oBook:Connect(wx.wxEVT_NOTEBOOK_PAGE_CHANGED, function(oEvent)
+        if (not bClosed) then oTimer:StartOnce(1); end
+        oEvent:Skip();
+    end);
     dFrame:Connect(oTimer:GetId(), wx.wxEVT_TIMER, fPreview);
     oSave:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
         fCommitGrid(); oTimer:Stop();
@@ -544,7 +721,7 @@ function ManualAppearance.create(dParent, pManual, tOptions)
                 local bRestored, sFailure = pcall(tOptions.onPreview, nil);
                 if (not bRestored and oEvent:CanVeto()) then wx.wxMessageBox(tostring(sFailure), "Cannot restore saved appearance", wx.wxOK + wx.wxICON_ERROR, dFrame); oEvent:Veto(); return; end
             end
-            bClosed = true; oTimer:Stop(); oBrowser:Stop(); wx.wxRemoveFile(pPage); oState.close();
+            bClosed = true; oArtTimer:Stop(); oTimer:Stop(); oBrowser:Stop(); wx.wxRemoveFile(pPage); oState.close();
             if (tOptions.onClose) then tOptions.onClose(); end
         end
         oEvent:Skip();

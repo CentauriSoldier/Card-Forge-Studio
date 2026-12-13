@@ -16,6 +16,7 @@ local wx       = require("wx");
 -- Release contents. Folder contents are collected recursively, including linked plugins.
 local _tReleaseFiles = {
     "Card Forge Studio.exe",
+    "Card Forge Studio",
     "icon.ico",
     "LICENSE",
 };
@@ -187,7 +188,7 @@ end
 --[[!
 @fqxn CFS.Modules.Util.Functions.BuildRelease
 @pulsarlua function Util.BuildRelease
-@desc Creates a portable release ZIP from the launcher, icon, Bin, Scripts, Images, Fonts, and Docs. Launcher Source and development metadata are excluded. Linked plugin files are copied into the package. DEV_MODE is disabled only in the staged Constants file; the working copy stays unchanged. Existing ZIP files are not replaced.
+@desc Creates a portable release ZIP from the Windows and Linux launchers, icon, license, Bin, Scripts, Images, Audio, Fonts, and Docs. Launcher Source, tests, backups and development metadata are excluded. Linked plugin files are copied into the package. DEV_MODE is disabled only in the staged Constants file; the working copy stays unchanged. Existing ZIP files are not replaced.
 @param string pZIP New ZIP destination chosen by the developer.
 @return string pZIP Completed release archive.
 !]]
@@ -217,6 +218,7 @@ function CopyReleaseTree($from,$to,$relative) {
     [System.IO.Directory]::CreateDirectory($to) | Out-Null;
     foreach ($entry in Get-ChildItem -LiteralPath $from -Force) {
         if ($excluded -contains $entry.Name) { continue; }
+        if ($entry.Name -match '(^|[ ._-])backups?([ ._-]|$)|\.(bak|bkp|orig|old)(\.\d+)?$|~$') { continue; }
         $child = $relative + '/' + $entry.Name;
         if ($excludedFolders -contains $child) { continue; }
         $target = [System.IO.Path]::Combine($to,$entry.Name);

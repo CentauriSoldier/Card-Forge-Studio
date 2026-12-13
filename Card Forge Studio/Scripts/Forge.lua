@@ -9,6 +9,7 @@ local Forge         = {};
 --Native graphics surfaces follow their source bitmap lifetimes.
 local _tGraphicsBitmaps = setmetatable({}, {__mode = "k"});
 local _tImages      = {};
+local _tMissingSymbols = {};
 local _tActiveRow;
 local _oBitmap;
 local _D, _Object, _InternalDC;
@@ -24,6 +25,7 @@ local _bDrawBack     = false;
 local _nWidth       = 1;
 local _nHeight      = 1;
 local _nRevision    = 0;
+local _nPreviewWidth, _nPreviewHeight;
 local _oAssetClock  = wx.wxStopWatch();
 
 --[[!
@@ -301,11 +303,59 @@ end
 local function checkImages()
     if (_oAssetClock:Time() < PROCSYS_LIVE_FILE_REPO_TIMER_INTERVAL) then return end
     _oAssetClock:Start();
+    for pFile in pairs(_tMissingSymbols) do
+        if (wx.wxFileExists(pFile)) then
+            _tMissingSymbols[pFile] = nil;
+            Forge.RequestCardRedraw();
+        end
+    end
     for pFile, tImage in pairs(_tImages) do
         if (imageStamp(pFile) ~= tImage.stamp) then
             _tImages[pFile] = nil;
             Forge.RequestCardRedraw();
         end
+    end
+end
+
+-- Share the exact bitmap and fallback used for measurement and drawing.
+local function imageBitmap(sPath, bSymbol)
+    local pImage = resolveImage(sPath);
+
+    -- Missing artwork uses the application placeholder in preview and export.
+    -- Resolve the requested path first so invalid paths retain their validation.
+    if (not wx.wxFileExists(pImage)) then
+        if (bSymbol and not _tMissingSymbols[pImage]) then
+            _tMissingSymbols[pImage] = true;
+            -- A log write failure must not interrupt the draw.
+            pcall(CFS.Log.Warning, "Symbol image does not exist: "..pImage);
+        end
+        local pSymbol = bSymbol and io.normalizepath(APP_PATH.."/Images/Missing Symbol.png");
+        pImage = pSymbol and wx.wxFileExists(pSymbol) and pSymbol or io.normalizepath(APP_PATH.."/Images/Missing.png");
+    elseif (bSymbol) then
+        _tMissingSymbols[pImage] = nil;
+    end
+
+    local tImage = _tImages[pImage];
+    local oImage = tImage and tImage.bitmap;
+
+    if (not oImage) then
+        assert(wx.wxFileExists(pImage), "Card image does not exist: "..pImage);
+        oImage = wx.wxBitmap(pImage, wx.wxBITMAP_TYPE_ANY);
+        assert(oImage:IsOk(), "Could not decode card image: "..pImage);
+        _tImages[pImage] = {bitmap = oImage, stamp = imageStamp(pImage),};
+    end
+    return oImage;
+end
+
+local function drawBitmap(oImage, nX, nY, nWidth, nHeight, nAngle)
+    if (nAngle and nAngle ~= 0) then
+        local nDrawWidth  = nWidth or oImage:GetWidth();
+        local nDrawHeight = nHeight or oImage:GetHeight();
+        _D.WithRotation(nX + nDrawWidth / 2, nY + nDrawHeight / 2, nAngle, function()
+            _D.DrawImage(oImage, -nDrawWidth / 2, -nDrawHeight / 2, nDrawWidth, nDrawHeight, true);
+        end);
+    else
+        _D.DrawImage(oImage, nX, nY, nWidth, nHeight, true);
     end
 end
 
@@ -353,33 +403,7 @@ Forge.DrawImage("Cards/Needle.png", 698, 581, 64, 64, 110);
 function Forge.DrawImage(sPath, nX, nY, nWidth, nHeight, nAngle)
     assert(_D, "Forge drawing is only available during a render pass.");
     assert(nAngle == nil or (rawtype(nAngle) == "number" and math.abs(nAngle) < math.huge), "Image angle must be finite.");
-    local pImage = resolveImage(sPath);
-
-    -- Missing artwork uses the application placeholder in preview and export.
-    -- Resolve the requested path first so invalid paths retain their validation.
-    if (not wx.wxFileExists(pImage)) then
-        pImage = io.normalizepath(APP_PATH.."/Images/Missing.png");
-    end
-
-    local tImage = _tImages[pImage];
-    local oImage = tImage and tImage.bitmap;
-
-    if (not oImage) then
-        assert(wx.wxFileExists(pImage), "Card image does not exist: "..pImage);
-        oImage = wx.wxBitmap(pImage, wx.wxBITMAP_TYPE_ANY);
-        assert(oImage:IsOk(), "Could not decode card image: "..pImage);
-        _tImages[pImage] = {bitmap = oImage, stamp = imageStamp(pImage),};
-    end
-
-    if (nAngle and nAngle ~= 0) then
-        local nDrawWidth  = nWidth or oImage:GetWidth();
-        local nDrawHeight = nHeight or oImage:GetHeight();
-        _D.WithRotation(nX + nDrawWidth / 2, nY + nDrawHeight / 2, nAngle, function()
-            _D.DrawImage(oImage, -nDrawWidth / 2, -nDrawHeight / 2, nDrawWidth, nDrawHeight, true);
-        end);
-    else
-        _D.DrawImage(oImage, nX, nY, nWidth, nHeight, true);
-    end
+    drawBitmap(imageBitmap(sPath), nX, nY, nWidth, nHeight, nAngle);
 end
 
 -- Circular variants follow the source cache lifetime and never alter source artwork.
@@ -990,6 +1014,7 @@ function Forge.SetActiveCardSet(oCardSet)
     _nWidth, _nHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
     assert(_nWidth > 0 and _nHeight > 0, "Invalid card dimensions.");
     _tImages = {};
+    _tMissingSymbols = {};
     _oBitmap = nil;
     _bDrawBack = false;
     Forge.RequestCardRedraw();
@@ -1060,20 +1085,27 @@ end
 
 --[[!
 @fqxn CFS.Modules.Forge.Functions.OnTimer
-@pulsarlua function Forge.OnTimer
+@pulsarlua function Forge.OnTimer(tView)
+@param table tView Optional fitted preview dimensions. Smaller views retain native rendering for downsampling.
 @desc Checks image changes and renders dirty preview pixels when ready. Releases drawing resources and propagates rendering failures.
 @ret boolean bRendered True when a pending canvas update was handled; false when drawing was skipped.
 
 !]]
-function Forge.OnTimer()
+function Forge.OnTimer(tView)
     checkImages();
+    local nWidth = math.max(_nWidth, tView and tView.width or _nWidth);
+    local nHeight = math.max(_nHeight, tView and tView.height or _nHeight);
+    if (nWidth ~= _nPreviewWidth or nHeight ~= _nPreviewHeight) then
+        _nPreviewWidth, _nPreviewHeight = nWidth, nHeight;
+        Forge.RequestCardRedraw();
+    end
     if (_bDrawBusy or _bDrawBlocked or not _bRedrawCanvas) then return false end
     if ((not _tActiveRow and not _fPreviewRenderer) or not _fDraw) then return false end
     _bDrawBusy = true;
     local oDC, oGC;
     local bOK, sError = xpcall(function()
         if (_bRedrawCard) then
-            local oBitmap = wx.wxBitmap(_nWidth, _nHeight, 32);
+            local oBitmap = wx.wxBitmap(nWidth, nHeight, 32);
             oDC = wx.wxMemoryDC();
             oDC:SelectObject(oBitmap);
             -- Card Canvas is a preview-only clear color; export retains its own background.
@@ -1083,6 +1115,10 @@ function Forge.OnTimer()
             oDC:SetBackground(wx.wxBrush(wx.wxColour(sCanvasColor)));
             oDC:Clear();
             oGC = assert(wx.wxGraphicsContext.Create(oDC), "Could not create WX graphics context.");
+            --Keep card coordinates fixed while drawing enlarged artwork at display resolution.
+            if (nWidth ~= _nWidth or nHeight ~= _nHeight) then
+                oGC:Scale(nWidth / _nWidth, nHeight / _nHeight);
+            end
             _D, _Object, _InternalDC = drawingContext(oGC, oDC), "Card", oDC;
             local fDraw = _bDrawBack and _fDrawBack or _fDraw;
             assert(fDraw, "No draw function for this card face.");
@@ -1160,6 +1196,7 @@ end
 !]]
 function Forge.Release()
     _tImages, _tActiveRow, _oBitmap = {}, nil, nil;
+    _tMissingSymbols = {};
     _fPreviewRenderer = nil;
     require("TextEffects").Clear();
     _tGraphicsBitmaps = setmetatable({}, {__mode = "k"});
@@ -1470,7 +1507,8 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
     @param any sIn Value supplied as sIn.
     @vis private
     !]]
-    local function BuildRuns(sIn)
+    local bSymbols = false;
+    local function BuildRuns(sIn, sRunStyle, bSymbolsOnly)
         local sTags = sIn:upper();
         local tRuns  = {};
         local sPlain = "";
@@ -1479,12 +1517,13 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
         local n = #sIn;
 
         while (i <= n) do
-            local a = sIn:find("<", i, true);
+            local a = bSymbolsOnly and sTags:find("<SYMBOL[%s>]", i) or nil;
+            if (not bSymbolsOnly) then a = sIn:find("<", i, true); end
 
             if not a then
                 local s = sIn:sub(i);
                 if (#s > 0) then
-                    tRuns[#tRuns + 1] = { Style = sStyle, Text = s };
+                    tRuns[#tRuns + 1] = { Style = sRunStyle, Text = s };
                     sPlain = sPlain .. s;
                 end
                 break;
@@ -1492,34 +1531,56 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
 
             if (a > i) then
                 local s = sIn:sub(i, a - 1);
-                tRuns[#tRuns + 1] = { Style = sStyle, Text = s };
+                tRuns[#tRuns + 1] = { Style = sRunStyle, Text = s };
                 sPlain = sPlain .. s;
             end
 
             local b = sIn:find(">", a + 1, true);
             if not b then
                 local s = sIn:sub(a);
-                tRuns[#tRuns + 1] = { Style = sStyle, Text = s };
+                tRuns[#tRuns + 1] = { Style = sRunStyle, Text = s };
                 sPlain = sPlain .. s;
                 break;
             end
 
             local tag = sIn:sub(a + 1, b - 1):upper();
-            local close = "</" .. tag .. ">";
+            local sPercent = tag:match('^SYMBOL%s+SCALE%s*=%s*"(%d+%.?%d*)%%"%s*$');
+            local bSymbol = sPercent or (tag == "SYMBOL" and not GetFontStyle(tag));
+            local close = "</" .. (bSymbol and "SYMBOL" or tag) .. ">";
             local c = sTags:find(close, b + 1, true);
 
             if not c then
                 local s = sIn:sub(a);
-                tRuns[#tRuns + 1] = { Style = sStyle, Text = s };
+                tRuns[#tRuns + 1] = { Style = sRunStyle, Text = s };
                 sPlain = sPlain .. s;
                 break;
             end
 
             local inner = sIn:sub(b + 1, c - 1);
-            local use = GetFontStyle(tag) and tag or sStyle;
-
-            tRuns[#tRuns + 1] = { Style = use, Text = inner };
-            sPlain = sPlain .. inner;
+            if (bSymbol) then
+                local nScale = sPercent and tonumber(sPercent) / 100 or 1;
+                assert(nScale > 0 and nScale < math.huge, "Symbol scale must be a positive percentage.");
+                local sPath = inner:match("^%s*(.-)%s*$"):gsub("\\", "/");
+                assert(sPath ~= "" and not sPath:find("[%c:<>]") and not sPath:match("^/") and not sPath:match("/$")
+                    and not ("/"..sPath.."/"):find("/%.%./"), "Expected a relative file inside Symbols.");
+                if (not sPath:lower():match("%.png$")) then sPath = sPath..".png"; end
+                -- One UTF-8 object character keeps the symbol indivisible during wrapping.
+                local sObject = utf8.char(0xFFFC);
+                tRuns[#tRuns + 1] = {Style = sRunStyle, Text = sObject, Symbol = {Path = "Symbols/"..sPath, Scale = nScale}};
+                sPlain = sPlain..sObject;
+                bSymbols = true;
+            else
+                local use = GetFontStyle(tag) and tag or sRunStyle;
+                if (not bSymbolsOnly and inner:upper():find("<SYMBOL[%s>]") and
+                    (not GetFontStyle("SYMBOL") or inner:upper():find("<SYMBOL%s+SCALE"))) then
+                    local tNested, sNested = BuildRuns(inner, use, true);
+                    for _, tRun in ipairs(tNested) do tRuns[#tRuns + 1] = tRun; end
+                    sPlain = sPlain..sNested;
+                else
+                    tRuns[#tRuns + 1] = { Style = use, Text = inner };
+                    sPlain = sPlain .. inner;
+                end
+            end
 
             i = c + #close;
         end
@@ -1530,7 +1591,7 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
     --------------------------------------------------------------------
     -- PARSE (runs + plain string)
     --------------------------------------------------------------------
-    local tRunsSrc, sPlain = BuildRuns(sText);
+    local tRunsSrc, sPlain = BuildRuns(sText, sStyle);
 
     --------------------------------------------------------------------
     -- UPDATE STYLES (if requested)
@@ -1558,7 +1619,7 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
 
         local nLineMinX = 0;
         local nLineMaxX = 0;
-        local nLineMinY = 0;
+        local nLineMinY = tSegs[1] and tSegs[1].Symbol and math.huge or 0;
         local nLineMaxY = 0;
 
         for _, seg in ipairs(tSegs) do
@@ -1567,10 +1628,22 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
 
             local tStyleMeasurements = tMeasurements[oStyle];
             if (not tStyleMeasurements) then tStyleMeasurements = {}; tMeasurements[oStyle] = tStyleMeasurements; end
-            local tMeasurement = tStyleMeasurements[sPart];
+            local vKey = seg.Symbol or sPart;
+            local tMeasurement = tStyleMeasurements[vKey];
             if (not tMeasurement) then
-                tMeasurement = {oStyle.Prep(_D, sPart, false)};
-                tStyleMeasurements[sPart] = tMeasurement;
+                if (seg.Symbol) then
+                    local oImage = imageBitmap(seg.Symbol.Path, true);
+                    seg.Symbol.Bitmap = oImage;
+                    oStyle.Prep(_D, "Mg", false);
+                    local nHeight = _D.GetTextHeight("Mg");
+                    local nSize = nHeight * seg.Symbol.Scale;
+                    local nWidth = nSize * oImage:GetWidth() / oImage:GetHeight();
+                    assert(nWidth > 0 and nWidth < math.huge and nSize > 0 and nSize < math.huge, "Invalid symbol dimensions.");
+                    tMeasurement = {nWidth, nSize, 0, (nHeight - nSize) / 2};
+                else
+                    tMeasurement = {oStyle.Prep(_D, sPart, false)};
+                end
+                tStyleMeasurements[vKey] = tMeasurement;
             end
             local nTotalW, nTotalH, nMinX, nMinY = table.unpack(tMeasurement);
 
@@ -1604,7 +1677,7 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
             local nStart = math.max(nFirst, nOffset);
             local nStop = math.min(nLast, nEnd);
             if (nStart <= nStop) then
-                tSegs[#tSegs + 1] = {Style = tRun.Style, Text = tRun.Text:sub(nStart - nOffset + 1, nStop - nOffset + 1)};
+                tSegs[#tSegs + 1] = {Style = tRun.Style, Symbol = tRun.Symbol, Text = tRun.Text:sub(nStart - nOffset + 1, nStop - nOffset + 1)};
             end
             nOffset = nEnd + 1;
             if (nOffset > nLast) then break; end
@@ -1621,7 +1694,13 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
 
     if (fWrap) then
         local oDef = GetFontStyle(sStyle);
-        local nW, nH = oDef.Prep(_D, sPlain);
+        local nW, nH;
+        if (bSymbols) then
+            local tInfo = MeasureLine(tRunsSrc);
+            nW, nH = tInfo.W, tInfo.H;
+        else
+            nW, nH = oDef.Prep(_D, sPlain);
+        end
         tLines, nStartOffsetX, nStartOffsetY = fWrap(nW, nH, sPlain, vAngle, tArguments);
     elseif (not nWidth) then
         tLines[1] = sPlain;
@@ -1694,6 +1773,15 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
                 end
             end
         end
+    elseif (bSymbols) then
+        local nFirst = 1;
+        for iLine, sLine in ipairs(tLines) do
+            local nStart, nEnd = sPlain:find(sLine, nFirst, true);
+            assert(nStart and utf8.len(sLine) and not sPlain:sub(nFirst, nStart - 1):find(utf8.char(0xFFFC), 1, true), "Symbol wrapping must preserve text and object characters in order.");
+            tLineSegs[iLine] = SliceRuns(nStart, nEnd);
+            nFirst = nEnd + 1;
+        end
+        assert(not sPlain:find(utf8.char(0xFFFC), nFirst, true), "Symbol wrapping dropped an object character.");
     else
         do
             local nRun = 1;
@@ -1771,21 +1859,27 @@ local function drawStyledText(sStyle, nRawX, nRawY, sText, vCenterX, vCenterY, v
             local oStyle = GetFontStyle(seg.Style) or GetFontStyle(sStyle);
             local sPart  = seg.Text;
 
-            local nTotalW, nTotalH, nMinX, nMinY = oStyle.Prep(_D, sPart, false);
+            if (seg.Symbol) then
+                local nW, nH, _, nOffset = table.unpack(tMeasurements[oStyle][seg.Symbol]);
+                drawBitmap(seg.Symbol.Bitmap, nX, nLineY + nOffset, nW, nH, vAngle);
+                nX = nX + nW + nPadX;
+            else
+                local nTotalW, nTotalH, nMinX, nMinY = oStyle.Prep(_D, sPart, false);
 
-            -- KEY FIX:
-            -- draw so that the ink-box starts at nX (neutralizes negative bearings / kerning tuck)
-            local nDrawX = nX - (nMinX or 0);
-            local nDrawY = nLineY;
+                -- KEY FIX:
+                -- draw so that the ink-box starts at nX (neutralizes negative bearings / kerning tuck)
+                local nDrawX = nX - (nMinX or 0);
+                local nDrawY = nLineY;
 
-            --TEST (keep it, but make it match the real ink-box)
-            --local R = math.random;
-            --D.DrawRectangle(floor(nX), floor(nY), floor(nTotalW), floor(nTotalH), ColorRGBA(R(1, 255),R(1, 255),R(1, 255),60));
-            --TEST
+                --TEST (keep it, but make it match the real ink-box)
+                --local R = math.random;
+                --D.DrawRectangle(floor(nX), floor(nY), floor(nTotalW), floor(nTotalH), ColorRGBA(R(1, 255),R(1, 255),R(1, 255),60));
+                --TEST
 
-            oStyle.Draw(_Object, _D, _InternalDC, floor(nDrawX), floor(nDrawY), sPart, vAngle);
+                oStyle.Draw(_Object, _D, _InternalDC, floor(nDrawX), floor(nDrawY), sPart, vAngle);
 
-            nX = nX + nTotalW + nPadX;
+                nX = nX + nTotalW + nPadX;
+            end
         end
     end
 
@@ -1819,6 +1913,15 @@ end
 <h3>Behavior</h3>
 <ul>
   <li>Parses inline style tags and resolves them against <code>STYLE</code>.</li>
+  <li>Use <code>&lt;Symbol&gt;Items/Coin&lt;/Symbol&gt;</code> to draw <code>Symbols/Items/Coin.png</code>
+    from the active resource root. The path is relative to Symbols. The .png extension is optional.</li>
+  <li>Symbols default to the surrounding font height. Use a positive percentage such as
+    <code>&lt;Symbol scale="80%"&gt;Items/Coin&lt;/Symbol&gt;</code> to resize one proportionally.
+    If a style or alias named Symbol exists, plain tags use it. Specify <code>scale="100%"</code>
+    to draw the symbol at its normal size instead.</li>
+  <li>For a missing file, Studio draws a red circled exclamation mark and continues the line.
+    It logs the missing path once until the file appears or the image cache resets.</li>
+  <li>Custom wrap callbacks receive one U+FFFC object character per symbol. Preserve it in the returned lines.</li>
   <li>Preserves style runs across wrapped lines.</li>
   <li>Uses ink-box layout to neutralize negative bearings and kerning artifacts.</li>
   <li>Supports centering, rotation, and custom wrapping behavior.</li>
@@ -1869,6 +1972,9 @@ end
     effects onto one line when needed; it never enlarges text or changes saved styles. Wrapped
     continuations inherit their entry's mode. Entries stack vertically without a height limit.
     Blank entries reserve a base-style line. Existing inline-style parsing is shared with DrawStyledText.
+    Inline symbols keep their proportions, wrap as one item and shrink with their line.
+    Use <code>&lt;Symbol scale="80%"&gt;Items/Coin&lt;/Symbol&gt;</code> for a scaled symbol.
+    See <code>Forge.DrawStyledText</code> for paths, default sizing, style conflicts and missing files.
 @param string sStyle Base FontStyle name.
 @param number nX Left position in card pixels.
 @param number nY Top position in card pixels.

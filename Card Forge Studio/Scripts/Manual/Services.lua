@@ -197,6 +197,12 @@ function Services.create(tContext)
 		local bOK;
 		local sError;
 		if (sAction == "draft-state") then tService.dirty = tRequest.dirty == true; return {ok = true}; end
+		if (sAction == "remember-page") then
+			local sFile = Documents.filename(tRequest.file);
+			assert(sFile == tRequest.file and tVersions["Content/"..sFile], "Choose an existing manual page.");
+			tService.rememberPage(sFile);
+			return {ok = true};
+		end
 		if (sAction == "editor-options") then
 			return {ok = true, keybindings = CFS.Keybinds.Snapshot(), lineNumbers = INIFile.GetValue(FS.AppCFG, "ManualEditor", "LineNumbers") == "1"};
 		end

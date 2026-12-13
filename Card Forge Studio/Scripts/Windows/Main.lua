@@ -60,7 +60,7 @@ local dFinalData = require("Windows.FinalData");
 !]]
 function Main.create(tOptions)
     tOptions = tOptions or {};
-    local oImage;
+    local oPreview;
     local nCardWidth, nCardHeight = 1, 1;
     local sTitle = "Card Forge Studio";
 
@@ -317,7 +317,18 @@ function Main.create(tOptions)
         tView.height = math.max(1, math.floor(nCardHeight * nScale));
         tView.x = math.floor((oSize:GetWidth() - tView.width) / 2);
         tView.y = math.floor((oSize:GetHeight() - tView.height) / 2);
-        oScaled = oImage and wx.wxBitmap(oImage:Scale(tView.width, tView.height, wx.wxIMAGE_QUALITY_HIGH)) or nil;
+        if (oPreview and oPreview:GetWidth() == tView.width and oPreview:GetHeight() == tView.height) then
+            oScaled = oPreview;
+        elseif (oPreview and tView.width <= nCardWidth and tView.height <= nCardHeight) then
+            local oImage = oPreview:ConvertToImage();
+            local oSmall = oImage:Scale(tView.width, tView.height, wx.wxIMAGE_QUALITY_HIGH);
+            oScaled = wx.wxBitmap(oSmall);
+            oSmall:delete();
+            oImage:delete();
+        else
+            --The render timer will supply the enlarged bitmap at the new dimensions.
+            oScaled = nil;
+        end
         dCanvas:Refresh(false);
     end
 
@@ -859,6 +870,7 @@ function Main.create(tOptions)
         sActiveCardSetName = oCardSet.GetName();
         tDataSession.refresh();
         nCardWidth, nCardHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
+        resizeCanvas();
         Forge.SetFace(tState.face);
         refreshPrintOverlay();
         fSetMainStatus("Card set: "..oCardSet.GetName().." - "..#tDataSession.base.." rows");
@@ -1365,14 +1377,14 @@ function Main.create(tOptions)
         local bRendered = false;
         -- Render accepted data while modal drafts remain protected by the session editing guard.
         if (Forge and bDataLoaded and not tDataSession.exporting) then
-            local bOK, vResult = xpcall(Forge.OnTimer, debug.traceback);
+            local bOK, vResult = xpcall(Forge.OnTimer, debug.traceback, tView);
             if (bOK) then bRendered = vResult;
             else require("Errors").report(vResult, true); end
         end
         if (bRendered) then
             local oBitmap = Forge.GetBitmap();
             if (oBitmap) then
-                oImage = oBitmap:ConvertToImage();
+                oPreview = oBitmap;
                 resizeCanvas();
             end
         end

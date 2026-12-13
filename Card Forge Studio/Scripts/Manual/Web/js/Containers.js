@@ -5,7 +5,7 @@ window.CFSManualContainers = (() => {
         const values = {};
         while (text.trim()) {
             const match = /^\s+([a-z]+)="([^"]*)"/.exec(text);
-            if (!match || !['width', 'height', 'x', 'y', 'align', 'background', 'style', 'glossary', 'padding', 'shape', 'radius'].includes(match[1])) throw new Error('Invalid Container attribute. Use width, height, x, y, align, background, style, glossary, padding, shape, or radius.');
+            if (!match || !['width', 'height', 'x', 'y', 'align', 'contentalign', 'background', 'style', 'glossary', 'padding', 'shape', 'radius'].includes(match[1])) throw new Error('Invalid Container attribute. Use width, height, x, y, align, contentalign, background, style, glossary, padding, shape, or radius.');
             const [, key, value] = match;
             if (Object.hasOwn(values, key)) throw new Error('Duplicate Container attribute: ' + key);
             if (key === 'background') {
@@ -20,7 +20,7 @@ window.CFSManualContainers = (() => {
             } else if (key === 'padding' || key === 'radius') {
                 if (!/^\d+\.?\d*$/.test(value) || !Number.isFinite(Number(value))) throw new Error('Container padding and radius must be nonnegative pixels.');
                 values[key] = String(Number(value));
-            } else if (key === 'align') {
+            } else if (key === 'align' || key === 'contentalign') {
                 if (!['left', 'center', 'right'].includes(value)) throw new Error('Container alignment must be left, center, or right.');
                 values[key] = value;
             } else {
@@ -66,7 +66,7 @@ window.CFSManualContainers = (() => {
     }
     function open(values) {
         const css = ['position:relative', 'display:flow-root', 'box-sizing:border-box', 'overflow:hidden'];
-        let data = '';
+        let data = values.contentalign ? ` data-content-align="${values.contentalign}"` : '';
         for (const key of ['width', 'height', 'x', 'y', 'align']) {
             const value = values[key];
             if (value === undefined) continue;

@@ -3,6 +3,44 @@
 ---
 
 <details open>
+<summary><strong>v0.2026.346.23-beta — 2026-12-12</strong></summary>
+
+### Added
+
+- Markdown Manual Editor with live preview, chapter management, a glossary, and quick reference sheets.
+- Manual appearance controls for page backgrounds, illustrated headings, and individual sections.
+- Web and PDF manual exports.
+- A temporary card stack for previewing several cards together.
+- Many Cut, bleed, and safe area overlays for The Game Crafter.
+- Custom grid controls and per-column validation.
+- Customizable keyboard shortcuts.
+- Style aliases, bevel and emboss effects, and adjustable lettering wear.
+- Inline symbols in styled card text.
+- Linux launcher and runtime libraries.
+
+### Changed
+
+- Enlarged card previews now render at display resolution.
+- The code-cell editor now checks syntax and refreshes the preview on save.
+- Project file monitoring now detects added and removed files.
+- The source editor can recover missing files from open drafts.
+- Tutorials now open as illustrated web pages.
+- Run Bun! moved to its own repository.
+
+### Fixed
+
+- Game and card-set lists jumping to the top on focus.
+- Grid scrolling changing the selected cell.
+- Incorrect cursor placement when double-clicking cell text.
+- Column settings interfering with unsaved cell edits.
+- The Manual Editor reopening on the wrong page.
+- Heading artwork appearing on the wrong section or only in exports.
+
+</details>
+
+---
+
+<details open>
 <summary><strong>Alpha 0.3 — 2026-10-10</strong></summary>
 
 ### Added

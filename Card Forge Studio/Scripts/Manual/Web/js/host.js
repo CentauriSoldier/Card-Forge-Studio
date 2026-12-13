@@ -59,6 +59,7 @@
 			assetRevision = result.revision;
 			if (snapshot.appearanceCSS) snapshot.appearanceCSS = snapshot.appearanceCSS.replace(/url\((['"]?)([^)'"\s]+)\1\)/g, (_, quote, url) => 'url(' + quote + freshAsset(url) + quote + ')');
 			liveHandler(previous, snapshot, state);
+			rememberPage();
 			appliedRevision = result.revision; liveError = '';
 			document.dispatchEvent(new CustomEvent('manual-sources-updated', {detail: state}));
 		} catch (error) {
@@ -155,6 +156,17 @@
 	}
 	/** Includes pending or failed settings saves in Studio's close protection. */
 	function setSettingsDirty(name, dirty) { if (dirty) settingsDrafts.add(name); else settingsDrafts.delete(name); reportDirty(); }
+	let rememberedPage = '';
+	function rememberPage() {
+		const file = document.getElementById('admin-app').dataset.file;
+		if (!file || file === rememberedPage || !snapshot.files['Content/' + file]) return;
+		rememberedPage = file;
+		request({action: 'remember-page', file}).catch(error => {
+			if (rememberedPage === file) rememberedPage = '';
+			console.warn('Could not remember the manual page.', error);
+		});
+	}
+
 	/** Switches the document in place after obtaining current saved sources. */
 	async function open(file, discardApproved = false) {
 		if (openingFile || settingsDrafts.size || !liveReady()) {
@@ -177,6 +189,7 @@
 			} catch (error) { snapshot = previous; throw error; }
 			if (snapshot.appearanceCSS) snapshot.appearanceCSS = snapshot.appearanceCSS.replace(/url\((['"]?)([^)'"\s]+)\1\)/g, (_, quote, url) => 'url(' + quote + freshAsset(url) + quote + ')');
 			liveHandler(previous, snapshot, state);
+			rememberPage();
 		} catch (error) {
 			const notice = document.getElementById('admin-notice'); notice.textContent = error.message; notice.className = 'alert alert-danger';
 		} finally {
@@ -227,7 +240,25 @@
 	}
 	function renderDocument(source, file) {
 		if (file === glossaryState().document.file) return snapshot.glossaryError ? '<p>' + escape(snapshot.glossaryError) + '</p>' : renderGlossary(glossaryState());
-		return render(rulebookSource(source));
+		const html = render(rulebookSource(source));
+		if (!file || !window.CFSManualAppearance) return html;
+
+		// Match Document.lua's section IDs on unmarked chapter headings.
+		const stem = file.replace(/\.md$/i, '');
+		const documentId = 'document-' + encodeURIComponent(stem).replace(/[!'()*]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase()).replace(/%/g, '-');
+		const template = document.createElement('template');
+		template.innerHTML = html;
+		let heading = 0;
+		let first = true;
+		for (const section of template.content.querySelectorAll('.manual-section')) {
+			if (section.closest('.manual-container')) continue;
+			if (!section.dataset.section) {
+				heading++;
+				section.dataset.section = first ? documentId : documentId + '-heading-' + heading;
+			}
+			first = false;
+		}
+		return template.innerHTML;
 	}
     let previewGlossarySnapshot, previewGlossary;
     function glossaryForPreview() {
@@ -426,7 +457,7 @@
 				const result = await request({action: 'glossary-parse', content: values.content});
 				return {ok:true, html:renderGlossary(result.glossary)};
 			}
-			return {ok:true,html:render(values.glossary_entry ? values.content : rulebookSource(values.content), true, values.glossary_entry || null)};
+			return {ok:true,html:values.glossary_entry ? render(values.content, true, values.glossary_entry) : renderDocument(values.content, values.file || snapshot.selected)};
 		}
 		if(name==='save') {
 			const path='Content/'+values.file;if(record(path).version!==values.version)throw new Error('Content version changed; reload before saving.');
@@ -476,6 +507,7 @@
 	window.CFSManual={request,ack,receive,action,render,open,write,config,styles:styleNames,snapshot:()=>snapshot,setSettingsDirty,hasSettingsDrafts:()=>settingsDrafts.size>0,hasDrafts:()=>!!dirtyReader()||settingsDrafts.size>0,bindDirty(reader){dirtyReader=reader;},reportDirty};
 	Object.assign(window.CFSManual, {invalidate, bindLive(handler, ready) { liveHandler = handler; liveReady = ready; }, bindOpenGuard(prepare) { prepareOpen = prepare; }});
 	initialize();
+	rememberPage();
 	let readerTicket = 0;
 	/** Embeds the export reader without sharing its IDs, styles or URL with the editor. */
 	async function showReader(target) {

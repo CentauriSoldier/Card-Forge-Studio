@@ -34,6 +34,7 @@
             ['Separator', '---'], ['Link', '[Link text](https://example.com)'],
             ['Image', '![Image description](Images/picture.png)'],
             ['Image paths', '![Game image](PATH_GAME() + "/Images/picture.png")\n![Card-set image](PATH_CARDSET("Alpha") + "/Images/Bun/Aisling.png")\n\nNames match exactly. Paths are relative to the selected root. Web export bundles referenced images as separate files.'],
+            ['Alignment', '<Container contentalign="center">\nDawn → Noon → Dusk\n</Container>\n\nUse Left, Center, or Right on a paragraph, standalone image, or table. Select an entire Container to move its box within its parent. Explicit x and y take priority. Use align for the box and contentalign for the contents.'],
             ['Containers and layers', '<Container width="400" height="300" align="center">\n\n<Container x="0" y="0" width="100%">\n![Background](Images/background.png)\n</Container>\n\n<Container x="60%" y="10%" width="30%">\n![Bun](Images/bun.png)\n</Container>\n\n<Container x="5%" y="80%" width="90%">\n**A little trouble goes a long way.**\n</Container>\n\n</Container>'],
             ['Container sizing', 'Containers accept width, height, x, y, and align="left|center|right".\nNumbers are pixels; percentages use the immediate parent.\nPositioned children need a parent with explicit width and height.\nLater positioned children appear on top. Without x or y, content flows normally.\nContainers hold Markdown and other containers inside the surrounding section. Keep each tag on its own line.\nContent beyond the container edges is clipped, including images and text.\nPDF keeps each outer container together: it must fit on one page.'],
             ['Container text style, background and padding', '<Container width="400" background="#000000B3" style="ManualWhite" padding="14">\nText using your named ManualWhite style on translucent black.\n</Container>\n\nAll three settings are optional. No background means transparent.\nbackground: #RRGGBB (opaque) or #RRGGBBAA. Alpha 00 is transparent; FF is opaque; B3 is about 70% opaque.\nstyle: a named game text style or alias, created in the Style Editor. ManualWhite is an example name; create it first.\nSets the default for body text. Headings, code blocks, glossary links and explicit styles keep their formatting.\nNested containers inherit the default unless they specify their own style. Outside text is unchanged.\nThe old text color attribute is replaced by style.\npadding: nonnegative pixels between content and edges.'],
@@ -49,7 +50,8 @@
             ['Exclude automatic glossary links', '<GX>Dog</GX>\nDisplays Dog without an automatic glossary link.'],
             ['Named text style (Card Forge Studio)', '<StyleName>text</StyleName>\n<:StyleName>text</:StyleName>'],
             ['Anchor (Card Forge Studio)', '<a id="my-anchor"></a>'],
-            ['Link to an anchor', '[Jump here](#my-anchor)\n[Another page](chapter.md#my-anchor)']
+            ['Link to an anchor', '[Jump here](#my-anchor)\n[Another page](chapter.md#my-anchor)'],
+            ['Reserved Tags', 'These tags have built-in meanings in the manual.\n\n<G>Bun</G>       Link to a glossary entry\n<GX>Bun</GX>     Skip automatic glossary linking\n<sup>2</sup>     Superscript\n<u>text</u>      Underline\n\nIf a style shares a tag name, add a colon to both tags.\nFor example, <:sup>text</:sup> applies the style named sup.']
         ];
         for (const [name, example] of examples) {
             const label = document.createElement('strong'); label.textContent = name;
@@ -80,7 +82,7 @@
         help.setAttribute('aria-label', quicksheet ? 'Quicksheet syntax help' : 'Markdown syntax help');
         const popup = bootstrap.Popover.getOrCreateInstance(help, {
             trigger: 'manual', container: 'body', placement: 'bottom', html: true,
-            title: quicksheet ? 'Quicksheets' : 'Markdown quick reference', content, customClass: 'markdown-help-popup'
+            title: quicksheet ? 'Quicksheets' : 'Markdown Quick Reference', content, customClass: 'markdown-help-popup'
         });
         let hideTimer;
         function showHelp() { clearTimeout(hideTimer); popup.show(); }
@@ -109,6 +111,7 @@
     }
     const actions = [
         ['h1', 'H1'], ['h2', 'H2'], ['h3', 'H3'], ['h4', 'H4'], ['h5', 'H5'], ['h6', 'H6'],
+        ['align-left', 'Align left'], ['align-center', 'Align center'], ['align-right', 'Align right'],
         ['numbered', 'Numbered list'], ['link', 'Link'], ['image', 'Image'], ['container', 'Container'],
         ['block', 'Code block'], ['rule', 'Separator'], ['table', 'Table']
     ];
@@ -124,6 +127,9 @@
     // Move existing controls without replacing their handlers or selection behavior.
     document.addEventListener('DOMContentLoaded', () => {
         const icons = {
+            'align-left': '<path d="M3 4h18M3 9h11M3 14h18M3 19h11"/>',
+            'align-center': '<path d="M3 4h18M7 9h10M3 14h18M7 19h10"/>',
+            'align-right': '<path d="M3 4h18M10 9h11M3 14h18M10 19h11"/>',
             underline: '<path d="M6 3v8a6 6 0 0 0 12 0V3M4 21h16"/>',
             bullet: '<circle cx="4" cy="5" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="19" r="1"/><path d="M9 5h12M9 12h12M9 19h12"/>',
             numbered: '<path d="M3 3h1v5M3 8h2M2 13c0-3 4-3 4 0 0 2-4 3-4 6h4M10 5h11M10 12h11M10 19h11"/>',
@@ -142,6 +148,7 @@
         };
         const definitions = [
             ['bold', 'Bold', '**text**', 'B'], ['italic', 'Italic', '*text*', 'I'], ['underline', 'Underline', '<u>text</u>'], ['strike', 'Strikethrough', '~~text~~', 'S'],
+            ...['left', 'center', 'right'].map(side => ['align-' + side, 'Align ' + side, '<Container contentalign="' + side + '">']),
             ['bullet', 'Bulleted list', '- Item'], ['numbered', 'Numbered list', '1. Item'], ['quote', 'Blockquote', '> Quote'],
             ['code', 'Inline code', '`code`'], ['block', 'Code block', '```\ncode\n```'],
             ['link', 'Insert link', '[text](URL)'], ['image', 'Insert image — see Image paths in Markdown help', '![description](Images/file.png)'],
@@ -171,6 +178,7 @@
         const groups = [
             ['Headings', '[data-manual-markdown^="h"]'],
             ['Text formatting', '[data-wrap-markdown="bold"], [data-wrap-markdown="italic"], [data-wrap-markdown="underline"], [data-wrap-markdown="strike"]'],
+            ['Alignment', '[data-manual-markdown^="align-"]'],
             ['Lists and quotations', '[data-wrap-markdown="bullet"]', '[data-manual-markdown="numbered"]', '[data-wrap-markdown="quote"]'],
             ['Code', '[data-wrap-markdown="code"]', '[data-manual-markdown="block"]'],
             ['Insert', '[data-manual-markdown="link"]', '[data-manual-markdown="image"]', '[data-manual-markdown="container"]', '[data-manual-markdown="table"]', '[data-manual-markdown="rule"]'],
@@ -220,6 +228,32 @@
         let ranges = mergeEditorSelections(editorSelections.map(range => ({...range})));
         if (!ranges.length) ranges = [{start: editor.selectionStart, end: editor.selectionEnd}];
         const original = editor.value;
+        const alignment = action.startsWith('align-') && action.slice(6);
+        if (alignment) {
+            const lineStart = offset => offset ? original.lastIndexOf('\n', offset - 1) + 1 : 0;
+            const lineEnd = offset => {
+                const end = original.indexOf('\n', offset);
+                return end < 0 ? original.length : end;
+            };
+            const boundary = /^ {0,3}(?:<\/?Container\b|#{1,6}\s|`{3,}|~{3,}|(?:[-*_]\s*){3,}$)|^\s*$/;
+            ranges = mergeEditorSelections(ranges.map(({start, end}) => {
+                end = lineEnd(Math.max(start, end - 1));
+                start = lineStart(start);
+                const text = original.slice(start, end);
+                const block = line => /^\s*!\[/.test(line) ? 'image' : line.includes('|') ? 'table' : 'text';
+                const adjacent = line => !boundary.test(line) && block(text) !== 'image' && block(line) === block(text);
+                if (!boundary.test(text)) {
+                    while (start && adjacent(original.slice(lineStart(start - 1), start - 1))) start = lineStart(start - 1);
+                    while (end < original.length && adjacent(original.slice(end + 1, lineEnd(end + 1)))) end = lineEnd(end + 1);
+                    if (start && /^ {0,3}<Container contentalign="(left|center|right)">$/.test(original.slice(lineStart(start - 1), start - 1))
+                        && original.slice(end + 1, lineEnd(end + 1)).trim() === '</Container>') {
+                        start = lineStart(start - 1);
+                        end = lineEnd(end + 1);
+                    }
+                }
+                return {start, end};
+            }));
+        }
         let url, table;
         if (action === 'link' || action === 'image') {
             url = prompt(action === 'image' ? 'Image URL, Images/path, or PATH_GAME() / PATH_CARDSET("Name") shorthand (see Markdown help):' : 'Link URL or #anchor:', action === 'image' ? 'Images/' : 'https://');
@@ -243,6 +277,18 @@
             ranges = mergeEditorSelections(ranges.map(({start, end}) => ({start: original.lastIndexOf('\n', start - 1) + 1, end: original.indexOf('\n', Math.max(start, end - 1)) < 0 ? original.length : original.indexOf('\n', Math.max(start, end - 1))})));
         }
         function transform(text) {
+            if (alignment) {
+                const opening = /^ {0,3}<Container\b[^>\n]*>/;
+                if (opening.test(text)) {
+                    return text.replace(opening, tag => {
+                        const key = /^ *<Container contentalign="[^"]+">$/.test(tag) ? 'contentalign' : 'align';
+                        const attribute = new RegExp(' ' + key + '="[^"]+"');
+                        const value = ' ' + key + '="' + alignment + '"';
+                        return attribute.test(tag) ? tag.replace(attribute, value) : tag.slice(0, -1) + value + '>';
+                    });
+                }
+                return '<Container contentalign="' + alignment + '">\n' + text + '\n</Container>';
+            }
             if (/^h[1-6]$/.test(action)) return text.split('\n').map(line => '#'.repeat(+action[1]) + ' ' + line.replace(/^#{1,6}\s+/, '')).join('\n');
             if (action === 'numbered') return text.split('\n').map((line, i) => (i + 1) + '. ' + line.replace(/^\s*(?:[-+*]|\d+[.)])\s+/, '')).join('\n');
             if (action === 'link' || action === 'image') return (action === 'image' ? '!' : '') + '[' + (text || (action === 'image' ? 'Image description' : 'Link text')) + '](<' + url + '>)';
@@ -254,8 +300,22 @@
         const first = ranges[0].start, last = ranges[ranges.length - 1].end;
         let replacement = '', position = first;
         for (const range of ranges) { replacement += original.slice(position, range.start) + transform(original.slice(range.start, range.end)); position = range.end; }
+        if (alignment) {
+            if (ranges.some(({start, end}) => /^ {0,3}#{1,6}\s/m.test(original.slice(start, end)))) {
+                alert('Use Appearance to align section headings.'); return;
+            }
+            if (original.slice(first, last) === replacement) return;
+            try { window.CFSManualContainers.parse(original.slice(0, first) + replacement + original.slice(last)); }
+            catch (error) { alert(error.message); return; }
+        }
         window.CFSManualEditing.before();
         editor.focus({preventScroll: true}); editor.setRangeText(replacement, first, last, 'end');
+        if (alignment && ranges.length === 1) {
+            if (first === last) {
+                const caret = first + replacement.indexOf('\n') + 1;
+                editor.setSelectionRange(caret, caret);
+            } else editor.setSelectionRange(first, first + replacement.length);
+        }
         if (action === 'container' && ranges.length === 1 && first === last) {
             const caret = first + replacement.indexOf('>') + 3;
             editor.setSelectionRange(caret, caret);
