@@ -3,7 +3,7 @@
 @desc
 <section aria-label="Data Grid overview">
 <div style="padding:1.6rem;border:1px solid var(--border);border-radius:16px;background:linear-gradient(135deg,var(--surface-raised),var(--surface));margin-bottom:1.5rem"><p style="margin:0;color:var(--accent);font-weight:700;letter-spacing:.08em">CARD FORGE STUDIO · OVERVIEW</p><h2 style="margin:.5rem 0">Data Grid</h2><p style="font-size:1.15rem;margin:0">The common grid supplies table controls for both data windows.</p></div>
-<h3>How it fits into your work</h3><p>Search, filter, sort, select cards, create rows, and choose an export scope from the common interface.</p>
+<h3>How it fits into your work</h3><p>Search, filter, sort, select cards, create rows, compare card counts by column with Info, and choose an export scope from the common interface.</p>
 <h3>Explore the connected parts</h3><p>These topics explain the nearby pieces of the workflow. Follow a card to see the part it plays.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem;margin:1rem 0">
 <article style="padding:1.2rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-raised);min-width:0"><h3 style="margin:0 0 .6rem;color:var(--accent)"><a href="#CFS.Windows.DataSession">Shared Data Session</a></h3><p style="margin:0">The shared session keeps both grids looking at the same underlying cards.</p></article>
 <article style="padding:1.2rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-raised);min-width:0"><h3 style="margin:0 0 .6rem;color:var(--accent)"><a href="#CFS.Windows.GridStyle">GridStyle</a></h3><p style="margin:0">GridStyle keeps row stripes, text, and index colors consistent between data windows.</p></article>
@@ -39,6 +39,119 @@ local _tWindowStates = {
     },
 };
 for sName, tOptions in pairs(_tWindowStates) do WindowState.register(sName, tOptions); end
+
+-- Edit a detached per-set draft. Applying preferences never writes card rows.
+function DataGrid.showOrder(dParent, tSession)
+    local tSettings = tSession.options.onSortSettings();
+    local tKeys = tSettings.keys;
+    local dDialog = wx.wxDialog(dParent, wx.wxID_ANY, "Sort Order", wx.wxDefaultPosition, wx.wxSize(570, 420),
+        wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER);
+    local oLayout = wx.wxBoxSizer(wx.wxVERTICAL);
+    local oMode = wx.wxChoice(dDialog, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize,
+        {"Append new cards (keep row order)", "Sort on Save"});
+    oMode:SetSelection((#tKeys > 0 or tSettings.problem) and 1 or 0);
+    local oColumns = wx.wxChoice(dDialog, wx.wxID_ANY);
+    local oList = wx.wxListCtrl(dDialog, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(500, 150),
+        wx.wxLC_REPORT + wx.wxLC_SINGLE_SEL);
+    for nIndex, sTitle in ipairs({"Priority", "Base column", "Direction"}) do
+        oList:InsertColumn(nIndex - 1, sTitle);
+        oList:SetColumnWidth(nIndex - 1, ({75, 265, 135})[nIndex]);
+    end
+    local oWarning = wx.wxStaticText(dDialog, wx.wxID_ANY, "");
+    oWarning:SetForegroundColour(wx.wxColour("#CC2020"));
+    local oActions = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local oFinish = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local oApply = wx.wxButton(dDialog, wx.wxID_OK, "Apply");
+    local oCancel = wx.wxButton(dDialog, wx.wxID_CANCEL, "Cancel");
+    local tButtons = {};
+
+    local function fSelection()
+        return oList:GetNextItem(-1, wx.wxLIST_NEXT_ALL, wx.wxLIST_STATE_SELECTED) + 1;
+    end
+
+    local function fRefresh(nSelect)
+        local bSort = oMode:GetSelection() == 1;
+        local tErrors = require("Windows.DataSession").checkOrder(tSession.headers, tKeys);
+        local tUsed = {};
+        oList:DeleteAllItems();
+        for nIndex, tKey in ipairs(tKeys) do
+            local nRow = nIndex - 1;
+            tUsed[tKey.column] = true;
+            oList:InsertItem(nRow, tostring(nIndex));
+            oList:SetItem(nRow, 1, tErrors[nIndex] or tKey.column);
+            oList:SetItem(nRow, 2, tKey.descending and "Descending" or "Ascending");
+            if (tErrors[nIndex]) then oList:SetItemTextColour(nRow, wx.wxColour("#CC2020")); end
+        end
+        if (#tKeys > 0) then
+            local nRow = math.min(math.max(nSelect, 1), #tKeys) - 1;
+            oList:SetItemState(nRow, wx.wxLIST_STATE_SELECTED, wx.wxLIST_STATE_SELECTED);
+            oList:EnsureVisible(nRow);
+        end
+        oColumns:Clear();
+        for _, sHeader in ipairs(tSession.headers) do
+            if (not tUsed[sHeader]) then oColumns:Append(sHeader); end
+        end
+        if (oColumns:GetCount() > 0) then oColumns:SetSelection(0); end
+        oColumns:Enable(bSort and oColumns:GetCount() > 0);
+        oList:Enable(bSort);
+        for sAction, oButton in pairs(tButtons) do
+            local bAvailable = #tKeys > 0;
+            if (sAction == "Add") then bAvailable = oColumns:GetCount() > 0; end
+            oButton:Enable(bSort and bAvailable);
+        end
+        local sError = tSettings.problem or (next(tErrors) and "Remove the invalid columns marked in red.")
+            or (#tKeys == 0 and "Add at least one column.");
+        oWarning:SetLabel(bSort and sError or "");
+        oApply:Enable(not bSort or not sError);
+        dDialog:Layout();
+    end
+
+    oActions:Add(oColumns, 1, wx.wxRIGHT, 4);
+    for _, sAction in ipairs({"Add", "Remove", "Up", "Down", "Reverse"}) do
+        local oButton = wx.wxButton(dDialog, wx.wxID_ANY, sAction);
+        tButtons[sAction] = oButton;
+        oActions:Add(oButton, 0, wx.wxLEFT, 3);
+        oButton:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+            local nIndex = fSelection();
+            if (sAction == "Add" and oColumns:GetSelection() >= 0) then
+                nIndex = #tKeys + 1;
+                tKeys[nIndex] = {column = oColumns:GetStringSelection(), descending = false};
+            elseif (tKeys[nIndex]) then
+                if (sAction == "Remove") then table.remove(tKeys, nIndex);
+                elseif (sAction == "Reverse") then tKeys[nIndex].descending = not tKeys[nIndex].descending;
+                elseif (sAction == "Up" or sAction == "Down") then
+                    local nOther = nIndex + (sAction == "Up" and -1 or 1);
+                    if (tKeys[nOther]) then
+                        tKeys[nOther], tKeys[nIndex] = tKeys[nIndex], tKeys[nOther];
+                        nIndex = nOther;
+                    end
+                end
+            end
+            fRefresh(nIndex);
+        end);
+    end
+    tButtons.Reverse:SetToolTip("Switch the selected column between ascending and descending.");
+    oMode:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, function() fRefresh(1); end);
+    oFinish:Add(oApply, 0, wx.wxRIGHT, 6);
+    oFinish:Add(oCancel, 0);
+    oLayout:Add(oMode, 0, wx.wxALL + wx.wxEXPAND, 10);
+    oLayout:Add(wx.wxStaticText(dDialog, wx.wxID_ANY, "Save writes every card in this set. Filters only change which cards you see."), 0, wx.wxLEFT, 10);
+    oLayout:Add(oList, 1, wx.wxALL + wx.wxEXPAND, 10);
+    oLayout:Add(oActions, 0, wx.wxLEFT + wx.wxRIGHT + wx.wxEXPAND, 10);
+    oLayout:Add(oWarning, 0, wx.wxALL, 10);
+    oLayout:Add(oFinish, 0, wx.wxALL + wx.wxALIGN_RIGHT, 10);
+    dDialog:SetSizer(oLayout);
+    fRefresh(1);
+    dDialog:SetMinSize(oLayout:GetMinSize());
+    dDialog:CentreOnParent();
+    local bApply = dDialog:ShowModal() == wx.wxID_OK and oApply:IsEnabled();
+    local bSort = oMode:GetSelection() == 1;
+    dDialog:Destroy();
+    if (bApply) then
+        local bOK, sError = pcall(tSettings.apply, bSort and tKeys or {});
+        if (not bOK) then wx.wxMessageBox(tostring(sError), "Sort Order", wx.wxOK + wx.wxICON_WARNING, dParent); end
+    end
+end
 
 --[[!
 @fqxn CFS.Windows.DataGrid.Functions.create
@@ -89,6 +202,10 @@ function DataGrid.create(tSession, bFinal)
     local oColumns      = readableButton("Columns...");
     local oReprocess    = readableButton("Reprocess Row");
     local oSave         = readableButton("Save");
+    local oOrder        = not bFinal and readableButton("Sort Order...");
+    if (oOrder) then oOrder:SetToolTip("Choose how to order cards when you save this set."); end
+    local oInfo         = readableButton("Info");
+    oInfo:SetToolTip("Card Set Info - compare counts and percentages by column for all cards, including hidden rows.");
     local oEditCode     = readableButton("Edit Code");
     local oExportType = wx.wxChoice(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, {"PNG", "Atlas", "CSV", "JSON", "Lua", "HTML", "ZIP"}); oExportType:SetSelection(0);
     local oExportOptions = readableButton("Export Options");
@@ -124,6 +241,7 @@ function DataGrid.create(tSession, bFinal)
     oGrid:SetDefaultCellOverflow(false);
     oGrid:DisableDragRowSize();
     oGrid:EnableEditing(not bFinal and type(tSession.options.onEdit) == "function");
+    oSort:SetToolTip("Temporary view only. Shift-click column headers to add or reverse sort priorities.");
     oSearch:SetToolTip("Search all columns in this window.");
     oFilterText:SetToolTip("Keep rows whose selected column contains this text.");
 
@@ -148,12 +266,14 @@ function DataGrid.create(tSession, bFinal)
 
     if (not bFinal) then
         oLeftActions:Add(oSave, 0, wx.wxALL, 4);
+        oLeftActions:Add(oOrder, 0, wx.wxALL, 4);
         oLeftActions:Add(oEditCode, 0, wx.wxALL, 4);
     else
         oSave:Hide();
         oEditCode:Hide();
     end
 
+    oLeftActions:Add(oInfo, 0, wx.wxALL, 4);
     oActionLine:Add(oLeftActions, 0); oActionLine:AddStretchSpacer();
     oExportActions:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxALL, 6);
     for _, sLabel in ipairs({"Stack", "Unstack", "Unstack All", "Redraw Stack"}) do oExportActions:Add(tStackButtons[sLabel], 0, wx.wxALL, 4); end
@@ -479,6 +599,7 @@ function DataGrid.create(tSession, bFinal)
     !]]
     fPlaceControls = function()
         if (bClosed or bFinal) then return; end
+        if (oGrid:IsCellEditControlEnabled()) then oTextEditTimer:Start(1, true); end
         local tColors = tGridColors or GridStyle.get();
         local tVisibleControls, tChoices = {}, {};
         local nWidth, nHeight = oGridWindow:GetClientSize():GetWidth(), oGridWindow:GetClientSize():GetHeight();
@@ -683,7 +804,16 @@ function DataGrid.create(tSession, bFinal)
 
         for nColumn, sHeader in ipairs(tSession.headers) do
             local bColumnChanged = bHeadersChanged or nOldRows ~= nRows;
-            if (bHeadersChanged) then oGrid:SetColLabelValue(nColumn - 1, sHeader); end
+            if (bHeadersChanged or bViewChanged) then
+                local sLabel = sHeader;
+                if (tSession.source == sSource and #tSession.additionalSort > 0) then
+                    if (sHeader == tSession.sortColumn) then sLabel = sHeader..(tSession.descending and "  1↓" or "  1↑"); end
+                    for nIndex, tKey in ipairs(tSession.additionalSort) do
+                        if (sHeader == tKey.column) then sLabel = sHeader.."  "..(nIndex + 1)..(tKey.descending and "↓" or "↑"); end
+                    end
+                end
+                oGrid:SetColLabelValue(nColumn - 1, sLabel);
+            end
 
             for nVisible, nSource in ipairs(tSession.visible) do
                 if (bViewChanged or bHeadersChanged) then
@@ -780,6 +910,8 @@ function DataGrid.create(tSession, bFinal)
         oNew:Enable(#tSession.headers > 0 and not tSession.editing and type(tSession.options.onStructure) == "function");
         oColumns:Enable(#tSession.headers > 0 and not tSession.editing and type(tSession.options.onStructure) == "function");
         oReprocess:Enable(tSession.selected ~= nil and type(tSession.options.onReprocess) == "function");
+        oInfo:Enable(bStackAvailable);
+        if (oOrder) then oOrder:Enable(bStackAvailable and type(tSession.options.onSortSettings) == "function"); end
         oSave:Enable(tSession.dirty and type(tSession.options.onSave) == "function");
         local tExport = tSession.options.exportContext and tSession.options.exportContext();
         local bExport = tExport ~= nil and not tSession.exporting and type(tSession.options.onExport) == "function";
@@ -854,6 +986,9 @@ function DataGrid.create(tSession, bFinal)
     !]]
     local function updateView()
         if (bRefreshing) then return; end
+        if (tSession.source ~= sSource or tSession.sortColumn ~= (tSession.headers[oSort:GetSelection()] or "")) then
+            tSession.additionalSort = {};
+        end
         tSession.search = oSearch:GetValue();
         tSession.source = sSource;
         tSession.filterColumn = tSession.headers[oFilterColumn:GetSelection()] or "";
@@ -885,6 +1020,23 @@ function DataGrid.create(tSession, bFinal)
 
         local sHeader = tSession.headers[nColumn + 1];
         if (not sHeader) then return; end
+        if (wx.wxGetKeyState(wx.WXK_SHIFT) and tSession.source == sSource and tSession.sortColumn ~= "") then
+            if (sHeader == tSession.sortColumn) then
+                tSession.descending = not tSession.descending;
+            else
+                for _, tKey in ipairs(tSession.additionalSort) do
+                    if (tKey.column == sHeader) then
+                        tKey.descending = not tKey.descending;
+                        tSession.refresh();
+                        return;
+                    end
+                end
+                table.insert(tSession.additionalSort, {column = sHeader, descending = false});
+            end
+            tSession.refresh();
+            return;
+        end
+        tSession.additionalSort = {};
         local bDescending = tSession.source == sSource and tSession.sortColumn == sHeader and not tSession.descending;
         if (tSession.source ~= sSource) then
             tSession.search, tSession.filterColumn, tSession.filterText = "", "", "";
@@ -985,28 +1137,43 @@ function DataGrid.create(tSession, bFinal)
     end
 
     --[[!
-    @fqxn CFS.Windows.DataGrid.Private.Functions.placeDoubleClickCaret
-    @desc After native editor initialization, maps the saved double-click screen point into the text control and collapses selection at its native hit-test position. Other editor types and keyboard activation retain native behavior.
+    @fqxn CFS.Windows.DataGrid.Private.Functions.placeTextEditor
+    @desc Fits the native text editor inside the visible cell before mapping an optional double-click to the caret.
     @vis private
     !]]
-    local function placeDoubleClickCaret()
+    local function placeTextEditor()
         local tClick = tDoubleClickText;
         tDoubleClickText = nil;
-        if (bClosed or not tClick or not oGrid:IsCellEditControlEnabled()) then return; end
-        if (oGrid:GetGridCursorRow() ~= tClick.row or oGrid:GetGridCursorCol() ~= tClick.column) then return; end
+        if (bClosed or not oGrid:IsCellEditControlEnabled()) then return; end
+        local nRow, nColumn = oGrid:GetGridCursorRow(), oGrid:GetGridCursorCol();
+        if (nRow < 0 or nColumn < 0 or nRow >= oGrid:GetNumberRows() or nColumn >= oGrid:GetNumberCols()) then return; end
         -- Native BeginEdit focuses its control; do not acquire a GC-managed editor reference.
         local oControl = wx.wxWindow.FindFocus();
         if (not oControl or oControl:GetParent() ~= oGrid:GetGridWindow() or
             not oControl:IsKindOf(wx.wxClassInfo.FindClass("wxTextCtrl"))) then return; end
         local oText = oControl:DynamicCast("wxTextCtrl");
+        -- wxGrid can shift a wide editor left across unrelated cells to fit its right edge.
+        local oRect = oGrid:CellToRect(nRow, nColumn);
+        local nX = oGrid:CalcScrolledPosition(oRect:GetX(), oRect:GetY());
+        local nLeft = math.max(0, nX + 1);
+        local nRight = math.min(oGridWindow:GetClientSize():GetWidth(), nX + oRect:GetWidth() - 1);
+        if (nRight <= nLeft) then return; end
+        local nEditorX, nEditorY = oText:GetPositionXY();
+        local nWidth, nHeight = oText:GetSizeWH();
+        if (nEditorX ~= nLeft or nWidth ~= nRight - nLeft) then
+            oText:SetSize(nLeft, nEditorY, nRight - nLeft, nHeight);
+        end
+        if (not tClick or nRow ~= tClick.row or nColumn ~= tClick.column) then return; end
+        -- BeginEdit may have scrolled to the end of a long value before the hit test.
+        oText:SetInsertionPoint(0);
         local nResult, nPosition = oText:HitTestPos(oText:ScreenToClient(tClick.screen));
         if (nResult ~= wx.wxTE_HT_UNKNOWN and nPosition and nPosition >= 0) then
             oText:SetSelection(nPosition, nPosition);
         end
     end
-    dFrame:Connect(oTextEditTimer:GetId(), wx.wxEVT_TIMER, protect(placeDoubleClickCaret));
+    dFrame:Connect(oTextEditTimer:GetId(), wx.wxEVT_TIMER, protect(placeTextEditor));
     oGrid:Connect(wx.wxEVT_GRID_EDITOR_SHOWN, function(oEvent)
-        if (tDoubleClickText) then oTextEditTimer:Start(1, true); end
+        oTextEditTimer:Start(1, true);
         oEvent:Skip();
     end);
     oGrid:Connect(wx.wxEVT_GRID_EDITOR_HIDDEN, function(oEvent)
@@ -1042,7 +1209,18 @@ function DataGrid.create(tSession, bFinal)
         end
         if (tSession.dirty and type(tSession.options.onSave) == "function") then tSession.save(); end
     end
+    oInfo:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
+        if (tSession.editing or tSession.exporting) then return; end
+        if (oGrid:IsCellEditControlEnabled()) then oGrid:SaveEditControlValue(); oGrid:DisableCellEditControl(); end
+        require("Windows.CardSetInfo").show(dFrame, tSession, bFinal);
+    end));
     oSave:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(fSaveData));
+    if (oOrder) then
+        oOrder:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
+            if (oGrid:IsCellEditControlEnabled()) then oGrid:SaveEditControlValue(); oGrid:DisableCellEditControl(); end
+            DataGrid.showOrder(dFrame, tSession);
+        end));
+    end
     if (not bFinal) then
         dFrame:Connect(wx.wxEVT_CHAR_HOOK, protect(function(oEvent)
             -- Keep text-editing shortcuts in the focused cell, ahead of grid navigation.
@@ -1158,7 +1336,7 @@ function DataGrid.create(tSession, bFinal)
     GridStyle.subscribe(refresh);
     refresh();
 
-    return {frame = dFrame, grid = oGrid, search = oSearch, stackButtons = tStackButtons,
+    return {frame = dFrame, grid = oGrid, search = oSearch, info = oInfo, stackButtons = tStackButtons,
         filterColumn = oFilterColumn, filterText = oFilterText, sort = oSort,
         exportType = oExportType, exportOptions = oExportOptions, exportButtons = tExportButtons, exportRows = exportRows, descending = oDescending, editCode = editCode, sortHeader = sortHeader,
         --[[!

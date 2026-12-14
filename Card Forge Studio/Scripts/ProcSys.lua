@@ -344,20 +344,104 @@ function ProcSys.BindSession(tSession)
     end
 
 
+    -- Read a fresh card-set draft so external edits and set switches cannot
+    -- reuse another set's order. Only replace our own line in Info.ini.
+    tSession.options.onSortSettings = function()
+        local pInfo = assert(FS.CardSet.Info);
+        local tModel = require("Windows.Editors.Common").model({{path = pInfo, name = "Sort Order", kind = "ini"}});
+        local tFile = tModel.files[1];
+        local tSettings = {keys = {}, original = tFile.original};
+        local sNewline = tFile.original:find("\r\n", 1, true) and "\r\n" or "\n";
+        local nStart, nEnd, sOrder;
+        local bSection = false;
+        for nFirst, sLine in (tFile.original.."\n"):gmatch("()([^\n]*)\n") do
+            sLine = sLine:gsub("\r$", "");
+            if (nFirst == 1 and sLine:sub(1, 3) == "\239\187\191") then
+                sLine = "   "..sLine:sub(4);
+            end
+            local sSection = sLine:match("^%s*%[([^%]]+)%]%s*$");
+            if (sSection) then
+                bSection = sSection == "Data.Sort";
+                if (bSection) then
+                    assert(not nStart, "Duplicate Data.Sort section in Info.ini.");
+                    nStart, nEnd = nFirst + #sLine, nFirst + #sLine;
+                end
+            elseif (bSection and sLine:match("^%s*Order%s*=")) then
+                assert(not sOrder, "Duplicate sort order in Info.ini.");
+                nStart, nEnd = nFirst, nFirst + #sLine;
+                sOrder = sLine:match("=%s*(.-)%s*$");
+            end
+        end
+
+        -- Encode header names independently so punctuation never splits a key.
+        if (nStart and sOrder ~= "Append") then
+            for sEntry in ((sOrder or "")..","):gmatch("(.-),") do
+                local sDirection, sName = sEntry:match("^([+-])(.+)$");
+                local bOK, sHeader = pcall(base64.dec, sName or "");
+                if (not sName or not bOK or not sHeader or base64.enc(sHeader) ~= sName or
+                    not utf8.len(sHeader) or sHeader:find("%z")) then
+                    tSettings.problem = "Invalid saved order. Choose a new order or Append.";
+                    break;
+                end
+                tSettings.keys[#tSettings.keys + 1] = {column = sHeader, descending = sDirection == "-"};
+            end
+        end
+
+        function tSettings.apply(tKeys)
+            assert(pInfo == FS.CardSet.Info, "The active card set changed. Reopen Sort Order.");
+            local _, sError = next(require("Windows.DataSession").checkOrder(tSession.headers, tKeys));
+            assert(not sError, sError);
+            local tValues = {};
+            for nIndex, tKey in ipairs(tKeys) do
+                tValues[nIndex] = (tKey.descending and "-" or "+")..base64.enc(tKey.column);
+            end
+            local sLine = "Order="..(#tKeys == 0 and "Append" or table.concat(tValues, ","));
+            if (nStart) then
+                tFile.text = tFile.original:sub(1, nStart - 1)..(sOrder and "" or sNewline)..sLine..tFile.original:sub(nEnd);
+            elseif (#tKeys > 0) then
+                tFile.text = tFile.original..sNewline.."[Data.Sort]"..sNewline..sLine..sNewline;
+            end
+            assert(readFile(pInfo) == tFile.original, "Card-set settings changed. Reopen Sort Order.");
+            tModel.save();
+        end
+        return tSettings;
+    end
+
     -- Save CSV with conflict protection and backup support; retain the new file baseline.
     --[[!
     @fqxn CFS.Modules.ProcSys.Private.Functions.tSession_options_onSave
     @desc Saves base CSV rows and code-column definitions and updates the saved-source snapshot.
-    @param any tRows Rows.
+    @param table tRows All Base Data rows in save order.
+    @param table|nil tOrder Previous source index at each new position.
+    @param table|nil tPositions New position of each previous source row.
+    @param string sExpectedInfo Card-set settings checked before sorting.
     @vis private
     !]]
-    tSession.options.onSave = function(tRows)
+    tSession.options.onSave = function(tRows, tOrder, tPositions, sExpectedInfo)
         assert(_oActiveCardSet and _pActiveCSV, "No card set is loaded.");
+        -- Prepare index-dependent processor results before committing a reorder.
+        local tCandidate, tDisplay;
+        if (tOrder) then
+            local tBase = {};
+            for nNew, nOld in ipairs(tOrder) do tBase[nNew] = _tData.base[nOld]; end
+            tCandidate = _tData.rebuild(_tData.headers, tBase);
+            tDisplay = {};
+            for nRow, tRow in ipairs(tCandidate.final) do
+                tDisplay[nRow] = {};
+                for _, sHeader in ipairs(tSession.headers) do tDisplay[nRow][sHeader] = tostring(tRow[sHeader] or ""); end
+            end
+        end
+        assert(readFile(FS.CardSet.Info) == sExpectedInfo, "Card-set settings changed during save. Check Sort Order and try again.");
         _sCSVOriginal = require("ProcSys.Save").write(_pActiveCSV, _pActiveBackup, tSession.headers, tRows, _sCSVOriginal, {path = FS.CardSet.Columns, original = _sColumnsOriginal, columns = _tData.getColumns()});
         _sColumnsOriginal = readFile(FS.CardSet.Columns);
         pcall(CFS.Log.Note, "Card set saved: ".._oActiveCardSet.GetName().." ("..#tRows.." rows).");
 
-        return true;
+        if (tCandidate) then
+            _tData, _nSelectedRow = tCandidate, tPositions[_nSelectedRow];
+            if (_nSelectedRow) then tCandidate.select(_nSelectedRow); end
+            Forge.RequestCardRedraw();
+        end
+        return true, tDisplay;
     end
 
 
@@ -562,6 +646,31 @@ end
 
 
 --[[!
+@fqxn CFS.Modules.ProcSys.Functions.ReadBaseData
+@desc Parse source rows without switching the active set or executing any game scripts.
+@param string pFile Card data file.
+@return table tBase Source records.
+@return table tHeaders Field names.
+@return string sCSVOriginal Original file bytes.
+!]]
+function ProcSys.ReadBaseData(pFile)
+    local sCSVOriginal      = readFile(pFile);
+    local tBase, tHeaders   = FTCSV.parse(sCSVOriginal, CSV_DELIMITER, {loadFromString = true});
+
+    -- A trailing record separator is misread as an extra row in one-column files.
+    if (#tHeaders == 1 and not sCSVOriginal:gsub("^\239\187\191", ""):match('^"?[Nn][Aa][Mm][Ee]"?[\r\n]+$')) then
+        tBase, tHeaders = FTCSV.parse(sCSVOriginal:gsub("\r?\n$", ""), CSV_DELIMITER, {loadFromString = true});
+    end
+
+    -- FTCSV reports an empty row for a header-only, single-column CSV.
+    if (#tHeaders == 1 and sCSVOriginal:gsub("^\239\187\191", ""):match('^"?[Nn][Aa][Mm][Ee]"?[\r\n]+$')) then
+        tBase = {};
+    end
+
+    return tBase, tHeaders, sCSVOriginal;
+end
+
+--[[!
 @fqxn CFS.Modules.ProcSys.Functions.LoadCardSet
 @pulsarlua function ProcSys.LoadCardSet
 @desc Loads game scripts, row processing, CSV data, and drawing functions, then rebuilds file monitoring.
@@ -575,6 +684,9 @@ function ProcSys.LoadCardSet(oCardSet, fProgress, bPreserveStack)
     assert(_oActiveGame, "Load a game first.");
     assert(not (_tSession and _tSession.editing), "Finish code editing first.");
 
+    local pRoot = FS.CardSet.GetRoot(oCardSet.GetGameUUID(), oCardSet.GetUUID());
+    assert(pRoot, "Card-set folder is unavailable.");
+    require("ProcSys.Save").recover(pRoot.."/"..FILESPEC_CARDSET_DATA.Full, pRoot.."/"..FILESPEC_CARDSET_COLUMNS.Full);
     require("Config").Release(FS.CardSet.Info);
     FS.CardSet.Prep(oCardSet);
     local ImportSystem = require("Globals.ImportSystem");
@@ -622,22 +734,12 @@ function ProcSys.LoadCardSet(oCardSet, fProgress, bPreserveStack)
 
     assert(rawtype(fRowProc) == "function", "RowProc must return a function.");
 
-    local sCSVOriginal      = readFile(FS.CardSet.Data);
-    local tBase, tHeaders   = FTCSV.parse(sCSVOriginal, CSV_DELIMITER, {loadFromString = true});
-
-    -- A trailing record separator is misread as an extra row in one-column files.
-    if (#tHeaders == 1 and not sCSVOriginal:gsub("^\239\187\191", ""):match('^"?[Nn][Aa][Mm][Ee]"?[\r\n]+$')) then
-        tBase, tHeaders = FTCSV.parse(sCSVOriginal:gsub("\r?\n$", ""), CSV_DELIMITER, {loadFromString = true});
-    end
-
-    -- FTCSV reports an empty row for a header-only, single-column CSV.
-    if (#tHeaders == 1 and sCSVOriginal:gsub("^\239\187\191", ""):match('^"?[Nn][Aa][Mm][Ee]"?[\r\n]+$')) then
-        tBase = {};
-    end
+    local tBase, tHeaders, sCSVOriginal = ProcSys.ReadBaseData(FS.CardSet.Data);
 
     local CSV = require("ProcSys.CSV");
     assert(not wx.wxDirExists(FS.CardSet.Columns), "Columns.csv path is a directory.");
     local sColumns = wx.wxFileExists(FS.CardSet.Columns) and readFile(FS.CardSet.Columns) or nil;
+    require("ProcSys.Save").checkPending(FS.CardSet.Columns);
     local tColumnTypes = CSV.readColumns(tHeaders, sColumns or "");
 
     Forge.SetActiveCardSet(oCardSet);
@@ -709,6 +811,10 @@ function ProcSys.OnTimer()
         local function runFile(pFile)
 
             return assert(load(readFile(pFile), "@"..pFile, "t", UserEnv.Get()))();
+        end
+
+        if (_oActiveCardSet and (tChanged.Data or tChanged.Columns)) then
+            require("ProcSys.Save").checkPending(FS.CardSet.Columns);
         end
 
         -- Ask the session before replacing CSV data, preserving unsaved edits when reload is declined.

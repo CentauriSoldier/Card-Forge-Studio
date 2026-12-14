@@ -25,7 +25,7 @@ local function run()
     for _, tCategory in ipairs(tCategories) do
         if (tCategory.Name == "The Game Crafter") then
             for _, tProfile in ipairs(tCategory.Profiles) do tProfiles[tProfile.File] = tProfile; end
-            assert(#tCategory.Profiles == 24);
+            assert(#tCategory.Profiles == 30);
         end
     end
     local tPoker = assert(tProfiles["PokerDeck.lua"]);
@@ -98,79 +98,136 @@ local function run()
     assert(oAfter:GetData() == sPixels, "Overlay changed stored card pixels."); oAfter:delete();
 
     local sMain = read(_pScripts.."Windows/Main.lua");
-    -- Construct only the new native controls in a never-shown fixture window.
-    local dFixture = wx.wxFrame(wx.NULL, wx.wxID_ANY, "Print overlay test");
-    local dPanel = wx.wxPanel(dFixture, wx.wxID_ANY);
-    local nControlsStart = assert(sMain:find("    local oPrintControls =", 1, true));
-    local nControlsEnd = assert(sMain:find("    local dCoordinates =", nControlsStart, true));
-    local tControlEnvironment = setmetatable({wx = wx, dPanel = dPanel, PrintOverlays = Catalog}, {__index = _G});
-    local oControls, oToggle, oCategory, oProfile, oStatus = assert(load(sMain:sub(nControlsStart, nControlsEnd - 1)..
-        "\nreturn oPrintControls, oPrintToggle, oPrintCategory, oPrintProfile, oPrintStatus;", "Native print controls", "t", tControlEnvironment))();
-    local oLayout = wx.wxBoxSizer(wx.wxVERTICAL);
-    oLayout:Add(oControls, 0, wx.wxEXPAND); oLayout:Add(oStatus, 0, wx.wxEXPAND);
-    dPanel:SetSizer(oLayout);
-    for _, nWidth in ipairs({360, 760}) do
-        dPanel:SetSize(nWidth, 120); dPanel:Layout();
-        assert(oControls:GetMinSize():GetWidth() <= nWidth);
-        for _, oControl in ipairs({oToggle, oCategory, oProfile}) do
-            assert(oControl:GetPosition():GetX() >= 0);
-            assert(oControl:GetPosition():GetX() + oControl:GetSize():GetWidth() <= nWidth);
+    -- Exercise all ruler selections and check the exact bounds of a curved outline.
+    FS.PrintProfileSamples = _pScripts.."../Images/Print Profile Samples";
+    local Preview = require("Windows.PrintPreview");
+    local tCache = {};
+    local oFont = wx.wxFont(9, wx.wxFONTFAMILY_DEFAULT, wx.wxFONTSTYLE_NORMAL, wx.wxFONTWEIGHT_NORMAL);
+    local nStartPaint = assert(sMain:find("if (bPrintOverlay and PrintOverlays.matches", 1, true));
+    local nEndPaint = assert(sMain:find("\n        end", nStartPaint, true));
+    local tPaint = {PrintOverlays = Catalog, Forge = Forge, tState = {}, require = require,
+        dCanvas = {GetFont = function() return oFont; end}};
+    local fPaint = assert(load(sMain:sub(nStartPaint, nEndPaint - 1), "Forge overlay paint", "t", tPaint));
+    local tAxes = Catalog.measure(tPoker);
+    assert(tAxes[1][2][2] - tAxes[1][2][1] == 750 and tAxes[2][2][2] - tAxes[2][2][1] == 1050);
+    assert(tAxes[1][4][2] == 37.5 and tAxes[2][5][1] == 1087.5);
+    local tCurve = {{"M", 0, 0}, {"C", 0, 100, 100, 100, 100, 0}, {"Z"}};
+    local tTest = Catalog.measure({Image = {Width = 100, Height = 100}, Trim = tCurve, Safe = tCurve});
+    assert(tTest[2][2][2] == 75);
+    for _, tProfile in pairs(tProfiles) do
+        for _, tAxis in ipairs(Catalog.measure(tProfile)) do
+            local nSpan = 0;
+            for nIndex = 3, 7 do nSpan = nSpan + tAxis[nIndex][2] - tAxis[nIndex][1]; end
+            assert(math.abs(nSpan - tAxis[1][2]) < 0.00001);
+        end
+        tPaint.tPrintProfile = tProfile;
+        tPaint.nCardWidth, tPaint.nCardHeight = tProfile.Image.Width, tProfile.Image.Height;
+        local nScale = 760 / math.max(tPaint.nCardWidth, tPaint.nCardHeight);
+        local nW, nH = math.floor(tPaint.nCardWidth * nScale), math.floor(tPaint.nCardHeight * nScale);
+        tPaint.tView = {x = 5, y = 5, width = nW, height = nH};
+        local oBitmap = wx.wxBitmap(nW + 10, nH + 10, 24);
+        local function paint(bVisible, bMeasure, nOpacity)
+            tPaint.bPrintOverlay = bVisible;
+            tPaint.tState.printMeasurements, tPaint.tState.printOpacity = bMeasure, nOpacity;
+            local oDC = wx.wxMemoryDC();
+            tPaint.oDC = oDC;
+            oDC:SelectObject(oBitmap);
+            oDC:SetBackground(wx.wxWHITE_BRUSH);
+            oDC:Clear();
+            fPaint();
+            oDC:SelectObject(wx.wxNullBitmap);
+            oDC:delete();
+            local oImage = oBitmap:ConvertToImage();
+            local sData = oImage:GetData();
+            oImage:delete();
+            return sData;
+        end
+        local sBlank = paint(false, true, 100);
+        local sColors = paint(true, false, 100);
+        local sAll = paint(true, true, 100);
+        assert(sColors ~= sBlank and sAll ~= sColors);
+        local tSeen = {};
+        for nMask = 0, 7 do
+            tPaint.tState.printUnits = {Pixels = nMask & 1 ~= 0, Inches = nMask & 2 ~= 0, Millimeters = nMask & 4 ~= 0};
+            local sResult = paint(true, true, 100);
+            assert(not tSeen[sResult]);
+            tSeen[sResult] = true;
+            assert((nMask == 0) == (sResult == sColors) and (nMask == 7) == (sResult == sAll));
+        end
+        tPaint.tState.printUnits = nil;
+        tSeen = {};
+        for nMask = 0, 7 do
+            tPaint.tState.printLayers = {Cut = nMask & 1 ~= 0, Bleed = nMask & 2 ~= 0, Safe = nMask & 4 ~= 0};
+            local sResult = paint(true, false, 100);
+            assert(not tSeen[sResult]);
+            tSeen[sResult] = true;
+            assert((nMask == 0) == (sResult == sBlank) and (nMask == 7) == (sResult == sColors));
+            local sMeasured = paint(true, true, 100);
+            assert((nMask == 0) == (sMeasured == sBlank) and (nMask == 7) == (sMeasured == sAll));
+        end
+        tPaint.tState.printLayers = nil;
+        assert(paint(true, false, 100) == sColors and paint(true, true, 0) == sBlank);
+        oBitmap:delete();
+        for nRow = 0, 7 do
+            local oPreview = Preview.render(tProfile, nRow > 0, nRow, oFont, tCache);
+            assert(oPreview:IsOk() and tCache.file == FS.PrintProfileSamples.."/"..tProfile.ID:gsub("%.lua$", ".png"));
+            oPreview:delete();
+        end
+        if (tProfile.File == "TokenSticker.lua") then
+            assert(tCache.image:HasAlpha() and tCache.image:GetAlpha(0, 0) == 0);
         end
     end
-    assert(not dFixture:IsShown()); dFixture:Destroy();
-    -- Exercise the actual Main selection handlers without constructing a window.
-    local function control()
-        return {
-            Items = {}, Selection = 0, Value = false,
-            Append = function(self, sText) self.Items[#self.Items + 1] = sText; end,
-            Clear = function(self) self.Items = {}; end,
-            SetSelection = function(self, nIndex) self.Selection = nIndex; end,
-            GetSelection = function(self) return self.Selection; end,
-            SetValue = function(self, bValue) self.Value = bValue; end,
-            GetValue = function(self) return self.Value; end,
-            SetLabel = function(self, sText) self.Label = sText; end,
-            SetToolTip = function(self, sText) self.ToolTip = sText; end,
-            Enable = function(self, bValue) self.Enabled = bValue; end,
-            Connect = function(self, nEvent, fHandler) self.Handler = fHandler; end,
-        };
-    end
-    local tSaved, nRefreshes = {}, 0;
+    tCache.image:delete();
+    print("PASS: 240 Forge unit combinations, 30 Forge measurement toggles, 240 sample previews, curve bounds and transparent coin.");
+
+    -- Run Main's actual restore and shortcut handlers against independent set preferences.
+    local tSaved = {
+        one = {tPoker.ID, true, 37, true}, two = {"", false, 100, false},
+        three = {"Missing/Removed.lua", true, 0}, four = {tProfiles["TarotDeck.lua"].ID, true, 50},
+    };
+    local tCurrent, fKey;
     local tEnvironment = setmetatable({
-        PrintOverlays = Catalog, wx = wx, FS = FS,
-        nCardWidth = 825, nCardHeight = 1125,
-        oPrintCategory = control(), oPrintProfile = control(), oPrintToggle = control(), oPrintStatus = control(),
-        tPrintCategories = {{Name = "The Game Crafter", Profiles = {tPoker}}, {Name = "Another Folder", Profiles = {tProfiles["TarotDeck.lua"]}}},
-        tPrintErrors = {},
+        PrintOverlays = Catalog, wx = wx, tState = {}, nCardWidth = 825, nCardHeight = 1125,
+        tPrintCategories = tCategories, tPrintErrors = {}, bDataLoaded = true,
+        FS = {CardSet = {GetPrintOverlay = function(_, sID) return table.unpack(tSaved[sID]); end}},
+        ProcSys = {GetActiveCardSet = function() return tCurrent; end},
+        CFS = {Keybinds = {Matches = function(sContext, sKey)
+            return sContext == "Forge" and sKey == "PrintOverlay";
+        end}},
+        require = function(sName)
+            assert(sName == "Windows.Options");
+            return {togglePrintOverlay = function(sID) tSaved[sID][2] = not tSaved[sID][2]; end};
+        end,
         protect = function(fHandler) return fHandler; end,
-        reportError = error,
-        dCanvas = {Refresh = function() nRefreshes = nRefreshes + 1; end},
-        INIFile = {
-            GetValue = function(_, sSection, sKey) return tSaved[sSection.."/"..sKey] or ""; end,
-            SetValue = function(_, sSection, sKey, sValue) tSaved[sSection.."/"..sKey] = sValue; end,
-        },
+        dFrame = {Connect = function(_, _, fHandler) fKey = fHandler; end},
+        fSetMainStatus = function() end,
+        dCanvas = {Refresh = function() end},
     }, {__index = _G});
     local nStart = assert(sMain:find("    local function refreshPrintOverlay()", 1, true));
-    local nEnd = assert(sMain:find("    oGuides:Connect", nStart, true));
-    local fRestore = assert(load(sMain:sub(nStart, nEnd - 1).."\nreturn restorePrintOverlay;", "Main print controls", "t", tEnvironment))();
-    local function cardSet(sID)
-        return {GetGameUUID = function() return "test-game"; end, GetUUID = function() return sID; end};
-    end
-    fRestore(cardSet("one"));
-    assert(not tEnvironment.oPrintToggle:GetValue() and tEnvironment.tPrintProfile == nil);
-    tEnvironment.oPrintCategory:SetSelection(1); tEnvironment.oPrintCategory.Handler();
-    assert(tEnvironment.oPrintProfile.Items[2] == "Poker Deck");
-    tEnvironment.oPrintProfile:SetSelection(1); tEnvironment.oPrintProfile.Handler();
-    tEnvironment.oPrintToggle:SetValue(true); tEnvironment.oPrintToggle.Handler();
-    assert(tEnvironment.tPrintProfile == tPoker);
-    fRestore(cardSet("two")); assert(not tEnvironment.oPrintToggle:GetValue() and not tEnvironment.tPrintProfile);
-    fRestore(cardSet("one")); assert(tEnvironment.oPrintToggle:GetValue() and tEnvironment.tPrintProfile == tPoker);
-    tEnvironment.oPrintCategory:SetSelection(2); tEnvironment.oPrintCategory.Handler();
-    assert(not tEnvironment.tPrintProfile and tEnvironment.oPrintProfile.Items[2] == "Tarot Deck");
-    tEnvironment.oPrintProfile:SetSelection(1); tEnvironment.oPrintProfile.Handler();
-    assert(tEnvironment.oPrintStatus.Label:find("Size mismatch", 1, true));
-    tSaved["PrintOverlay:test-game:one/Profile"] = "Missing/Removed.lua";
-    fRestore(cardSet("one")); assert(not tEnvironment.tPrintProfile and tEnvironment.oPrintStatus.Label:find("unavailable", 1, true));
-    assert(nRefreshes > 0);
+    local nEnd = assert(sMain:find("    if (#tPrintErrors", nStart, true));
+    local nKey = assert(sMain:find("    dFrame:Connect(wx.wxEVT_CHAR_HOOK", nEnd, true));
+    local nMenu = assert(sMain:find("    local oMenuBar =", nKey, true));
+    local fRestore = assert(load(sMain:sub(nStart, nEnd - 1)..sMain:sub(nKey, nMenu - 1)..
+        "\nreturn restorePrintOverlay;", "Main print controls", "t", tEnvironment))();
+    tCurrent = "one";
+    fRestore(tCurrent);
+    assert(tEnvironment.tState.printMeasurements == true);
+    assert(tEnvironment.bPrintOverlay and tEnvironment.tPrintProfile == tPoker and tEnvironment.tState.printOpacity == 37);
+    fKey({});
+    assert(not tEnvironment.bPrintOverlay and not tSaved.one[2]);
+    tCurrent = "two";
+    fRestore(tCurrent);
+    assert(tEnvironment.tState.printMeasurements == false);
+    assert(not tEnvironment.bPrintOverlay and not tEnvironment.tPrintProfile and tEnvironment.tState.printOpacity == 100);
+    fKey({});
+    assert(tSaved.two[2] and not tSaved.one[2]);
+    fRestore("three");
+    assert(not tEnvironment.tPrintProfile and tEnvironment.sPrintStatus:find("unavailable", 1, true));
+    assert(tEnvironment.tState.printOpacity == 0);
+    fRestore("four");
+    assert(tEnvironment.sPrintStatus:find("Size mismatch", 1, true));
+    fRestore("one");
+    assert(not tEnvironment.bPrintOverlay and tEnvironment.tPrintProfile == tPoker and tEnvironment.tState.printOpacity == 37);
 
     -- Real filesystem category discovery, including a malformed profile and ignored root file.
     local pTemporary = os.tmpname(); os.remove(pTemporary); pTemporary = pTemporary.."-overlays";
@@ -193,7 +250,7 @@ local function run()
     for _, sExporter in ipairs({"PNG", "HTML", "Atlas", "Zip"}) do
         assert(not read(_pScripts.."Exporters/Exporter"..sExporter..".lua"):find("DrawOverlay", 1, true));
     end
-    print("PASS: 24 profiles, 48 native scaled overlays, safe/bleed pixels, guides on top, off/mismatch, stored pixels, front/back PNG equality, preview call order, native controls at 360/760px, folder/file discovery, invalid profiles, category switching, per-set persistence and missing selections.");
+    print("PASS: 30 profiles, 60 native scaled overlays, safe/bleed pixels, guides on top, off/mismatch, stored pixels, front/back PNG equality, preview call order, folder/file discovery, invalid profiles, shortcut dispatch, per-set restoration and missing selections.");
 end
 
 local bOK, sError = xpcall(run, debug.traceback);

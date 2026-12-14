@@ -149,6 +149,7 @@ local pTutorials   = _Docs.."/Tutorials";
 local pExporters   = _Scripts.."/Exporters";
 
 local tFS       = {
+    PrintProfileSamples = _Images.."/Print Profile Samples",
     Templates       = pTemplates,
     AppDir          = pAppDir,
     Fonts           = pFonts,
@@ -201,6 +202,55 @@ end
 
 
 --[[!
+@fqxn CFS.Modules.FS.CardSet.GetBackgroundColor
+@desc Reads a card-set color, using the previous application preference for new or older sets without a saved color.
+@param string pInfo Optional card-set metadata path.
+@param string sKey ForgeCanvasColor or ForgeBackgroundColor.
+@return string sColor Valid HTML color.
+!]]
+tCardSet.GetBackgroundColor = function(pInfo, sKey)
+    local sColor = pInfo and pInfo ~= "" and INIFile.GetValue(pInfo, "SETTINGS", sKey) or "";
+    if (not sColor:match("^#%x%x%x%x%x%x$")) then
+        sColor = INIFile.GetValue(pAppCFG, "Settings", sKey);
+    end
+    if (sColor:match("^#%x%x%x%x%x%x$")) then return sColor; end
+    return sKey == "ForgeCanvasColor" and "#FFFFFF" or "#232323";
+end
+
+--[[!
+@fqxn CFS.Modules.FS.CardSet.GetPrintOverlay
+@desc Read a set's preview profile, visibility and opacity. Older sets use the local application preferences until first saved.
+@param string pInfo Card set metadata path.
+@param CardSet oCardSet Owner of the legacy preferences.
+@return string sProfile Profile identifier.
+@return boolean bEnabled Whether the preview overlay is enabled.
+@return number nOpacity Overlay opacity in percent.
+@return boolean bMeasurements Show dimensions on the overlay.
+@return table tUnits Units displayed in Forge.
+@return table tLayers Visible Forge overlay components.
+!]]
+tCardSet.GetPrintOverlay = function(pInfo, oCardSet)
+    local pFile, sSection, sPrefix = pInfo, "SETTINGS", "PrintOverlay";
+    local sEnabled = INIFile.GetValue(pInfo, sSection, "PrintOverlayEnabled");
+    if (sEnabled == "") then
+        pFile, sSection, sPrefix = pAppCFG, "PrintOverlay:"..oCardSet.GetGameUUID()..":"..oCardSet.GetUUID(), "";
+        sEnabled = INIFile.GetValue(pFile, sSection, "Enabled");
+    end
+    local sProfile = INIFile.GetValue(pFile, sSection, sPrefix.."Profile");
+    local nOpacity = tonumber(INIFile.GetValue(pFile, sSection, sPrefix.."Opacity")) or 100;
+    local bEnabledUnits = INIFile.GetValue(pInfo, "SETTINGS", "PrintOverlayMeasurements") ~= "0";
+    local tUnits = {};
+    for _, sUnit in ipairs({"Pixels", "Inches", "Millimeters"}) do
+        tUnits[sUnit] = bEnabledUnits and INIFile.GetValue(pInfo, "SETTINGS", "PrintOverlay"..sUnit) ~= "0";
+    end
+    local tLayers = {};
+    for _, sLayer in ipairs({"Cut", "Bleed", "Safe"}) do
+        tLayers[sLayer] = INIFile.GetValue(pInfo, "SETTINGS", "PrintOverlay"..sLayer) ~= "0";
+    end
+    return sProfile, sEnabled == "1", math.max(0, math.min(100, nOpacity)), tUnits.Pixels or tUnits.Inches or tUnits.Millimeters, tUnits, tLayers;
+end
+
+--[[!
 @fqxn CFS.Modules.FS.Functions.GetManifest
 @pulsarlua function FS.GetManifest
 @desc Returns a fresh required-file manifest and starter contents shared by project creation and package repair. Context supplies name, gameName, width and height; returned tables can be inspected without changing FS.
@@ -234,7 +284,13 @@ tFS.GetManifest = function(sKind, tContext)
     local sNamespace    = (tContext.gameName or "Game").."."..sName;
     local sDrawing      = "--[[!\r\n@fqxn "..sNamespace..".Draw\r\n@desc Draws this card face. Add drawing calls inside the returned function.\r\n]]\r\nreturn function(sObject, D, hDC)\r\nend\r\n";
     local sProcessor    = "--[[!\r\n@fqxn "..sNamespace..".RowProc\r\n@desc Returns a cell's processed text; the starter keeps its original value.\r\n]]\r\nreturn function(nRow, nColumn, sHeader, tRow, sText, fGetFinalValue)\r\n    return sText;\r\nend\r\n";
-    local sInfo         = "[SETTINGS]\r\nName="..sName.."\r\nCardWidth="..nWidth.."\r\nCardHeight="..nHeight.."\r\n\r\n"..
+    local sInfo         = "[SETTINGS]\r\nName="..sName.."\r\nCardWidth="..nWidth.."\r\nCardHeight="..nHeight.."\r\n"..
+        "ForgeBackgroundColor="..tCardSet.GetBackgroundColor(nil, "ForgeBackgroundColor").."\r\n"..
+        "PrintOverlayProfile=\r\nPrintOverlayEnabled=0\r\nPrintOverlayOpacity=100\r\nPrintOverlayMeasurements=1\r\n"..
+        "PrintOverlayCut=1\r\nPrintOverlayBleed=1\r\nPrintOverlaySafe=1\r\n"..
+        "PrintOverlayPixels=1\r\nPrintOverlayInches=1\r\nPrintOverlayMillimeters=1\r\n"..
+        "ForgeCanvasColor="..tCardSet.GetBackgroundColor(nil, "ForgeCanvasColor").."\r\n\r\n"..
+        "[Data.Sort]\r\nOrder=Append\r\n\r\n"..
         "[Export.PNG]\r\nType=PNG\r\nSides=fronts\r\nBacks=shared\r\nBackRow=0\r\nScalePercent=100\r\nLastExportFolder=\r\n\r\n"..
         "[Editor.Navigation]\r\nActiveFile=1:"..FILESPEC_CARDSET_DRAW.Full.."\r\n";
     local tFiles        = {

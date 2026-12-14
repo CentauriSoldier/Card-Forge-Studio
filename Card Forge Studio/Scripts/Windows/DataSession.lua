@@ -23,6 +23,45 @@
 -- Visible row positions always map back to the original source row.
 local DataSession = {};
 
+-- Compare source indices so equal keys retain their original order in either direction.
+local function sortRows(tIndices, tRows, tKeys)
+    table.sort(tIndices, function(nLeft, nRight)
+        for _, tKey in ipairs(tKeys) do
+            local sLeft  = tRows[nLeft][tKey.column];
+            local sRight = tRows[nRight][tKey.column];
+            local vLeft, vRight = tonumber(sLeft), tonumber(sRight);
+            if ((vLeft ~= nil) ~= (vRight ~= nil)) then
+                if (tKey.descending) then return vLeft == nil; end
+                return vLeft ~= nil;
+            end
+            if (vLeft == nil) then vLeft, vRight = sLeft:lower(), sRight:lower(); end
+            if (vLeft ~= vRight) then
+                if (tKey.descending) then return vLeft > vRight; end
+                return vLeft < vRight;
+            end
+        end
+        return nLeft < nRight;
+    end);
+end
+
+-- Keep invalid names in the draft until the user explicitly repairs the order.
+function DataSession.checkOrder(tHeaders, tKeys)
+    local tKnown, tSeen, tErrors = {}, {}, {};
+    for _, sHeader in ipairs(tHeaders) do tKnown[sHeader] = true; end
+    for nIndex, tKey in ipairs(tKeys) do
+        local sHeader = tKey.column;
+        if (not tKnown[sHeader]) then
+            tErrors[nIndex] = "Missing column: "..sHeader;
+        elseif (tSeen[sHeader]) then
+            tErrors[nIndex] = "Duplicate column: "..sHeader;
+        elseif (type(tKey.descending) ~= "boolean") then
+            tErrors[nIndex] = "Invalid direction: "..sHeader;
+        end
+        tSeen[sHeader] = true;
+    end
+    return tErrors;
+end
+
 --[[!
 @fqxn CFS.Windows.DataSession.Functions.create
 @pulsarlua function DataSession.create
@@ -43,6 +82,7 @@ function DataSession.create(tOptions)
         filterColumn    = "",
         filterText      = "",
         sortColumn      = "",
+        additionalSort  = {},
         descending      = false,
         selected        = nil,
         stack           = {},
@@ -140,31 +180,9 @@ function DataSession.create(tOptions)
         end
 
         if (tSession.sortColumn ~= "") then
-            table.sort(tVisible, function(nLeft, nRight)
-                local sLeft = tostring(tRows[nLeft][tSession.sortColumn] or "");
-                local sRight = tostring(tRows[nRight][tSession.sortColumn] or "");
-                local vLeft, vRight = tonumber(sLeft), tonumber(sRight);
-
-                if ((vLeft ~= nil) ~= (vRight ~= nil)) then
-                    if (tSession.descending) then return vLeft == nil; end
-
-                    return vLeft ~= nil;
-                end
-
-                if (vLeft == nil) then
-                    vLeft, vRight = sLeft:lower(), sRight:lower();
-                end
-
-                if (vLeft == vRight) then
-                    return nLeft < nRight;
-                end
-
-                if (tSession.descending) then
-                    return vLeft > vRight;
-                end
-
-                return vLeft < vRight;
-            end);
+            local tKeys = {{column = tSession.sortColumn, descending = tSession.descending}};
+            for _, tKey in ipairs(tSession.additionalSort) do tKeys[#tKeys + 1] = tKey; end
+            sortRows(tVisible, tRows, tKeys);
         end
 
         tSession.visible = tVisible;
@@ -210,6 +228,7 @@ function DataSession.create(tOptions)
         tSession.codeColumns = tCodeColumns or {};
         tSession.selected, tSession.column, tSession.dirty = nil, 1, false;
         tSession.search, tSession.filterColumn, tSession.filterText, tSession.sortColumn = "", "", "", "";
+        tSession.additionalSort, tSession.descending = {}, false;
         tSession.refresh();
     end
 
@@ -296,9 +315,51 @@ function DataSession.create(tOptions)
             return;
         end
 
-        assert(tOptions.onSave(tSession.base) ~= false, "Saving failed.");
+        -- A temporary view (including filters) never defines which rows are saved.
+        local tRows, tOrder, tPositions, sExpectedInfo = tSession.base;
+        if (tOptions.onSortSettings) then
+            local tSettings = tOptions.onSortSettings();
+            sExpectedInfo = tSettings.original;
+            local tKeys = tSettings.keys;
+            local _, sProblem = next(DataSession.checkOrder(tSession.headers, tKeys));
+            sProblem = tSettings.problem or sProblem;
+            if (sProblem) then
+                if (tOptions.onInvalidSort) then tOptions.onInvalidSort(sProblem); end
+                error("Invalid sort order. "..sProblem, 0);
+            end
+            if (#tKeys > 0) then
+                local tIndices = {};
+                for nRow in ipairs(tRows) do tIndices[nRow] = nRow; end
+                sortRows(tIndices, tRows, tKeys);
+                for nRow, nSource in ipairs(tIndices) do
+                    if (nRow ~= nSource) then
+                        tRows, tOrder, tPositions = {}, tIndices, {};
+                        for nNew, nOld in ipairs(tOrder) do
+                            tRows[nNew], tPositions[nOld] = tSession.base[nOld], nNew;
+                        end
+                        break;
+                    end
+                end
+            end
+        end
+
+        local bSaved, tFinal = tOptions.onSave(tRows, tOrder, tPositions, sExpectedInfo);
+        assert(bSaved ~= false, "Saving failed.");
         tSession.dirty = false;
-        notify();
+        if (tOrder) then
+            -- Publish the new indices only after the writer has succeeded.
+            local tDisplay = {};
+            for nNew, nOld in ipairs(tOrder) do
+                tDisplay[nNew] = tFinal and tFinal[nNew] or tSession.final[nOld];
+            end
+            tSession.base, tSession.final = tRows, tDisplay;
+            tSession.selected = tPositions[tSession.selected];
+            tSession.previewRow = tPositions[tSession.previewRow];
+            for nLayer, nOld in ipairs(tSession.stack) do tSession.stack[nLayer] = tPositions[nOld]; end
+            tSession.refresh();
+        else
+            notify();
+        end
     end
 
     --[[!

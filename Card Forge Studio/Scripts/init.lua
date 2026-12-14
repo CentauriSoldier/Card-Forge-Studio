@@ -22,7 +22,7 @@ _pRuntime = _pRuntime:gsub("\\", "/"):gsub("/+$", "").."/";
 
 local _pScripts = _pRuntime.."Scripts/";
 local wx;
-local _dMain, _oTestTimer;
+local _dMain, _oTestTimer, _oInstance;
 
 package.path = _pScripts.."?.lua;".._pScripts.."?/init.lua;"..package.path;
 
@@ -33,6 +33,23 @@ package.path = _pScripts.."?.lua;".._pScripts.."?/init.lua;"..package.path;
 !]]
 local function initialize()
     wx = require("wx");
+
+    -- Acquire the per-user lock before loading settings, logs or the last project.
+    local sUser = wx.wxGetUserId():gsub("[^%w]", function(sChar)
+        return string.format("_%02X", string.byte(sChar));
+    end);
+    _oInstance = wx.wxSingleInstanceChecker();
+    if (not _oInstance:Create("CardForgeStudio-"..sUser, wx.wxGetHomeDir())) then
+        wx.wxMessageBox("Studio could not check for another instance. Startup was canceled.",
+            "Card Forge Studio", wx.wxOK + wx.wxICON_ERROR);
+        return false;
+    end
+    if (_oInstance:IsAnotherRunning()) then
+        if (arg[1] == "--verify" or arg[1] == "--smoke") then return false; end
+        wx.wxMessageBox("Card Forge Studio is already running.", "Card Forge Studio", wx.wxOK + wx.wxICON_INFORMATION);
+        return;
+    end
+
     require("Globals");
     local dMain = require("Windows.Main");
 
@@ -62,4 +79,5 @@ if (not _bOK) then
     require("Errors").report(_sError);
 end
 
-os.exit(_bOK and 0 or 1);
+if (_oInstance) then _oInstance:delete(); end
+os.exit(_bOK and _sError ~= false and 0 or 1);

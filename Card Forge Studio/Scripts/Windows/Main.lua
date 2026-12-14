@@ -90,8 +90,20 @@ function Main.create(tOptions)
     local dPanel = wx.wxPanel(dFrame, wx.wxID_ANY);
     local oLayout = wx.wxBoxSizer(wx.wxVERTICAL);
     local oControls = wx.wxBoxSizer(wx.wxHORIZONTAL);
-    local oFront = wx.wxButton(dPanel, wx.wxID_ANY, "Front");
-    local oBack = wx.wxButton(dPanel, wx.wxID_ANY, "Back");
+    local function previewToggle(sLabel, sHint)
+        local pIcons = assert(debug.getinfo(1, "S").source:match("^@(.+[/\\])")).."../../Images/Controls/";
+        local oBitmap = wx.wxBitmap(pIcons..sLabel:gsub(" ", "")..".png", wx.wxBITMAP_TYPE_PNG);
+        assert(oBitmap:IsOk(), "Cannot load control icon: "..sLabel);
+        local oButton = wx.wxBitmapToggleButton(dPanel, wx.wxID_ANY, oBitmap);
+        oButton:SetName(sLabel);
+        oButton:SetToolTip(sHint);
+        return oButton;
+    end
+    local oFront = previewToggle("Front", "Show the front of the card");
+    local oBack = previewToggle("Back", "Show the back of the card");
+    local oFlipHorizontal = previewToggle("Flip Horizontal", "Mirror the card preview left to right");
+    local oFlipVertical = previewToggle("Flip Vertical", "Mirror the card preview top to bottom");
+    local oFlipBoth = previewToggle("Flip Both", "Turn both preview flips on or off together");
     local dCanvas = wx.wxPanel(dPanel, wx.wxID_ANY);
     local oPreviewLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local dStack = wx.wxPanel(dPanel, wx.wxID_ANY);
@@ -114,7 +126,7 @@ function Main.create(tOptions)
     dStack:SetSizer(oStackLayout);
     dStack:Hide();
     local tState = {horizontalGuide = nil, verticalGuide = nil, overlay = true, horizontalCenter = false, verticalCenter = false, face = "front"};
-    for sKey, sSetting in pairs({backgroundColor = "ForgeBackgroundColor", canvasColor = "ForgeCanvasColor", horizontalColor = "HorizontalGuideColor", verticalColor = "VerticalGuideColor"}) do
+    for sKey, sSetting in pairs({horizontalColor = "HorizontalGuideColor", verticalColor = "VerticalGuideColor"}) do
         local sColor = INIFile.GetValue(FS.AppCFG, "Settings", sSetting);
         if (sColor:match("^#%x%x%x%x%x%x$")) then tState[sKey] = sColor; end
     end
@@ -147,19 +159,29 @@ function Main.create(tOptions)
     !]]
     tDataSession.options.getCardSetName = function() return bDataLoaded and sActiveCardSetName or ""; end
     ProcSys.BindSession(tDataSession);
+    tDataSession.options.onInvalidSort = function(sProblem)
+        wx.wxMessageBox(sProblem.."\n\nNo cards were saved. Correct the order, then save again.",
+            "Invalid Sort Order", wx.wxOK + wx.wxICON_WARNING, dFrame);
+        require("Windows.DataGrid").showOrder(dFrame, tDataSession);
+    end;
 
-    oBack:Enable(true);
+    local function syncFace()
+        oFront:SetValue(tState.face == "front");
+        oBack:SetValue(tState.face == "back");
+    end
+    syncFace();
     oControls:Add(oFront, 0, wx.wxALL, 4);
     oControls:Add(oBack, 0, wx.wxALL, 4);
     oControls:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT + wx.wxRIGHT, 8);
-    local oGuides = wx.wxButton(dPanel, wx.wxID_ANY, "Options");
-    oControls:Add(oGuides, 0, wx.wxALL, 4);
+    oControls:Add(oFlipHorizontal, 0, wx.wxALL, 4);
+    oControls:Add(oFlipVertical, 0, wx.wxALL, 4);
+    oControls:Add(oFlipBoth, 0, wx.wxALL, 4);
     local bPrintOverlay = false;
     local sPrintStatus = "";
     local sMainStatus = "Welcome";
     local tPrintCategories, tPrintErrors = PrintOverlays.load();
     local tPrintProfile;
-    local sPrintSection, sMissingPrintProfile;
+    local sMissingPrintProfile;
     local dCoordinates = wx.wxPanel(dPanel, wx.wxID_ANY);
     local oCoordinateLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oCoordinates = wx.wxStaticText(dCoordinates, wx.wxID_ANY, "-, -", wx.wxDefaultPosition, wx.wxSize(96, -1), wx.wxALIGN_RIGHT + wx.wxST_NO_AUTORESIZE);
@@ -177,7 +199,7 @@ function Main.create(tOptions)
     local function positionCoordinates()
         local nWidth = dCoordinates:GetSize():GetWidth();
         local nX = math.floor((dPanel:GetClientSize():GetWidth() - nWidth) / 2);
-        local nY = nX < oGuides:GetPosition():GetX() + oGuides:GetSize():GetWidth() + 4 and 36 or 4;
+        local nY = nX < oFlipBoth:GetPosition():GetX() + oFlipBoth:GetSize():GetWidth() + 4 and 36 or 4;
         if (oControls:GetMinSize():GetHeight() ~= nY + 28) then
             oControls:SetMinSize(wx.wxSize(-1, nY + 28)); dPanel:Layout();
         end
@@ -245,7 +267,7 @@ function Main.create(tOptions)
     @vis private
     !]]
     local function refreshPrintOverlay()
-        local sStatus = "Select a print profile in Options > Forge.";
+        local sStatus = "Select a print profile in Options > Card Set > Print Profile.";
         if (sMissingPrintProfile) then
             sStatus = "Saved overlay unavailable; select another.";
         elseif (tPrintProfile) then
@@ -260,20 +282,10 @@ function Main.create(tOptions)
         dCanvas:Refresh(false);
     end
 
-    local function savePrintOverlay()
-        if (sPrintSection) then
-            INIFile.SetValue(FS.AppCFG, sPrintSection, "Profile", tPrintProfile and tPrintProfile.ID or "");
-            INIFile.SetValue(FS.AppCFG, sPrintSection, "Enabled", bPrintOverlay and "1" or "0");
-        end
-        refreshPrintOverlay();
-    end
-
     local function restorePrintOverlay(oCardSet)
-        sPrintSection = "PrintOverlay:"..oCardSet.GetGameUUID()..":"..oCardSet.GetUUID();
-        local sProfile = INIFile.GetValue(FS.AppCFG, sPrintSection, "Profile");
+        local sProfile;
+        sProfile, bPrintOverlay, tState.printOpacity, tState.printMeasurements, tState.printUnits, tState.printLayers = FS.CardSet.GetPrintOverlay(FS.CardSet.Info, oCardSet);
         tPrintProfile, sMissingPrintProfile = nil, nil;
-        bPrintOverlay = INIFile.GetValue(FS.AppCFG, sPrintSection, "Enabled") == "1";
-        tState.printOpacity = math.max(0, math.min(100, tonumber(INIFile.GetValue(FS.AppCFG, sPrintSection, "Opacity")) or 100));
         for _, tCategory in ipairs(tPrintCategories) do
             for _, tProfile in ipairs(tCategory.Profiles) do
                 if (tProfile.ID == sProfile) then
@@ -287,24 +299,6 @@ function Main.create(tOptions)
 
     if (#tPrintErrors > 0) then reportError(table.concat(tPrintErrors, "\n")); end
 
-    oGuides:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
-        require("Windows.Options").show(dFrame, {
-            printOpacityChanged = function(nOpacity) tState.printOpacity = nOpacity; dCanvas:Refresh(false); end,
-            category = "Forge", state = tState,
-            game = CFS.Game.GetActive(), cardSet = ProcSys.GetActiveCardSet(),
-            --[[!
-            @fqxn CFS.Windows.Main.Private.Functions.changed
-            @desc Refreshes relevant preview or loading preferences after accepted option changes.
-            @vis private
-            !]]
-            changed = function()
-                if (bDataLoaded) then restorePrintOverlay(ProcSys.GetActiveCardSet()); end
-                if (Forge) then Forge.RequestCardRedraw(); end
-                dCanvas:Refresh(false);
-            end,
-        });
-    end));
-
     --[[!
     @fqxn CFS.Windows.Main.Private.Functions.resizeCanvas
     @desc Computes preview scale and placement from current canvas and card dimensions.
@@ -317,13 +311,24 @@ function Main.create(tOptions)
         tView.height = math.max(1, math.floor(nCardHeight * nScale));
         tView.x = math.floor((oSize:GetWidth() - tView.width) / 2);
         tView.y = math.floor((oSize:GetHeight() - tView.height) / 2);
-        if (oPreview and oPreview:GetWidth() == tView.width and oPreview:GetHeight() == tView.height) then
+        local bHorizontal, bVertical = oFlipHorizontal:GetValue(), oFlipVertical:GetValue();
+        local bExact = oPreview and oPreview:GetWidth() == tView.width and oPreview:GetHeight() == tView.height;
+        if (bExact and not bHorizontal and not bVertical) then
             oScaled = oPreview;
-        elseif (oPreview and tView.width <= nCardWidth and tView.height <= nCardHeight) then
+        elseif (oPreview and (bExact or (tView.width <= nCardWidth and tView.height <= nCardHeight))) then
+            -- Mirror a display copy before painting any print overlay, measurements or guides.
             local oImage = oPreview:ConvertToImage();
-            local oSmall = oImage:Scale(tView.width, tView.height, wx.wxIMAGE_QUALITY_HIGH);
-            oScaled = wx.wxBitmap(oSmall);
-            oSmall:delete();
+            if (not bExact) then
+                local oSmall = oImage:Scale(tView.width, tView.height, wx.wxIMAGE_QUALITY_HIGH);
+                oImage:delete();
+                oImage = oSmall;
+            end
+            if (bHorizontal or bVertical) then
+                local oFlipped = bHorizontal and bVertical and oImage:Rotate180() or oImage:Mirror(bHorizontal);
+                oImage:delete();
+                oImage = oFlipped;
+            end
+            oScaled = wx.wxBitmap(oImage);
             oImage:delete();
         else
             --The render timer will supply the enlarged bitmap at the new dimensions.
@@ -444,7 +449,10 @@ function Main.create(tOptions)
         if (oScaled) then
             oDC:DrawBitmap(oScaled, tView.x, tView.y, true);
             if (bPrintOverlay and PrintOverlays.matches(tPrintProfile, nCardWidth, nCardHeight)) then
-                Forge.DrawOverlay(oDC, tPrintProfile, tView, nCardWidth, nCardHeight, tState.printOpacity);
+                Forge.DrawOverlay(oDC, tPrintProfile, tView, nCardWidth, nCardHeight, tState.printOpacity, tState.printLayers);
+                if (tState.printMeasurements and tState.printOpacity > 0) then
+                    require("Windows.PrintPreview").drawMeasurements(oDC, tPrintProfile, tView, dCanvas:GetFont(), tState.printUnits, tState.printLayers);
+                end
             end
         end
 
@@ -581,6 +589,8 @@ function Main.create(tOptions)
     @vis private
     !]]
     local function selectFace(sFace)
+        syncFace();
+        if (tState.face == sFace) then return; end
         if (type(tOptions.onFaceChanged) == "function") then
             tOptions.onFaceChanged(sFace);
             tState.face = sFace;
@@ -588,10 +598,26 @@ function Main.create(tOptions)
             Forge.SetFace(sFace);
             tState.face = sFace;
         end
+        syncFace();
     end
 
-    oFront:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function() selectFace("front"); end));
-    oBack:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function() selectFace("back"); end));
+    oFront:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, protect(function() selectFace("front"); end));
+    oBack:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, protect(function() selectFace("back"); end));
+    -- wx already sends the second press. Consume the double-click so only release toggles the button.
+    for _, oFlip in ipairs({oFlipHorizontal, oFlipVertical, oFlipBoth}) do
+        oFlip:Connect(wx.wxEVT_LEFT_DCLICK, function() end);
+    end
+    local function syncFlips()
+        oFlipBoth:SetValue(oFlipHorizontal:GetValue() and oFlipVertical:GetValue());
+        resizeCanvas();
+    end
+    oFlipHorizontal:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, protect(syncFlips));
+    oFlipVertical:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, protect(syncFlips));
+    oFlipBoth:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, protect(function()
+        oFlipHorizontal:SetValue(oFlipBoth:GetValue());
+        oFlipVertical:SetValue(oFlipBoth:GetValue());
+        resizeCanvas();
+    end));
     dCanvas:Connect(wx.wxEVT_KEY_DOWN, protect(function(oEvent)
         local nKey = oEvent:GetKeyCode();
 
@@ -606,8 +632,9 @@ function Main.create(tOptions)
 
     dFrame:Connect(wx.wxEVT_CHAR_HOOK, protect(function(oEvent)
         if (bDataLoaded and CFS.Keybinds.Matches("Forge", "PrintOverlay", oEvent)) then
-            bPrintOverlay = not bPrintOverlay;
-            savePrintOverlay();
+            local oCardSet = ProcSys.GetActiveCardSet();
+            require("Windows.Options").togglePrintOverlay(oCardSet);
+            restorePrintOverlay(oCardSet);
         else oEvent:Skip(); end
     end));
 
@@ -721,7 +748,9 @@ function Main.create(tOptions)
     !]]
     local function saveCardSet()
         tDataSession.save();
+        if (tDataSession.dirty) then return false; end
         fSetMainStatus("Card set saved.");
+        return true;
     end
 
     --[[!
@@ -737,9 +766,7 @@ function Main.create(tOptions)
         local nAnswer = wx.wxMessageBox("You have unsaved card-set changes. Save them now?", APP_NAME, wx.wxYES_NO + wx.wxCANCEL + wx.wxICON_QUESTION, dFrame);
 
         if (nAnswer == wx.wxYES) then
-            saveCardSet();
-
-            return true;
+            return saveCardSet();
         end
 
         return nAnswer == wx.wxNO;
@@ -830,7 +857,9 @@ function Main.create(tOptions)
             dFrame:GetStatusBar():Update();
         end);
         nCardWidth, nCardHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
+        tState.backgroundColor = FS.CardSet.GetBackgroundColor(FS.CardSet.Info, "ForgeBackgroundColor");
         tState.face = "front";
+        syncFace();
         restorePrintOverlay(oCardSet);
         bDataLoaded = true;
         sActiveCardSetName = oCardSet.GetName();
@@ -870,9 +899,10 @@ function Main.create(tOptions)
         sActiveCardSetName = oCardSet.GetName();
         tDataSession.refresh();
         nCardWidth, nCardHeight = oCardSet.GetCardWidth(), oCardSet.GetCardHeight();
+        tState.backgroundColor = FS.CardSet.GetBackgroundColor(FS.CardSet.Info, "ForgeBackgroundColor");
         resizeCanvas();
         Forge.SetFace(tState.face);
-        refreshPrintOverlay();
+        restorePrintOverlay(oCardSet);
         fSetMainStatus("Card set: "..oCardSet.GetName().." - "..#tDataSession.base.." rows");
     end
 
@@ -936,7 +966,6 @@ function Main.create(tOptions)
         local oGame = CFS.Game.GetActive();
 
         require("Windows.Options").show(dFrame, {
-            printOpacityChanged = function(nOpacity) tState.printOpacity = nOpacity; dCanvas:Refresh(false); end,
             category = sCategory,
             game = oGame, cardSet = ProcSys.GetActiveCardSet(), state = tState,
             --[[!
@@ -973,6 +1002,7 @@ function Main.create(tOptions)
         ProcSys.CloseCardSet();
         bDataLoaded, sActiveCardSetName = false, "";
         tState.face = "front";
+        syncFace();
         if (dBaseWindow) then dBaseWindow.frame:Hide(); end
         if (dFinalWindow) then dFinalWindow.frame:Hide(); end
         showPage("Welcome");
@@ -997,6 +1027,7 @@ function Main.create(tOptions)
         CFS.Game.Deactivate();
         bDataLoaded, sActiveCardSetName = false, "";
         tState.face = "front";
+        syncFace();
         if (dBaseWindow) then dBaseWindow.frame:Hide(); end
         if (dFinalWindow) then dFinalWindow.frame:Hide(); end
         showPage("Welcome");
@@ -1169,7 +1200,7 @@ function Main.create(tOptions)
         assert(bDataLoaded, "Load a card set first.");
         assert(wx.wxFileExists(FS.CardSet.Data), "The card set CSV file is unavailable.");
         assert(wx.wxLaunchDefaultApplication(FS.CardSet.Data), "Could not open the card set CSV with the operating system's default application.");
-    end}, {false}, {"Info...", function() info("Card Set"); end}, {"Edit Source...", function()
+    end}, {false}, {"Settings...", function() info("Card Set"); end}, {"Edit Source...", function()
         assert(bDataLoaded, "Load a card set first.");
         if (dSourceWindow) then dSourceWindow.show(); return; end
         dSourceWindow = require("Windows.CardSetEditor").create(dFrame, {
@@ -1203,7 +1234,6 @@ function Main.create(tOptions)
     local function openOptions(sCategory)
         local oGame = CFS.Game.GetActive();
         require("Windows.Options").show(dFrame, {
-            printOpacityChanged = function(nOpacity) tState.printOpacity = nOpacity; dCanvas:Refresh(false); end,
             game = oGame, cardSet = ProcSys.GetActiveCardSet(), state = tState, category = type(sCategory) == "string" and sCategory or nil,
             --[[!
             @fqxn CFS.Windows.Main.Private.Functions.changed3
@@ -1336,7 +1366,7 @@ function Main.create(tOptions)
             local bAvailable = type(tMenuItem.action) == "function";
 
             if (sPath == "Card Set:Load" or sPath == "Game:Docs" or sPath == "Game:Rebuild Docs" or sPath == "Game:Style Editor" or sPath == "Game:Wiki" or sPath == "Game:Manual Editor") then bAvailable = not not CFS.Game.GetActive(); end
-            if (sPath == "Card Set:Info..." or sPath == "Card Set:Edit Source...") then bAvailable = bDataLoaded; end
+            if (sPath == "Card Set:Settings..." or sPath == "Card Set:Edit Source...") then bAvailable = bDataLoaded; end
             if (sPath == "Card Set:New") then bAvailable = not not CFS.Game.GetActive(); end
             if (sPath == "Game:Info..." or sPath == "Game:Browse" or sPath == "Game:Edit Source...") then bAvailable = not not CFS.Game.GetActive(); end
             if (sPath == "Card Set:Browse" or sPath == "Card Set:Open CSV") then bAvailable = bDataLoaded; end
@@ -1480,7 +1510,7 @@ function Main.create(tOptions)
     return {frame = dFrame, canvas = dCanvas, stackPanel = dStack, stackList = oStackList, stackActions = tStackActions, state = tState, view = tView, menus = tMenus,
         applyClick = applyClick, resize = resizeCanvas, copyText = copyText,
         showPage = showPage, getPage = function() return sPage; end, menuItems = tMenuItems,
-        coordinatePanel = dCoordinates, coordinateDivider = oCoordinateDivider, guides = oGuides, coordinates = oCoordinates, negativeCoordinates = oNegativeCoordinates, dataSession = tDataSession, loadCardSet = loadCardSet};
+        coordinatePanel = dCoordinates, coordinateDivider = oCoordinateDivider, front = oFront, back = oBack, flipHorizontal = oFlipHorizontal, flipVertical = oFlipVertical, flipBoth = oFlipBoth, coordinates = oCoordinates, negativeCoordinates = oNegativeCoordinates, dataSession = tDataSession, loadCardSet = loadCardSet};
 end
 
 if (... == nil) then

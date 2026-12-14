@@ -91,9 +91,10 @@ function Common.model(tFiles)
     --[[!
     @fqxn CFS.Windows.Editors.Common.Model.save
     @desc Checks syntax and external changes, stages modified files with recovery copies, and restores attempted replacements on failure.
+    @param function|nil fBeforeReplace Publishes the verified card recovery record before either replacement.
     @vis public
     !]]
-    function tModel.save()
+    function tModel.save(fBeforeReplace)
         local bValid, sError = tModel.check(); assert(bValid, sError);
         local tPending = {};
         local bOK, sFailure = xpcall(function()
@@ -107,10 +108,13 @@ function Common.model(tFiles)
                     local bWrite, sWriteError = hFile:write(tFile.text);
                     local bClose, sCloseError = hFile:close();
                     assert(bWrite, sWriteError); assert(bClose, sCloseError);
+                    assert(read(tSave.stage) == tFile.text, "Incomplete staged write for "..tFile.name..".");
                     tSave.recovery = temporary(tFile.path, ".source-recovery-");
                     assert(wx.wxCopyFile(tFile.path, tSave.recovery, true), "Could not preserve "..tFile.name..".");
+                    assert(read(tSave.recovery) == tFile.original, "Incomplete recovery copy for "..tFile.name..".");
                 end
             end
+            if (fBeforeReplace) then fBeforeReplace(); end
             for _, tSave in ipairs(tPending) do
                 assert(read(tSave.file.path) == tSave.file.original, tSave.file.name.." changed while saving.");
             end
@@ -123,8 +127,18 @@ function Common.model(tFiles)
         local tRecoveryErrors = {};
         if (not bOK) then
             for _, tSave in ipairs(tPending) do
-                if (tSave.attempted and tSave.recovery) then
-                    if (not wx.wxCopyFile(tSave.recovery, tSave.file.path, true)) then
+                if (tSave.attempted and tSave.recovery and (not fBeforeReplace or tSave.replaced)) then
+                    local bRestored = pcall(function()
+                        assert(read(tSave.recovery) == tSave.file.original);
+                        if (fBeforeReplace) then
+                            assert(read(tSave.file.path) == tSave.file.text);
+                            assert(wx.wxRenameFile(tSave.recovery, tSave.file.path, true));
+                        else
+                            assert(wx.wxCopyFile(tSave.recovery, tSave.file.path, true));
+                        end
+                        assert(read(tSave.file.path) == tSave.file.original);
+                    end);
+                    if (not bRestored) then
                         tSave.retain = true;
                         tRecoveryErrors[#tRecoveryErrors + 1] = "Original retained at "..tSave.recovery;
                     end
@@ -159,6 +173,7 @@ function Common.model(tFiles)
             local bWritten, sWriteError = hFile:write(tFile.text);
             local bClosed, sCloseError = hFile:close();
             assert(bWritten, sWriteError); assert(bClosed, sCloseError);
+            assert(read(pStage) == tFile.text, "Incomplete staged restore for "..tFile.name..".");
             assert(wx.wxRenameFile(pStage, tFile.path, false), "Could not restore "..tFile.name..". The destination was not overwritten.");
         end);
         if (not bOK) then

@@ -100,4 +100,58 @@ function PrintOverlays.matches(tProfile, nWidth, nHeight)
     return tProfile ~= nil and tProfile.Image.Width == nWidth and tProfile.Image.Height == nHeight;
 end
 
+--[[!
+@fqxn CFS.Modules.PrintOverlays.Functions.measure
+@desc Return horizontal and vertical extents in upload pixels. Measure cubic curves at their extrema, since their control points can lie outside the cut.
+@param table tProfile Validated print profile.
+@return table tAxes Upload, cut, safe and edge spans on each axis.
+!]]
+function PrintOverlays.measure(tProfile)
+    local function bounds(tCommands, nAxis)
+        local nLow, nHigh, nLast = math.huge, -math.huge, 0;
+        local function include(nValue)
+            nLow, nHigh = math.min(nLow, nValue), math.max(nHigh, nValue);
+        end
+        for _, tCommand in ipairs(tCommands) do
+            local sOp, nValue = tCommand[1], tCommand[nAxis + 1];
+            if (sOp == "R" or sOp == "E") then
+                include(nValue);
+                include(nValue + tCommand[nAxis + 3]);
+            elseif (sOp == "C") then
+                local nNext, nEnd = tCommand[nAxis + 3], tCommand[nAxis + 5];
+                local nA = nEnd - 3 * nNext + 3 * nValue - nLast;
+                local nB = 2 * (nLast - 2 * nValue + nNext);
+                local nC = nValue - nLast;
+                local function extremum(nT)
+                    if (nT > 0 and nT < 1) then
+                        local nU = 1 - nT;
+                        include(nU^3 * nLast + 3 * nU^2 * nT * nValue + 3 * nU * nT^2 * nNext + nT^3 * nEnd);
+                    end
+                end
+                local nDelta = nB * nB - 4 * nA * nC;
+                if (math.abs(nA) < 1e-12) then
+                    if (nB ~= 0) then extremum(-nC / nB); end
+                elseif (nDelta >= 0) then
+                    extremum((-nB + math.sqrt(nDelta)) / (2 * nA));
+                    extremum((-nB - math.sqrt(nDelta)) / (2 * nA));
+                end
+                nLast = nEnd;
+                include(nEnd);
+            elseif (sOp ~= "Z") then
+                nLast = nValue;
+                include(nLast);
+            end
+        end
+        return nLow, nHigh;
+    end
+    local tAxes = {};
+    for nAxis, nSize in ipairs({tProfile.Image.Width, tProfile.Image.Height}) do
+        local nCut, nCutEnd = bounds(tProfile.Trim, nAxis);
+        local nSafe, nSafeEnd = bounds(tProfile.Safe, nAxis);
+        tAxes[nAxis] = {{0, nSize}, {nCut, nCutEnd}, {nSafe, nSafeEnd},
+            {0, nCut}, {nCutEnd, nSize}, {nCut, nSafe}, {nSafeEnd, nCutEnd}};
+    end
+    return tAxes;
+end
+
 return PrintOverlays;

@@ -873,9 +873,11 @@ end
 @param number nWidth Native card width.
 @param number nHeight Native card height.
 @param number nOpacity Preview opacity from 0 to 100; 100 preserves the original appearance.
+@param table|nil tLayers Optional Cut, Bleed and Safe visibility flags. Omission draws the full profile.
 @ret boolean bDrawn False when image dimensions do not match.
 !]]
-function Forge.DrawOverlay(oDC, tProfile, tView, nWidth, nHeight, nOpacity)
+function Forge.DrawOverlay(oDC, tProfile, tView, nWidth, nHeight, nOpacity, tLayers)
+    tLayers = tLayers or {Cut = true, Bleed = true, Safe = true};
     nOpacity = math.max(0, math.min(100, nOpacity or 100)) / 100;
     if (nOpacity == 0) then return true; end
     if (not require("PrintOverlays").matches(tProfile, nWidth, nHeight)) then return false; end
@@ -910,12 +912,19 @@ function Forge.DrawOverlay(oDC, tProfile, tView, nWidth, nHeight, nOpacity)
             tResources[#tResources + 1] = oBrush;
             oGC:SetBrush(oBrush);
         end
-        brush(235, 55, 65, 75);
-        oGC:FillPath(oBleed, wx.wxODDEVEN_RULE);
-        brush(255, 185, 30, 65);
-        oGC:FillPath(oMargin, wx.wxODDEVEN_RULE);
+        if (tLayers.Bleed) then
+            brush(235, 55, 65, 75);
+            oGC:FillPath(oBleed, wx.wxODDEVEN_RULE);
+        end
+        if (tLayers.Safe) then
+            brush(255, 185, 30, 65);
+            oGC:FillPath(oMargin, wx.wxODDEVEN_RULE);
+        end
         local nPenWidth = math.max(nWidth / tView.width, nHeight / tView.height);
-        for _, tLine in ipairs({{oTrim, 235, 55, 65}, {oSafe, 20, 175, 235}}) do
+        local tLines = {};
+        if (tLayers.Cut) then tLines[#tLines + 1] = {oTrim, 235, 55, 65}; end
+        if (tLayers.Safe) then tLines[#tLines + 1] = {oSafe, 20, 175, 235}; end
+        for _, tLine in ipairs(tLines) do
             local oPen = wx.wxPen(wx.wxColour(tLine[2], tLine[3], tLine[4], math.floor(220 * nOpacity + 0.5)), 1, wx.wxPENSTYLE_SOLID);
             tResources[#tResources + 1] = oPen;
             -- wxPen widths are integers; retain a visible line at reduced preview scales.
@@ -1084,6 +1093,18 @@ function Forge.GetBitmap()
 end
 
 --[[!
+@fqxn CFS.Modules.Forge.Private.Functions.clearCardCanvas
+@desc Clears the preview or PNG surface to the configured Card Canvas color before drawing the card.
+@param wxMemoryDC oDC Device context with the card bitmap selected.
+@vis private
+!]]
+local function clearCardCanvas(oDC)
+    local sCanvasColor = FS.CardSet and FS.CardSet.GetBackgroundColor(FS.CardSet.Info, "ForgeCanvasColor") or "#FFFFFF";
+    oDC:SetBackground(wx.wxBrush(wx.wxColour(sCanvasColor)));
+    oDC:Clear();
+end
+
+--[[!
 @fqxn CFS.Modules.Forge.Functions.OnTimer
 @pulsarlua function Forge.OnTimer(tView)
 @param table tView Optional fitted preview dimensions. Smaller views retain native rendering for downsampling.
@@ -1108,12 +1129,7 @@ function Forge.OnTimer(tView)
             local oBitmap = wx.wxBitmap(nWidth, nHeight, 32);
             oDC = wx.wxMemoryDC();
             oDC:SelectObject(oBitmap);
-            -- Card Canvas is a preview-only clear color; export retains its own background.
-            local sCanvasColor = INIFile.GetValue(FS.AppCFG, "Settings", "ForgeCanvasColor");
-
-            if (not sCanvasColor:match("^#%x%x%x%x%x%x$")) then sCanvasColor = "#FFFFFF"; end
-            oDC:SetBackground(wx.wxBrush(wx.wxColour(sCanvasColor)));
-            oDC:Clear();
+            clearCardCanvas(oDC);
             oGC = assert(wx.wxGraphicsContext.Create(oDC), "Could not create WX graphics context.");
             --Keep card coordinates fixed while drawing enlarged artwork at display resolution.
             if (nWidth ~= _nWidth or nHeight ~= _nHeight) then
@@ -1171,7 +1187,9 @@ function Forge.ExportPNG(sFace, pFile, nPercent)
     _bDrawBusy = true;
     local bOK, sError = xpcall(function()
         local oBitmap = wx.wxBitmap(nWidth, nHeight, 32);
-        oDC = wx.wxMemoryDC(); oDC:SelectObject(oBitmap); oDC:SetBackground(wx.wxWHITE_BRUSH); oDC:Clear();
+        oDC = wx.wxMemoryDC();
+        oDC:SelectObject(oBitmap);
+        clearCardCanvas(oDC);
         oGC = assert(wx.wxGraphicsContext.Create(oDC), "Could not create export graphics context.");
         oGC:Scale(nWidth / _nWidth, nHeight / _nHeight);
         _D, _Object, _InternalDC = drawingContext(oGC, oDC), "Card", oDC;

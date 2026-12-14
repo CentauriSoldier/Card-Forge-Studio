@@ -3,7 +3,7 @@
 @desc
 <section aria-label="Options overview">
 <div style="padding:1.6rem;border:1px solid var(--border);border-radius:16px;background:linear-gradient(135deg,var(--surface-raised),var(--surface));margin-bottom:1.5rem"><p style="margin:0;color:var(--accent);font-weight:700;letter-spacing:.08em">CARD FORGE STUDIO · OVERVIEW</p><h2 style="margin:.5rem 0">Options</h2><p style="font-size:1.15rem;margin:0">Options puts application preferences and project information in one place.</p></div>
-<h3>How it fits into your work</h3><p>Choose sections for windows, Forge, grids, game information, and card-set information. Forge contains background, guide, and preview controls.</p>
+<h3>How it fits into your work</h3><p>Choose sections for windows, Forge, grids, game information, and card-set information. Card Set contains the Background and Print Profile tabs. Forge contains guide and preview controls.</p>
 <h3>Explore the connected parts</h3><p>These topics explain the nearby pieces of the workflow. Follow a card to see the part it plays.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem;margin:1rem 0">
 <article style="padding:1.2rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-raised);min-width:0"><h3 style="margin:0 0 .6rem;color:var(--accent)"><a href="#CFS.Modules.Forge">Forge</a></h3><p style="margin:0">Forge is the visual workbench that turns selected card data and drawing instructions into artwork.</p></article>
 <article style="padding:1.2rem;border:1px solid var(--border);border-radius:14px;background:var(--surface-raised);min-width:0"><h3 style="margin:0 0 .6rem;color:var(--accent)"><a href="#CFS.Windows.GridStyle">GridStyle</a></h3><p style="margin:0">GridStyle keeps row stripes, text, and index colors consistent between data windows.</p></article>
@@ -20,6 +20,7 @@ local wx = require("wx");
 local GridStyle = require("Windows.GridStyle");
 local WindowState = require("Windows.WindowState");
 local Options = {};
+WindowState.register("Options", {savePosition = true, saveSize = true, saveVisible = false});
 
 --[[!
 @fqxn CFS.Windows.Options.Private.Functions.center
@@ -83,6 +84,23 @@ local function metadata(sText, tValues)
     if (not bFound) then tLines[#tLines + 1] = "[SETTINGS]"; end
     missing();
     return table.concat(tLines, sNewline)..(sText:sub(-1) == "\n" and sNewline or "");
+end
+
+--[[!
+@fqxn CFS.Windows.Options.Functions.togglePrintOverlay
+@desc Persist the active set's shortcut toggle through the same guarded metadata writer as Apply.
+@param CardSet oCardSet Active card set.
+!]]
+function Options.togglePrintOverlay(oCardSet)
+    local pInfo = FS.CardSet.GetInfoINIPath(oCardSet.GetGameUUID(), oCardSet.GetUUID());
+    assert(pInfo and pInfo == FS.CardSet.Info, "The active card set changed.");
+    local tModel = require("Windows.Editors.Common").model({{name = "Card Set", path = pInfo, kind = "ini"}});
+    local sProfile, bEnabled, nOpacity = FS.CardSet.GetPrintOverlay(pInfo, oCardSet);
+    tModel.files[1].text = metadata(tModel.files[1].original, {
+        {"PrintOverlayProfile", sProfile}, {"PrintOverlayEnabled", bEnabled and "0" or "1"},
+        {"PrintOverlayOpacity", tostring(nOpacity)},
+    });
+    tModel.save();
 end
 
 --[[!
@@ -173,31 +191,21 @@ function Options.create(dParent, tContext)
     oWarning:Wrap(490); oPage:Add(oWarning, 0, wx.wxBOTTOM, 12);
     dPage, oPage = page("Windows", "Control how visible application windows come forward.");
     tControls.raise = check(dPage, oPage, "Bring other visible app windows forward when selecting an app window", WindowState.getRaiseTogether());
-    dPage, oPage = page("Forge", "Preview colors and guide controls. These colors do not change exported cards.");
+    dPage, oPage = page("Forge", "Adjust guides, preview controls and text caching.");
     local oForgeBook = wx.wxNotebook(dPage, wx.wxID_ANY);
-    local dBackground = wx.wxPanel(oForgeBook, wx.wxID_ANY);
-    local oBackground = wx.wxBoxSizer(wx.wxVERTICAL);
     local dGuides = wx.wxScrolledWindow(oForgeBook, wx.wxID_ANY);
     local oGuides = wx.wxBoxSizer(wx.wxVERTICAL);
-    local tForgeColors = {
+    local tCardColors = {
         {key = "backgroundColor", setting = "ForgeBackgroundColor", label = "Surrounding Background", default = "#232323"},
         {key = "canvasColor", setting = "ForgeCanvasColor", label = "Card Canvas", default = "#FFFFFF"},
     };
-    local tLines = {
+    local tForgeColors = {
         {key = "horizontalColor", setting = "HorizontalGuideColor", label = "Horizontal guide", default = "#00DCFF"},
         {key = "verticalColor", setting = "VerticalGuideColor", label = "Vertical guide", default = "#00DCFF"},
         {key = "horizontalCenterColor", setting = "HorizontalCenterColor", label = "Horizontal centerline", default = "#FFC800"},
         {key = "verticalCenterColor", setting = "VerticalCenterColor", label = "Vertical centerline", default = "#FFC800"},
     };
-    for _, tLine in ipairs(tLines) do
-        tForgeColors[#tForgeColors + 1] = tLine;
-    end
-
-    for nIndex, tColor in ipairs(tForgeColors) do
-        local dTarget = nIndex <= 2 and dBackground or dGuides;
-        local oTarget = nIndex <= 2 and oBackground or oGuides;
-        local sSaved = INIFile.GetValue(FS.AppCFG, "Settings", tColor.setting);
-        local sColor = sSaved:match("^#%x%x%x%x%x%x$") and sSaved or tColor.default;
+    local function colorPicker(dTarget, oTarget, tColor, sColor)
         local oRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
         local oPicker = wx.wxColourPickerCtrl(dTarget, wx.wxID_ANY, wx.wxColour(sColor));
 
@@ -205,6 +213,10 @@ function Options.create(dParent, tContext)
         oRow:Add(wx.wxStaticText(dTarget, wx.wxID_ANY, tColor.label), 1, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 16);
         oRow:Add(oPicker, 0);
         oTarget:Add(oRow, 0, wx.wxEXPAND + wx.wxALL, 12);
+    end
+    for _, tColor in ipairs(tForgeColors) do
+        local sSaved = INIFile.GetValue(FS.AppCFG, "Settings", tColor.setting);
+        colorPicker(dGuides, oGuides, tColor, sSaved:match("^#%x%x%x%x%x%x$") and sSaved or tColor.default);
     end
     local sHelp = "Guides mark a position on the card; centerlines mark its midpoint.\nThe Utility Overlay option shows or hides all lines.\n\n";
     for _, tBinding in ipairs(CFS.Keybinds.Entries("Forge Guides")) do
@@ -215,10 +227,8 @@ function Options.create(dParent, tContext)
 
     oHelp:Wrap(450);
     oGuides:Add(oHelp, 0, wx.wxEXPAND + wx.wxALL, 12);
-    dBackground:SetSizer(oBackground);
     dGuides:SetSizer(oGuides);
     dGuides:SetScrollRate(0, 10);
-    oForgeBook:AddPage(dBackground, "Background");
     oForgeBook:AddPage(dGuides, "Guides");
     local dPreview = wx.wxPanel(oForgeBook, wx.wxID_ANY);
     local oPreview = wx.wxBoxSizer(wx.wxVERTICAL);
@@ -267,80 +277,153 @@ function Options.create(dParent, tContext)
     oForgeBook:AddPage(dTextCache, "Text Cache");
     oPage:Add(oForgeBook, 1, wx.wxEXPAND);
 
-    -- Print profiles retain their per-card-set persistence; only the controls move.
-    local dPrint = wx.wxPanel(oForgeBook, wx.wxID_ANY);
-    local oPrintLayout = wx.wxBoxSizer(wx.wxVERTICAL);
-    local oPrintLists = wx.wxBoxSizer(wx.wxHORIZONTAL);
-    local tPrintCategories, tPrintErrors = require("PrintOverlays").load();
-    local tCategoryNames = {};
-    for _, tCategory in ipairs(tPrintCategories) do tCategoryNames[#tCategoryNames + 1] = tCategory.Name; end
-    local oPrintCategory = wx.wxListBox(dPrint, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tCategoryNames);
-    local oPrintProfile = wx.wxListBox(dPrint, wx.wxID_ANY);
-    local oPrintEnabled = wx.wxCheckBox(dPrint, wx.wxID_ANY, "Show Print Overlay");
-    local sPrintSection, sPrintProfile = nil, "";
-    if (tContext.cardSet and type(tContext.cardSet) ~= "boolean") then
-        sPrintSection = "PrintOverlay:"..tContext.cardSet.GetGameUUID()..":"..tContext.cardSet.GetUUID();
-        sPrintProfile = INIFile.GetValue(FS.AppCFG, sPrintSection, "Profile");
-        oPrintEnabled:SetValue(INIFile.GetValue(FS.AppCFG, sPrintSection, "Enabled") == "1");
-    end
-    local nPrintOpacity = sPrintSection and tonumber(INIFile.GetValue(FS.AppCFG, sPrintSection, "Opacity")) or 100;
-    nPrintOpacity = math.max(0, math.min(100, nPrintOpacity or 100));
-    local oPrintOpacityLabel = wx.wxStaticText(dPrint, wx.wxID_ANY, "Overlay opacity: "..nPrintOpacity.."%");
-    local oPrintOpacity = wx.wxSlider(dPrint, wx.wxID_ANY, nPrintOpacity, 0, 100);
-    oPrintOpacity:SetName("Print profile overlay opacity");
-    oPrintOpacity:SetToolTip("Preview only. 100% preserves the original profile appearance; 0% hides its fills and outlines.");
-    --[[!
-    @fqxn CFS.Windows.Options.Private.Functions.previewPrintOpacity
-    @desc Updates only the live print-profile overlay. Apply persists the value; closing without Apply restores the last committed value. Default 100 preserves the existing overlay appearance.
-    !]]
-    oPrintOpacity:Connect(wx.wxEVT_COMMAND_SLIDER_UPDATED, function()
-        local nOpacity = oPrintOpacity:GetValue();
-        oPrintOpacityLabel:SetLabel("Overlay opacity: "..nOpacity.."%");
-        if (tContext.printOpacityChanged) then tContext.printOpacityChanged(nOpacity); end
-    end);
-    local function restorePrintOpacity()
-        if (tContext.printOpacityChanged) then tContext.printOpacityChanged(nPrintOpacity); end
-    end
-    tControls.printOpacity = oPrintOpacity;
-    for _, tColumn in ipairs({{"Category", oPrintCategory}, {"Print Profile", oPrintProfile}}) do
-        local oColumn = wx.wxBoxSizer(wx.wxVERTICAL);
-        oColumn:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, tColumn[1]), 0, wx.wxBOTTOM, 6);
-        oColumn:Add(tColumn[2], 1, wx.wxEXPAND);
-        oPrintLists:Add(oColumn, 1, wx.wxEXPAND + wx.wxALL, 6);
-    end
-    oPrintLayout:Add(oPrintEnabled, 0, wx.wxALL, 8);
-    oPrintLayout:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, "Toggle shortcut: "..CFS.Keybinds.Get("Forge", "PrintOverlay").." (edit in Key Map)"), 0, wx.wxLEFT + wx.wxBOTTOM, 8);
-    oPrintLayout:Add(oPrintOpacityLabel, 0, wx.wxLEFT + wx.wxRIGHT, 8);
-    oPrintLayout:Add(oPrintOpacity, 0, wx.wxEXPAND + wx.wxALL, 8);
-    oPrintLayout:Add(oPrintLists, 1, wx.wxEXPAND);
-    local oPrintNote = wx.wxStaticText(dPrint, wx.wxID_ANY, sPrintSection and "Preview only. Profiles do not change exported artwork." or "Load a card set to select its print profile.");
-    oPrintLayout:Add(oPrintNote, 0, wx.wxALL, 8);
-    if (#tPrintErrors > 0) then oPrintNote:SetLabel(table.concat(tPrintErrors, "\n")); end
-    local function fSelectPrintCategory(nIndex)
-        oPrintProfile:Clear();
-        local tCategory = tPrintCategories[nIndex + 1];
-        for nProfile, tProfile in ipairs(tCategory and tCategory.Profiles or {}) do
-            oPrintProfile:Append(tProfile.Name);
-            if (tProfile.ID == sPrintProfile) then oPrintProfile:SetSelection(nProfile - 1); end
+    local sPrintProfile;
+    local tLayerNames = {"Cut", "Bleed", "Safe"};
+    local tUnitNames = {"Pixels", "Inches", "Millimeters"};
+    local function selectedUnits()
+        local tUnits = {};
+        for _, sUnit in ipairs(tUnitNames) do
+            tUnits[sUnit] = tControls.printUnits[sUnit]:GetValue();
         end
+        return tUnits;
     end
-    for nCategory, tCategory in ipairs(tPrintCategories) do
-        for _, tProfile in ipairs(tCategory.Profiles) do
-            if (tProfile.ID == sPrintProfile) then oPrintCategory:SetSelection(nCategory - 1); end
+    local function showMeasurements()
+        local tUnits = selectedUnits();
+        return tUnits.Pixels or tUnits.Inches or tUnits.Millimeters;
+    end
+    local function printPage(oBook, pInfo)
+        local dPrint = wx.wxScrolledWindow(oBook, wx.wxID_ANY);
+        dPrint:SetScrollRate(12, 12);
+        local oPrintLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
+        local oPrintLists = wx.wxBoxSizer(wx.wxVERTICAL);
+        local oProof = wx.wxBoxSizer(wx.wxVERTICAL);
+        local bEnabled, nPrintOpacity, _, tPrintUnits, tPrintLayers;
+        sPrintProfile, bEnabled, nPrintOpacity, _, tPrintUnits, tPrintLayers = FS.CardSet.GetPrintOverlay(pInfo, tContext.cardSet);
+        local dProof = wx.wxPanel(dPrint, wx.wxID_ANY);
+        dProof:SetMinSize(wx.wxSize(456, 404));
+        local oSample = wx.wxStaticBitmap(dProof, wx.wxID_ANY, wx.wxBitmap(456, 404, 24));
+        local oHint = wx.wxStaticText(dPrint, wx.wxID_ANY, "");
+        local tCache, tShown, nRow = {}, nil, 2;
+        local function preview(bResize)
+            if (not tShown) then
+                oSample:Hide();
+                oHint:SetLabel("Select a print profile to preview it.");
+            else
+                local bOK, vBitmap = pcall(require("Windows.PrintPreview").render,
+                    tShown, true, nRow, dPrint:GetFont(), tCache,
+                    dProof:GetClientSize():GetWidth(), dProof:GetClientSize():GetHeight());
+                if (bOK) then
+                    oSample:SetBitmap(vBitmap);
+                    vBitmap:delete();
+                    oSample:Show();
+                    local sHint = "Click a row to measure it. L / T = left / top. R / B = right / bottom.";
+                    oHint:SetLabel(sHint.."\nMeasurements use outer bounds. Gaps vary at curves and corners.");
+                else
+                    oSample:Hide();
+                    oHint:SetLabel("Cannot display preview.");
+                    oHint:SetToolTip(tostring(vBitmap));
+                end
+            end
+            if (bResize ~= true) then dPrint:Layout(); dPrint:FitInside(); end
         end
+        dProof:Connect(wx.wxEVT_SIZE, function(oEvent)
+            if (tShown) then preview(true); end
+            oEvent:Skip();
+        end);
+        oSample:Connect(wx.wxEVT_LEFT_UP, function(oEvent)
+            local nIndex = math.floor((oEvent:GetY() - oSample:GetSize():GetHeight() + 135) / 19) + 1;
+            if (nIndex >= 1 and nIndex <= 7) then nRow = nIndex; preview(); end
+        end);
+        tControls.printSample = oSample;
+        local tPrintCategories, tPrintErrors = require("PrintOverlays").load();
+        local tCategoryNames = {};
+        for _, tCategory in ipairs(tPrintCategories) do tCategoryNames[#tCategoryNames + 1] = tCategory.Name; end
+        local oPrintCategory = wx.wxListBox(dPrint, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tCategoryNames);
+        local oPrintProfile = wx.wxListBox(dPrint, wx.wxID_ANY);
+        local oPrintEnabled = wx.wxCheckBox(dPrint, wx.wxID_ANY, "Show Print Overlay");
+        oPrintEnabled:SetValue(bEnabled);
+        local oPrintOpacityLabel = wx.wxStaticText(dPrint, wx.wxID_ANY, "Overlay opacity: "..nPrintOpacity.."%");
+        local oPrintOpacity = wx.wxSlider(dPrint, wx.wxID_ANY, nPrintOpacity, 0, 100);
+        oPrintOpacity:SetName("Print profile overlay opacity");
+        oPrintOpacity:SetToolTip("Preview only. 100% preserves the original profile appearance; 0% hides its fills and outlines.");
+        --[[!
+        @fqxn CFS.Windows.Options.Private.Functions.previewPrintOpacity
+        @desc Update the draft percentage label. Forge reloads saved preferences on Apply or OK.
+        !]]
+        oPrintOpacity:Connect(wx.wxEVT_COMMAND_SLIDER_UPDATED, function()
+            local nOpacity = oPrintOpacity:GetValue();
+            oPrintOpacityLabel:SetLabel("Overlay opacity: "..nOpacity.."%");
+        end);
+        tControls.printOpacity = oPrintOpacity;
+        oPrintLists:Add(oPrintEnabled, 0, wx.wxBOTTOM, 6);
+        local oLayers = wx.wxBoxSizer(wx.wxHORIZONTAL);
+        tControls.printLayers = {};
+        for _, sLayer in ipairs(tLayerNames) do
+            local oLayer = wx.wxCheckBox(dPrint, wx.wxID_ANY, sLayer);
+            oLayer:SetValue(tPrintLayers[sLayer]);
+            tControls.printLayers[sLayer] = oLayer;
+            oLayers:Add(oLayer, 0, wx.wxRIGHT, 6);
+        end
+        tControls.printLayers.Cut:SetToolTip("Show the cut line and finished dimensions.");
+        tControls.printLayers.Bleed:SetToolTip("Show the bleed area and upload and bleed dimensions.");
+        tControls.printLayers.Safe:SetToolTip("Show the safe outline, inner margin and their dimensions.");
+        oPrintLists:Add(oLayers, 0, wx.wxBOTTOM, 8);
+        oPrintLists:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, "Forge measurement units"), 0, wx.wxBOTTOM, 4);
+        tControls.printUnits = {};
+        for _, sUnit in ipairs(tUnitNames) do
+            local oUnit = wx.wxCheckBox(dPrint, wx.wxID_ANY, sUnit);
+            oUnit:SetValue(tPrintUnits[sUnit]);
+            oUnit:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED, function() preview(); end);
+            tControls.printUnits[sUnit] = oUnit;
+            oPrintLists:Add(oUnit, 0, wx.wxBOTTOM, 4);
+        end
+        oPrintLists:Add(oPrintOpacityLabel, 0);
+        oPrintLists:Add(oPrintOpacity, 0, wx.wxEXPAND + wx.wxBOTTOM, 6);
+        oPrintLists:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, "Category"), 0, wx.wxBOTTOM, 4);
+        oPrintCategory:SetMinSize(wx.wxSize(165, 54));
+        oPrintLists:Add(oPrintCategory, 0, wx.wxEXPAND + wx.wxBOTTOM, 8);
+        oPrintLists:Add(wx.wxStaticText(dPrint, wx.wxID_ANY, "Print Profile"), 0, wx.wxBOTTOM, 4);
+        oPrintProfile:SetMinSize(wx.wxSize(165, 128));
+        oPrintLists:Add(oPrintProfile, 1, wx.wxEXPAND);
+        local oPrintNote = wx.wxStaticText(dPrint, wx.wxID_ANY, "Shortcut: "..CFS.Keybinds.Get("Forge", "PrintOverlay"));
+        oPrintNote:SetToolTip("Change the global shortcut in Key Map. The sample keeps the overlay visible and dims it while measuring.");
+        oPrintLists:Add(oPrintNote, 0, wx.wxTOP, 6);
+        if (#tPrintErrors > 0) then
+            oPrintNote:SetLabel("Profile errors (hover)");
+            oPrintNote:SetToolTip(table.concat(tPrintErrors, "\n"));
+        end
+        oProof:Add(dProof, 1, wx.wxEXPAND);
+        oProof:Add(oHint, 0, wx.wxTOP, 3);
+        oPrintLayout:Add(oPrintLists, 0, wx.wxEXPAND + wx.wxALL, 8);
+        oPrintLayout:Add(oProof, 1, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 8);
+        local function fSelectPrintCategory(nIndex)
+            oPrintProfile:Clear();
+            tShown = nil;
+            local tCategory = tPrintCategories[nIndex + 1];
+            for nProfile, tProfile in ipairs(tCategory and tCategory.Profiles or {}) do
+                oPrintProfile:Append(tProfile.Name);
+                if (tProfile.ID == sPrintProfile) then oPrintProfile:SetSelection(nProfile - 1); tShown = tProfile; end
+            end
+            preview();
+        end
+        for nCategory, tCategory in ipairs(tPrintCategories) do
+            for _, tProfile in ipairs(tCategory.Profiles) do
+                if (tProfile.ID == sPrintProfile) then oPrintCategory:SetSelection(nCategory - 1); end
+            end
+        end
+        if (oPrintCategory:GetSelection() < 0 and #tPrintCategories > 0) then oPrintCategory:SetSelection(0); end
+        fSelectPrintCategory(oPrintCategory:GetSelection());
+        oPrintCategory:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function() fSelectPrintCategory(oPrintCategory:GetSelection()); end);
+        oPrintProfile:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function()
+            local tCategory = tPrintCategories[oPrintCategory:GetSelection() + 1];
+            local tProfile = tCategory and tCategory.Profiles[oPrintProfile:GetSelection() + 1];
+            if (tProfile) then sPrintProfile, tShown = tProfile.ID, tProfile; preview(); end
+        end);
+        dPrint:SetSizer(oPrintLayout);
+        dPrint:FitInside();
+        oBook:AddPage(dPrint, "Print Profile");
+        tControls.printCategory, tControls.printProfile, tControls.printEnabled = oPrintCategory, oPrintProfile, oPrintEnabled;
     end
-    if (oPrintCategory:GetSelection() < 0 and #tPrintCategories > 0) then oPrintCategory:SetSelection(0); end
-    fSelectPrintCategory(oPrintCategory:GetSelection());
-    oPrintCategory:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function() fSelectPrintCategory(oPrintCategory:GetSelection()); end);
-    oPrintProfile:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function()
-        local tCategory = tPrintCategories[oPrintCategory:GetSelection() + 1];
-        local tProfile = tCategory and tCategory.Profiles[oPrintProfile:GetSelection() + 1];
-        if (tProfile) then sPrintProfile = tProfile.ID; end
-    end);
-    dPrint:SetSizer(oPrintLayout); dPrint:Enable(sPrintSection ~= nil);
-    oForgeBook:AddPage(dPrint, "Print Profile");
-    tControls.printCategory, tControls.printProfile, tControls.printEnabled = oPrintCategory, oPrintProfile, oPrintEnabled;
-
     dPage, oPage = page("Key Map", "Application shortcuts by context. Edit current bindings using Ctrl, Alt, Shift and a key; leave blank to unassign. Apply saves overrides only.");
     local oKeyBook = wx.wxNotebook(dPage, wx.wxID_ANY);
     local tKeyControls = {};
@@ -475,7 +558,7 @@ function Options.create(dParent, tContext)
     @vis private
     !]]
     local function info(sTitle, pInfo, bCardSet)
-        local dInfo, oInfo = page(sTitle, bCardSet and "Card-set name and render dimensions. Saving updates the live renderer through file monitoring."
+        local dInfo, oInfo = page(sTitle, bCardSet and "Set the name, dimensions, backgrounds and print profile for this card set."
             or "The name of the loaded game. Other game configuration is available in Game > Edit Source.", not bCardSet);
         if (not pInfo or pInfo == "" or not wx.wxFileExists(pInfo)) then
             oInfo:Add(wx.wxStaticText(dInfo, wx.wxID_ANY, "Load a "..(bCardSet and "card set" or "game").." to edit these settings."), 0);
@@ -483,6 +566,25 @@ function Options.create(dParent, tContext)
         end
         tFiles[#tFiles + 1] = {name = sTitle, path = pInfo, kind = "ini"};
         local tInfo = {index = #tFiles};
+        if (bCardSet) then
+            local oBook = wx.wxNotebook(dInfo, wx.wxID_ANY);
+            oInfo:Add(oBook, 1, wx.wxEXPAND);
+            dInfo = wx.wxPanel(oBook, wx.wxID_ANY);
+            oInfo = wx.wxBoxSizer(wx.wxVERTICAL);
+            dInfo:SetSizer(oInfo);
+            oBook:AddPage(dInfo, "General");
+            local dBackground = wx.wxPanel(oBook, wx.wxID_ANY);
+            local oBackground = wx.wxBoxSizer(wx.wxVERTICAL);
+            dBackground:SetSizer(oBackground);
+            oBook:AddPage(dBackground, "Background");
+            for _, tColor in ipairs(tCardColors) do
+                colorPicker(dBackground, oBackground, tColor, FS.CardSet.GetBackgroundColor(pInfo, tColor.setting));
+            end
+            local oNote = wx.wxStaticText(dBackground, wx.wxID_ANY, "Card Canvas sets the background for previews and PNG exports. Surrounding Background changes only the workspace outside the card.");
+            oNote:Wrap(450);
+            oBackground:Add(oNote, 0, wx.wxALL, 12);
+            printPage(oBook, pInfo);
+        end
         tInfo.name = field(dInfo, oInfo, "Name", INIFile.GetValue(pInfo, "SETTINGS", "Name"));
         if (bCardSet) then
             tInfo.width = field(dInfo, oInfo, "Card width (pixels)", INIFile.GetValue(pInfo, "SETTINGS", "CardWidth"));
@@ -640,6 +742,21 @@ function Options.create(dParent, tContext)
                     tValues[#tValues + 1] = {"IncludePlugins", tInfo.docsPlugins:GetValue() and "true" or "false"};
                 end
                 if (sKey == "card") then
+                    assert(tContext.cardSet and FS.CardSet.Info == tModel.files[tInfo.index].path, "The active card set changed. Reopen Options.");
+                    for _, tColor in ipairs(tCardColors) do
+                        tValues[#tValues + 1] = {tColor.setting, tControls[tColor.key]:GetColour():GetAsString(wx.wxC2S_HTML_SYNTAX)};
+                    end
+                    tValues[#tValues + 1] = {"PrintOverlayMeasurements", showMeasurements() and "1" or "0"};
+                    local tUnits = selectedUnits();
+                    for _, sUnit in ipairs(tUnitNames) do
+                        tValues[#tValues + 1] = {"PrintOverlay"..sUnit, tUnits[sUnit] and "1" or "0"};
+                    end
+                    for _, sLayer in ipairs(tLayerNames) do
+                        tValues[#tValues + 1] = {"PrintOverlay"..sLayer, tControls.printLayers[sLayer]:GetValue() and "1" or "0"};
+                    end
+                    tValues[#tValues + 1] = {"PrintOverlayProfile", sPrintProfile};
+                    tValues[#tValues + 1] = {"PrintOverlayEnabled", tControls.printEnabled:GetValue() and "1" or "0"};
+                    tValues[#tValues + 1] = {"PrintOverlayOpacity", tostring(tControls.printOpacity:GetValue())};
                     for _, tDimension in ipairs({{"CardWidth", tInfo.width}, {"CardHeight", tInfo.height}}) do
                         local nValue = tonumber(tDimension[2]:GetValue());
                         assert(nValue and nValue > 0 and nValue < math.huge and nValue == math.floor(nValue), "Card dimensions must be positive whole numbers.");
@@ -662,13 +779,10 @@ function Options.create(dParent, tContext)
         end
 
         tModel.save();
-        CFS.Keybinds.Apply(tKeyDraft);
-        if (sPrintSection) then
-            INIFile.SetValue(FS.AppCFG, sPrintSection, "Profile", sPrintProfile);
-            INIFile.SetValue(FS.AppCFG, sPrintSection, "Enabled", oPrintEnabled:GetValue() and "1" or "0");
-            INIFile.SetValue(FS.AppCFG, sPrintSection, "Opacity", tostring(oPrintOpacity:GetValue()));
-            nPrintOpacity = oPrintOpacity:GetValue();
+        if (tControls.card and tContext.state) then
+            tContext.state.backgroundColor = FS.CardSet.GetBackgroundColor(FS.CardSet.Info, "ForgeBackgroundColor");
         end
+        CFS.Keybinds.Apply(tKeyDraft);
         local bAutomatic = tControls.csv:GetValue();
         INIFile.SetValue(FS.AppCFG, "Settings", "ExternalCSVChanges", bAutomatic and "automatic" or "prompt");
         INIFile.SetValue(FS.AppCFG, "Settings", "LoadLastGame", tControls.loadLastGame:GetValue() and "1" or "0");
@@ -727,7 +841,7 @@ function Options.create(dParent, tContext)
     end
     dDialog:Connect(wx.wxID_APPLY, wx.wxEVT_COMMAND_BUTTON_CLICKED, function() protectedApply(false); end);
     dDialog:Connect(wx.wxID_OK, wx.wxEVT_COMMAND_BUTTON_CLICKED, function() protectedApply(true); end);
-    return {dialog = dDialog, restorePrintOpacity = restorePrintOpacity, categories = oCategories, pages = tPages, controls = tControls, model = tModel, apply = apply, select = select, previewGridColors = previewGridColors};
+    return {dialog = dDialog, categories = oCategories, pages = tPages, controls = tControls, model = tModel, apply = apply, select = select, previewGridColors = previewGridColors};
 end
 
 --[[!
@@ -739,7 +853,10 @@ end
 !]]
 function Options.show(dParent, tContext)
     local tWindow = Options.create(dParent, tContext);
-    tWindow.dialog:ShowModal(); tWindow.restorePrintOpacity(); tWindow.dialog:Destroy();
+    local oState = WindowState.bind(tWindow.dialog, "Options");
+    tWindow.dialog:ShowModal();
+    oState.close();
+    tWindow.dialog:Destroy();
 end
 
 return Options;

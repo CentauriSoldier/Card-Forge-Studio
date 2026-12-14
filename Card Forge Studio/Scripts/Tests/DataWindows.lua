@@ -21,6 +21,52 @@ local _pScripts = _pTests.."../";
 package.path = _pScripts.."?.lua;"..package.path;
 package.cpath = _pScripts.."../Bin/WIN/?.dll;"..package.cpath;
 
+-- Run with --sort for deterministic, in-memory checks without opening windows.
+if (arg and arg[1] == "--sort") then
+    local DataSession = require("Windows.DataSession");
+    for nCase = 1, 1200 do
+        local bReverse = nCase % 2 == 0;
+        local tKeys = {{column = "Type", descending = false}, {column = "Power", descending = bReverse}};
+        local tRows, tExpected, tSaved = {}, {}, nil;
+        for nRow = 1, 20 do
+            local sType = (nRow + nCase) % 3 == 0 and "Dog" or "Bun";
+            local sPower = tostring(((nCase * 137 + nRow * 17) // nRow) % 13);
+            local tRow = {Name = tostring(nRow), Type = sType, Power = sPower};
+            tRows[nRow] = tRow;
+            local nIndex = #tExpected + 1;
+            while (nIndex > 1) do
+                local tPrevious = tExpected[nIndex - 1];
+                if (tPrevious.Type < sType) then break; end
+                if (tPrevious.Type == sType) then
+                    local nDelta = tonumber(tPrevious.Power) - tonumber(sPower);
+                    if ((bReverse and nDelta >= 0) or (not bReverse and nDelta <= 0)) then break; end
+                end
+                nIndex = nIndex - 1;
+            end
+            table.insert(tExpected, nIndex, tRow);
+        end
+        local tView = DataSession.create({
+            onSortSettings = function() return {keys = tKeys}; end,
+            onSave = function(tInput) tSaved = tInput; return true; end,
+        });
+        tView.setData({"Name", "Type", "Power"}, tRows, tRows);
+        tView.select(9, 2);
+        tView.stack = {4, 1};
+        tView.filterText, tView.dirty = "no matches", true;
+        tView.refresh();
+        tKeys[2].column = "Deleted";
+        assert(not pcall(tView.save) and tView.dirty and not tSaved);
+        tKeys[2].column = "Power";
+        tView.save();
+        assert(not tView.dirty and #tSaved == #tRows and #tView.visible == 0);
+        for nRow, tRow in ipairs(tExpected) do assert(tSaved[nRow].Name == tRow.Name); end
+        assert(tView.base[tView.selected].Name == "9" and tView.column == 2);
+        assert(tView.base[tView.stack[1]].Name == "4" and tView.base[tView.stack[2]].Name == "1");
+    end
+    print("Sort on Save: 1200 cases passed.");
+    return;
+end
+
 local wx = require("wx");
 local Base64 = require("Plugins.LuaEx.lib.base64");
 local _tSession;
