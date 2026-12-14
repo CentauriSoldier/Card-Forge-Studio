@@ -20,12 +20,14 @@ local Common      = {};
 
 
 --[[!
-@fqxn CFS.Windows.Loaders.Common.Private.Functions.logo
+@fqxn CFS.Windows.Loaders.Common.Functions.logo
 @desc Loads a square PNG from the game root, or the shared placeholder. Never changes game files.
-@param string pRoot Game folder.
+@param string pRoot Game or card set folder.
+@param number|nil nSize Square thumbnail size in pixels.
 @return wxBitmap Square thumbnail bitmap.
 !]]
-local function logo(pRoot)
+function Common.logo(pRoot, nSize)
+    nSize = nSize or 88;
     local pLogo = pRoot.."/Logo.png";
     local oImage;
 
@@ -47,7 +49,7 @@ local function logo(pRoot)
         oImage = wx.wxImage(APP_PATH.."/Images/NoLogo.png", wx.wxBITMAP_TYPE_PNG);
     end
 
-    local oScaled = oImage:Scale(88, 88, wx.wxIMAGE_QUALITY_HIGH);
+    local oScaled = oImage:Scale(nSize, nSize, wx.wxIMAGE_QUALITY_HIGH);
     local oBitmap = wx.wxBitmap(oScaled);
 
     oScaled:delete();
@@ -127,7 +129,7 @@ function Common.Show(dParent, tGames, tOptions)
         local dCard = wx.wxPanel(dList, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxBORDER_SIMPLE);
         local oRow  = wx.wxBoxSizer(wx.wxHORIZONTAL);
         local oText = wx.wxBoxSizer(wx.wxVERTICAL);
-        local oLogo = wx.wxStaticBitmap(dCard, wx.wxID_ANY, logo(tOptions.root(oGame)));
+        local oLogo = wx.wxStaticBitmap(dCard, wx.wxID_ANY, Common.logo(tOptions.root(oGame)));
         local oName = wx.wxStaticText(dCard, wx.wxID_ANY, oGame.GetName());
         local oHint = wx.wxStaticText(dCard, wx.wxID_ANY, "");
         local oNameFont = oName:GetFont();

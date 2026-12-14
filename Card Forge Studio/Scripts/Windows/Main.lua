@@ -94,7 +94,7 @@ function Main.create(tOptions)
         local pIcons = assert(debug.getinfo(1, "S").source:match("^@(.+[/\\])")).."../../Images/Controls/";
         local oBitmap = wx.wxBitmap(pIcons..sLabel:gsub(" ", "")..".png", wx.wxBITMAP_TYPE_PNG);
         assert(oBitmap:IsOk(), "Cannot load control icon: "..sLabel);
-        local oButton = wx.wxBitmapToggleButton(dPanel, wx.wxID_ANY, oBitmap);
+        local oButton = wx.wxBitmapToggleButton(dPanel, wx.wxID_ANY, oBitmap, wx.wxDefaultPosition, wx.wxSize(34, 34));
         oButton:SetName(sLabel);
         oButton:SetToolTip(sHint);
         return oButton;
@@ -104,6 +104,10 @@ function Main.create(tOptions)
     local oFlipHorizontal = previewToggle("Flip Horizontal", "Mirror the card preview left to right");
     local oFlipVertical = previewToggle("Flip Vertical", "Mirror the card preview top to bottom");
     local oFlipBoth = previewToggle("Flip Both", "Turn both preview flips on or off together");
+    local oSets = previewToggle("Card Sets", "Hover to browse card sets. Click to pin or unpin for this game.");
+    local dSets = wx.wxScrolledWindow(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxHSCROLL);
+    dSets:SetMinSize(wx.wxSize(1, 72));
+    dSets:Hide();
     local dCanvas = wx.wxPanel(dPanel, wx.wxID_ANY);
     local oPreviewLayout = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local dStack = wx.wxPanel(dPanel, wx.wxID_ANY);
@@ -176,6 +180,8 @@ function Main.create(tOptions)
     oControls:Add(oFlipHorizontal, 0, wx.wxALL, 4);
     oControls:Add(oFlipVertical, 0, wx.wxALL, 4);
     oControls:Add(oFlipBoth, 0, wx.wxALL, 4);
+    oControls:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT + wx.wxRIGHT, 8);
+    oControls:Add(oSets, 0, wx.wxALL, 4);
     local bPrintOverlay = false;
     local sPrintStatus = "";
     local sMainStatus = "Welcome";
@@ -199,9 +205,10 @@ function Main.create(tOptions)
     local function positionCoordinates()
         local nWidth = dCoordinates:GetSize():GetWidth();
         local nX = math.floor((dPanel:GetClientSize():GetWidth() - nWidth) / 2);
-        local nY = nX < oFlipBoth:GetPosition():GetX() + oFlipBoth:GetSize():GetWidth() + 4 and 36 or 4;
-        if (oControls:GetMinSize():GetHeight() ~= nY + 28) then
-            oControls:SetMinSize(wx.wxSize(-1, nY + 28)); dPanel:Layout();
+        local nY = nX < oSets:GetPosition():GetX() + oSets:GetSize():GetWidth() + 4 and 44 or 9;
+        local nHeight = math.max(42, nY + 28);
+        if (oControls:GetMinSize():GetHeight() ~= nHeight) then
+            oControls:SetMinSize(wx.wxSize(-1, nHeight)); dPanel:Layout();
         end
         dCoordinates:Move(nX, nY);
         dCoordinates:Raise();
@@ -210,6 +217,7 @@ function Main.create(tOptions)
     dCoordinates:Hide();
 
     oLayout:Add(oControls, 0, wx.wxEXPAND);
+    oLayout:Add(dSets, 0, wx.wxEXPAND);
     oPreviewLayout:Add(dCanvas, 1, wx.wxEXPAND);
     oPreviewLayout:Add(dStack, 0, wx.wxEXPAND + wx.wxALL, 4);
     oLayout:Add(oPreviewLayout, 1, wx.wxEXPAND);
@@ -875,6 +883,136 @@ function Main.create(tOptions)
         return tData;
     end
 
+    -- Keep the flyout independent of the current set. Only a pin survives a game switch.
+    local function bindCardSets()
+        local Common = require("Windows.Loaders.Common");
+        local oRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
+        local oTimer = wx.wxTimer(dPanel, wx.wxNewId());
+        local tButtons = {};
+        local sGame;
+        local bLeaving = false;
+        dSets:SetScrollRate(8, 0);
+        dSets:SetSizer(oRow);
+
+        local function sizeSets()
+            local nHeight = 72;
+            if (oRow:GetMinSize():GetWidth() > dPanel:GetClientSize():GetWidth()) then
+                nHeight = nHeight + wx.wxSystemSettings.GetMetric(wx.wxSYS_HSCROLL_Y);
+            end
+            if (dSets:GetMinSize():GetHeight() ~= nHeight) then
+                dSets:SetMinSize(wx.wxSize(1, nHeight));
+                dPanel:Layout();
+            end
+        end
+
+        dPanel:Connect(wx.wxEVT_SIZE, protect(function(oEvent)
+            if (dSets:IsShown()) then sizeSets(); end
+            oEvent:Skip();
+        end));
+
+        local function showSets(bShow)
+            if (not bShow or oSets:GetValue()) then oTimer:Stop(); end
+            if (bShow) then sizeSets(); end
+            if (dSets:IsShown() ~= bShow) then
+                dSets:Show(bShow);
+                dPanel:Layout();
+                if (bShow) then dSets:FitInside(); end
+            end
+        end
+
+        local function cardCount(oSet, pRoot)
+            if (oSet.GetUUID() == ProcSys.GetActiveCardSet().GetUUID()) then return #tDataSession.base; end
+            local Save = require("ProcSys.Save");
+            local pColumns = pRoot.."/"..FILESPEC_CARDSET_COLUMNS.Full;
+            Save.checkPending(pColumns);
+            local tRows = ProcSys.ReadBaseData(pRoot.."/"..FILESPEC_CARDSET_DATA.Full);
+            Save.checkPending(pColumns);
+            return #tRows;
+        end
+
+        local function addSet(oSet)
+            local pRoot = FS.CardSet.GetRoot(sGame, oSet.GetUUID());
+            local oButton = wx.wxBitmapToggleButton(dSets, wx.wxID_ANY, Common.logo(pRoot, 56),
+                wx.wxDefaultPosition, wx.wxSize(66, 66));
+            oButton:SetName(oSet.GetName());
+            oButton:SetToolTip(oSet.GetName());
+            oRow:Add(oButton, 0, wx.wxALL, 3);
+            oButton:Connect(wx.wxEVT_ENTER_WINDOW, protect(function(oEvent)
+                local bOK, nCount = pcall(cardCount, oSet, pRoot);
+                local sCount = bOK and tostring(nCount)..(nCount == 1 and " card" or " cards") or "Count unavailable";
+                oButton:SetToolTip(oSet.GetName().." ("..sCount..")");
+                oEvent:Skip();
+            end));
+            oButton:Connect(wx.wxEVT_LEFT_DCLICK, function() end);
+            oButton:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, protect(function()
+                local bActive = oSet.GetUUID() == ProcSys.GetActiveCardSet().GetUUID();
+                oButton:SetValue(bActive);
+                if (not bActive and not tDataSession.exporting) then
+                    loadCardSet(assert(CFS.Game.GetActive().GetCardSet(oSet.GetUUID())));
+                end
+            end));
+            return oButton;
+        end
+
+        local function refreshSets()
+            local oGame = CFS.Game.GetActive();
+            if (sPage ~= "Editor" or not oGame or not bDataLoaded) then
+                showSets(false);
+                sGame = nil;
+                return;
+            end
+            local tSets = oGame.GetAllCardSets();
+            local bRebuild = sGame ~= oGame.GetUUID() or #tButtons ~= #tSets;
+            if (sGame ~= oGame.GetUUID()) then
+                sGame = oGame.GetUUID();
+                oSets:SetValue(INIFile.GetValue(FS.AppCFG, "CardSetToolbarPinned", sGame) == "1");
+            end
+            for nIndex, oSet in ipairs(tSets) do
+                local tEntry = tButtons[nIndex];
+                if (not tEntry or tEntry.id ~= oSet.GetUUID() or tEntry.name ~= oSet.GetName()) then bRebuild = true; break; end
+            end
+            if (bRebuild) then
+                oRow:Clear(true);
+                tButtons = {};
+                for nIndex, oSet in ipairs(tSets) do
+                    tButtons[nIndex] = {button = addSet(oSet), id = oSet.GetUUID(), name = oSet.GetName()};
+                end
+                dSets:FitInside();
+            end
+            local sActive = ProcSys.GetActiveCardSet().GetUUID();
+            for _, tEntry in ipairs(tButtons) do tEntry.button:SetValue(tEntry.id == sActive); end
+            showSets(oSets:GetValue());
+        end
+
+        oSets:Connect(wx.wxEVT_ENTER_WINDOW, protect(function(oEvent)
+            if (sGame and not oSets:GetValue()) then
+                bLeaving = false;
+                oTimer:Start(150);
+            end
+            oEvent:Skip();
+        end));
+        dPanel:Connect(oTimer:GetId(), wx.wxEVT_TIMER, protect(function()
+            local oPoint = wx.wxGetMousePosition();
+            if (oSets:GetScreenRect():Contains(oPoint) or (dSets:IsShown() and dSets:GetScreenRect():Contains(oPoint))) then
+                bLeaving = false;
+                showSets(true);
+            elseif (bLeaving or not dSets:IsShown()) then
+                showSets(false);
+            else
+                bLeaving = true;
+            end
+        end));
+        oSets:Connect(wx.wxEVT_LEFT_DCLICK, function() end);
+        oSets:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, protect(function()
+            local bPinned = oSets:GetValue();
+            local bOK, sError = pcall(INIFile.SetValue, FS.AppCFG, "CardSetToolbarPinned", sGame, bPinned and "1" or "0");
+            if (not bOK) then oSets:SetValue(not bPinned); error(sError); end
+            showSets(bPinned);
+        end));
+        return refreshSets;
+    end
+    local refreshSets = bindCardSets();
+
     --[[!
     @fqxn CFS.Windows.Main.Private.Functions.fRestoreLastCardSet
     @desc Restores an activated game's remembered card set when enabled. Missing sets leave the game loaded. Callers have already handled pending edits.
@@ -903,6 +1041,7 @@ function Main.create(tOptions)
         resizeCanvas();
         Forge.SetFace(tState.face);
         restorePrintOverlay(oCardSet);
+        refreshSets();
         fSetMainStatus("Card set: "..oCardSet.GetName().." - "..#tDataSession.base.." rows");
     end
 
@@ -1358,6 +1497,7 @@ function Main.create(tOptions)
         assert(sName == "Welcome" or sName == "Editor", "Unknown Main page.");
         sPage = sName;
         oControls:ShowItems(sPage == "Editor");
+        refreshSets();
         refreshStack();
         dCoordinates:Show(sPage == "Editor"); positionCoordinates();
         oWelcomeLinks:ShowItems(sPage == "Welcome");
