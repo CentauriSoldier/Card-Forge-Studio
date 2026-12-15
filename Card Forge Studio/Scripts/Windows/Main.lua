@@ -90,21 +90,23 @@ function Main.create(tOptions)
     local dPanel = wx.wxPanel(dFrame, wx.wxID_ANY);
     local oLayout = wx.wxBoxSizer(wx.wxVERTICAL);
     local oControls = wx.wxBoxSizer(wx.wxHORIZONTAL);
-    local function previewToggle(sLabel, sHint)
+    local function previewButton(sLabel, sHint, fCreate)
         local pIcons = assert(debug.getinfo(1, "S").source:match("^@(.+[/\\])")).."../../Images/Controls/";
         local oBitmap = wx.wxBitmap(pIcons..sLabel:gsub(" ", "")..".png", wx.wxBITMAP_TYPE_PNG);
         assert(oBitmap:IsOk(), "Cannot load control icon: "..sLabel);
-        local oButton = wx.wxBitmapToggleButton(dPanel, wx.wxID_ANY, oBitmap, wx.wxDefaultPosition, wx.wxSize(34, 34));
+        local oButton = (fCreate or wx.wxBitmapToggleButton)(dPanel, wx.wxID_ANY, oBitmap, wx.wxDefaultPosition, wx.wxSize(34, 34));
         oButton:SetName(sLabel);
         oButton:SetToolTip(sHint);
         return oButton;
     end
-    local oFront = previewToggle("Front", "Show the front of the card");
-    local oBack = previewToggle("Back", "Show the back of the card");
-    local oFlipHorizontal = previewToggle("Flip Horizontal", "Mirror the card preview left to right");
-    local oFlipVertical = previewToggle("Flip Vertical", "Mirror the card preview top to bottom");
-    local oFlipBoth = previewToggle("Flip Both", "Turn both preview flips on or off together");
-    local oSets = previewToggle("Card Sets", "Hover to browse card sets. Click to pin or unpin for this game.");
+    local oFront = previewButton("Front", "Show the front of the card");
+    local oBack = previewButton("Back", "Show the back of the card");
+    local oFlipHorizontal = previewButton("Flip Horizontal", "Mirror the card preview left to right");
+    local oFlipVertical = previewButton("Flip Vertical", "Mirror the card preview top to bottom");
+    local oFlipBoth = previewButton("Flip Both", "Turn both preview flips on or off together");
+    local oSets = previewButton("Card Sets", "Hover to browse card sets. Click to pin or unpin for this game.");
+    local oOptions = previewButton("Options", "Options - reopen the last section and tab for this game", wx.wxBitmapButton);
+    local oPrintProfile = previewButton("Print Profile", "Open Card Set > Print Profile in Options", wx.wxBitmapButton);
     local dSets = wx.wxScrolledWindow(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxHSCROLL);
     dSets:SetMinSize(wx.wxSize(1, 72));
     dSets:Hide();
@@ -182,6 +184,9 @@ function Main.create(tOptions)
     oControls:Add(oFlipBoth, 0, wx.wxALL, 4);
     oControls:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT + wx.wxRIGHT, 8);
     oControls:Add(oSets, 0, wx.wxALL, 4);
+    oControls:Add(wx.wxStaticLine(dPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(2, 24), wx.wxLI_VERTICAL), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT + wx.wxRIGHT, 8);
+    oControls:Add(oOptions, 0, wx.wxALL, 4);
+    oControls:Add(oPrintProfile, 0, wx.wxALL, 4);
     local bPrintOverlay = false;
     local sPrintStatus = "";
     local sMainStatus = "Welcome";
@@ -205,7 +210,7 @@ function Main.create(tOptions)
     local function positionCoordinates()
         local nWidth = dCoordinates:GetSize():GetWidth();
         local nX = math.floor((dPanel:GetClientSize():GetWidth() - nWidth) / 2);
-        local nY = nX < oSets:GetPosition():GetX() + oSets:GetSize():GetWidth() + 4 and 44 or 9;
+        local nY = nX < oPrintProfile:GetPosition():GetX() + oPrintProfile:GetSize():GetWidth() + 4 and 44 or 9;
         local nHeight = math.max(42, nY + 28);
         if (oControls:GetMinSize():GetHeight() ~= nHeight) then
             oControls:SetMinSize(wx.wxSize(-1, nHeight)); dPanel:Layout();
@@ -1099,13 +1104,14 @@ function Main.create(tOptions)
     @fqxn CFS.Windows.Main.Private.Functions.info
     @desc Opens the requested metadata section in the main Options window.
     @param any sCategory Category.
+    @param any sTab Optional initial tab.
     @vis private
     !]]
-    local function info(sCategory)
+    local function info(sCategory, sTab)
         local oGame = CFS.Game.GetActive();
 
         require("Windows.Options").show(dFrame, {
-            category = sCategory,
+            category = sCategory, tab = sTab,
             game = oGame, cardSet = ProcSys.GetActiveCardSet(), state = tState,
             --[[!
             @fqxn CFS.Windows.Main.Private.Functions.changed2
@@ -1128,6 +1134,10 @@ function Main.create(tOptions)
         });
     end
 
+
+    oPrintProfile:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
+        if (bDataLoaded) then info("Card Set", "Print Profile"); end
+    end));
 
     --[[!
     @fqxn CFS.Windows.Main.Private.Functions.closeCardSet
@@ -1370,10 +1380,10 @@ function Main.create(tOptions)
     @desc Opens application options with the active game and card-set context.
     @vis private
     !]]
-    local function openOptions(sCategory)
+    local function openOptions(sCategory, bResume)
         local oGame = CFS.Game.GetActive();
         require("Windows.Options").show(dFrame, {
-            game = oGame, cardSet = ProcSys.GetActiveCardSet(), state = tState, category = type(sCategory) == "string" and sCategory or nil,
+            game = oGame, cardSet = ProcSys.GetActiveCardSet(), state = tState, resume = bResume == true, category = type(sCategory) == "string" and sCategory or nil,
             --[[!
             @fqxn CFS.Windows.Main.Private.Functions.changed3
             @desc Refreshes relevant preview or loading preferences after accepted option changes.
@@ -1391,6 +1401,7 @@ function Main.create(tOptions)
             end,
         });
     end
+    oOptions:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function() openOptions(nil, true); end));
     tMenuItems["Tools:Options..."] = {item = oOptionsItem, action = openOptions};
     dFrame:Connect(nOptionsID, wx.wxEVT_COMMAND_MENU_SELECTED, protect(openOptions));
     addMenu("Window", {{"Base Data", function()
@@ -1497,6 +1508,7 @@ function Main.create(tOptions)
         assert(sName == "Welcome" or sName == "Editor", "Unknown Main page.");
         sPage = sName;
         oControls:ShowItems(sPage == "Editor");
+        oPrintProfile:Enable(bDataLoaded);
         refreshSets();
         refreshStack();
         dCoordinates:Show(sPage == "Editor"); positionCoordinates();

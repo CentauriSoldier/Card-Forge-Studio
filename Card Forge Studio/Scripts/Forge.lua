@@ -418,7 +418,7 @@ local _tCircularImages = setmetatable({}, {__mode = "k"});
 @param number nY Vertical center of the circle in card-space coordinates.
 @param number nDiameter Optional positive finite circle diameter; defaults to the smaller source dimension.
 @ret void none No values returned.
-@error Requires an active render pass, a valid game-relative path and a positive finite diameter when supplied. Raises an error if image decoding or circular bitmap creation fails.
+@throws Requires an active render pass, a valid game-relative path and a positive finite diameter when supplied. Raises an error if image decoding or circular bitmap creation fails.
 @ex
 -- Keep the portrait centered while changing its size.
 Forge.DrawImageCircular("Cards/Portrait.png", 412.5, 350, 500);
@@ -501,7 +501,7 @@ local _tOvalImages = setmetatable({}, {__mode = "k"});
 @param number nWidth Positive finite oval width in card-space coordinates.
 @param number nHeight Positive finite oval height in card-space coordinates.
 @ret void none No values returned.
-@error Requires an active render pass, a valid game-relative path and positive finite dimensions. Image decoding or oval bitmap creation failures raise an error.
+@throws Requires an active render pass, a valid game-relative path and positive finite dimensions. Image decoding or oval bitmap creation failures raise an error.
 @ex
 -- Width and height change independently while the portrait stays centered.
 Forge.DrawImageOval("Cards/Portrait.png", 412.5, 350, 320, 400);
@@ -599,7 +599,7 @@ local _tCroppedImages = setmetatable({}, {__mode = "k"});
 @param number nWidth Positive finite destination width.
 @param number nHeight Positive finite destination height.
 @ret void none No values returned.
-@error Requires an active render pass, a valid game-relative path and positive finite dimensions. Image decoding or crop bitmap creation failures raise an error.
+@throws Requires an active render pass, a valid game-relative path and positive finite dimensions. Image decoding or crop bitmap creation failures raise an error.
 @ex
 Forge.DrawImageCropped("Cards/Structure/Base/Land/Ashpoint.png", 485, 330, 460, 300);
 !]]
@@ -1343,7 +1343,7 @@ end);
 @ret number nTop Top edge of the rendered raster.
 @ret number nWidth Rendered raster width including effect padding.
 @ret number nHeight Rendered raster height including effect padding.
-@error Requires an active render pass, valid Style/effect, finite coordinates and valid UTF-8 without line breaks. Invalid processors and rasters larger than two million pixels are rejected. No wrapping or rotation is performed.
+@throws Requires an active render pass, valid Style/effect, finite coordinates and valid UTF-8 without line breaks. Invalid processors and rasters larger than two million pixels are rejected. No wrapping or rotation is performed.
 @ex Forge.DrawTextEffect("NAME", 412.5, 100, "Example", "Stamped", true, true);
 !]]
 --[[
@@ -1458,7 +1458,7 @@ end
 @param boolean bBelow Optional lower-arc direction; defaults to false.
 @ret number nWidth Measured straight-line advance in pixels, not the curved bounding-box width.
 @ret number nHeight Native font line height, not the curved bounding-box height.
-@error Requires an active render pass, an existing Style, single-line UTF-8 text and a positive finite radius. Text must occupy at most a semicircle; change the radius or Style if it is too long.
+@throws Requires an active render pass, an existing Style, single-line UTF-8 text and a positive finite radius. Text must occupy at most a semicircle; change the radius or Style if it is too long.
 @ex
 Forge.DrawTextCurved("NAME", 412.5, 175, "Eternal Warden", 650);
 Forge.DrawTextCurved("NAME", 412.5, 730, "Arden Raxor", 650, true);

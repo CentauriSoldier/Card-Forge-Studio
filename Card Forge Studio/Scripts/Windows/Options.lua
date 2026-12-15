@@ -133,7 +133,7 @@ function Options.create(dParent, tContext)
     local dContent = wx.wxPanel(dDialog, wx.wxID_ANY);
     local oContent = wx.wxBoxSizer(wx.wxVERTICAL); dContent:SetSizer(oContent);
     oBody:Add(dContent, 1, wx.wxEXPAND + wx.wxALL, 12);
-    local tPages, tControls = {}, {};
+    local tPages, tControls, tBooks = {}, {}, {};
     --[[!
     @fqxn CFS.Windows.Options.Private.Functions.page
     @desc Creates an options page with a title and description.
@@ -584,6 +584,7 @@ function Options.create(dParent, tContext)
             oNote:Wrap(450);
             oBackground:Add(oNote, 0, wx.wxALL, 12);
             printPage(oBook, pInfo);
+            tBooks["Card Set"] = oBook;
         end
         tInfo.name = field(dInfo, oInfo, "Name", INIFile.GetValue(pInfo, "SETTINGS", "Name"));
         if (bCardSet) then
@@ -691,7 +692,39 @@ function Options.create(dParent, tContext)
         end
     end
     oCategories:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function() select(oCategories:GetSelection() + 1); end);
-    local nInitial = tPageIndices[tContext.category] or tPageIndices.General;
+    tBooks.Forge, tBooks["Key Map"] = oForgeBook, oKeyBook;
+    local pGame = tControls.game and tModel.files[tControls.game.index].path;
+    local sCategory, sTab = tContext.category, tContext.tab;
+    -- Only general Options visits share navigation history. Direct shortcuts leave it untouched.
+    local bRemember = pGame and not sCategory and tContext.resume ~= false;
+    if (bRemember) then
+        sCategory = INIFile.GetValue(pGame, "SETTINGS", "OptionsCategory");
+        sTab = INIFile.GetValue(pGame, "SETTINGS", "OptionsTab");
+    end
+    local nInitial = tPageIndices[sCategory] or tPageIndices.General;
+    local oInitial = tBooks[sCategory];
+    if (oInitial and sTab and sTab ~= "") then
+        for nTab = 0, oInitial:GetPageCount() - 1 do
+            if (oInitial:GetPageText(nTab) == sTab) then oInitial:SetSelection(nTab); break; end
+        end
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Options.Private.Functions.saveNavigation
+    @desc Saves only the last visited section and tab, independently of pending edits.
+    @vis private
+    !]]
+    local function saveNavigation()
+        if (not bRemember or FS.Game.Info ~= pGame) then return; end
+        local sPage = oCategories:GetStringSelection();
+        local oBook = tBooks[sPage];
+        local sPageTab = oBook and oBook:GetPageText(oBook:GetSelection()) or "";
+        local tNavigation = require("Windows.Editors.Common").model({{name = "Options navigation", path = pGame, kind = "ini"}});
+        tNavigation.files[1].text = metadata(tNavigation.files[1].original, {
+            {"OptionsCategory", sPage}, {"OptionsTab", sPageTab},
+        });
+        tNavigation.save();
+    end
 
     select(nInitial);
     oLayout:Add(oBody, 1, wx.wxEXPAND);
@@ -841,7 +874,7 @@ function Options.create(dParent, tContext)
     end
     dDialog:Connect(wx.wxID_APPLY, wx.wxEVT_COMMAND_BUTTON_CLICKED, function() protectedApply(false); end);
     dDialog:Connect(wx.wxID_OK, wx.wxEVT_COMMAND_BUTTON_CLICKED, function() protectedApply(true); end);
-    return {dialog = dDialog, categories = oCategories, pages = tPages, controls = tControls, model = tModel, apply = apply, select = select, previewGridColors = previewGridColors};
+    return {dialog = dDialog, saveNavigation = saveNavigation, categories = oCategories, pages = tPages, controls = tControls, model = tModel, apply = apply, select = select, previewGridColors = previewGridColors};
 end
 
 --[[!
@@ -855,8 +888,10 @@ function Options.show(dParent, tContext)
     local tWindow = Options.create(dParent, tContext);
     local oState = WindowState.bind(tWindow.dialog, "Options");
     tWindow.dialog:ShowModal();
+    local bSaved, sError = pcall(tWindow.saveNavigation);
     oState.close();
     tWindow.dialog:Destroy();
+    if (not bSaved) then require("Errors").report(sError); end
 end
 
 return Options;

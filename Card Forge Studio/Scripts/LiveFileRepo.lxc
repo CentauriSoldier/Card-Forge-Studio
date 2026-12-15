@@ -314,7 +314,7 @@ namespace CFS
         @fqxn CFS.Classes.LiveFileRepo.Methods.Remove
         @desc Stops and removes one registered file and invalidates its existing view. Other registrations are unchanged.
         @param string vID Case-insensitive file ID.
-        @ret boolean Removed.
+        @ret boolean bRemoved True if the file was registered and removed.
         !]]
         public Remove(vID)
         {

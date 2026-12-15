@@ -47,9 +47,54 @@ function Main.create(pRoot, wxLuma)
     -- Inventory packages without loading game code. Keep diagnostics available
     -- on the window so a later library UI can display individual scan failures.
     local tGames, tDiscoveryIssues = GameDiscovery.scan();
+    local Preview = require("Scripts.Services.RunBunPreview");
+    local bFound, tPreview = pcall(Preview.find, pRoot);
+    if (bFound) then table.insert(tGames, tPreview); end
     Page.Games.setItems(tGames);
     local oSizer = wx.wxBoxSizer(wx.wxVERTICAL);
     oSizer:Add(Page.Control, 1, wx.wxEXPAND);
+    local oBar = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local oNote = wx.wxStaticText(oFrame, wx.wxID_ANY, bFound and "Select Run Bun Preview to play locally." or tostring(tPreview));
+    local oOpen = wx.wxButton(oFrame, wx.wxID_ANY, "Open table");
+    oOpen:Enable(false);
+    oBar:Add(oNote, 1, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT, 16);
+    oBar:Add(oOpen, 0, wx.wxALL, 8);
+    oSizer:Add(oBar, 0, wx.wxEXPAND);
+    local tTable;
+    local function selected()
+        return bFound and tGames[Page.Games.getSelected()[1]] == tPreview;
+    end
+    local function openTable()
+        if (not selected()) then return; end
+        if (tTable) then tTable.Frame:Raise(); return; end
+        oOpen:Enable(false);
+        local bOK, vPage = pcall(Preview.create, oFrame, pRoot);
+        oOpen:Enable(true);
+        if (not bOK) then
+            oNote:SetLabel(tostring(vPage));
+            oFrame:Layout();
+            return;
+        end
+        tTable = vPage;
+        tTable.Frame:Connect(wx.wxEVT_CLOSE_WINDOW, function(oEvent)
+            tTable.dispose();
+            tTable = nil;
+            oEvent:Skip();
+        end);
+        tTable.Frame:Show(true);
+    end
+    Page.Games.on("selectionChanged", function()
+        oOpen:Enable(selected());
+        oNote:SetLabel(selected() and "Run Bun Preview    /    Bun, Dog, Havoc, Survival, Utility    /    38 cards"
+            or "Select Run Bun Preview to play locally.");
+        oFrame:Layout();
+    end);
+    Page.Games.on("itemActivated", openTable);
+    oOpen:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, openTable);
+    oFrame:Connect(wx.wxEVT_CLOSE_WINDOW, function(oEvent)
+        if (tTable) then tTable.Frame:Close(); end
+        oEvent:Skip();
+    end);
     oFrame:SetSizer(oSizer);
     oFrame:Centre();
 

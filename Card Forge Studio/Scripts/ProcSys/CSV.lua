@@ -235,7 +235,7 @@ end
 @desc Validates custom-control source text without changing it. Returns validity, a correction message, and parsed values where applicable. Blank is a separate state and is allowed unless ErrorOnEmpty is enabled.
 @param table tColumn Cached settings.
 @param string sValue Exact source value.
-@return boolean Validity.
+@return boolean bValid True if the cell value passes validation.
 @return string|nil Error explanation.
 @return any Parsed value.
 !]]

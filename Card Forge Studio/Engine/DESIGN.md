@@ -1,6 +1,6 @@
 # Card Forge Engine design
 
-Updated: 2026-11-18.
+Updated: 2026-12-14.
 
 This is the single CFE-owned architecture and design reference. It consolidates
 application structure, engine components, rendering, native builds, archive
@@ -17,6 +17,7 @@ at the repository root, alongside README.md and LICENSE.
 
 - [Product boundaries and working conventions](#product-boundaries-and-working-conventions)
 - [Decisions and implementation status](#decisions-and-implementation-status)
+- [From the Games list to a playable table](#from-the-games-list-to-a-playable-table)
 - [First complete game](#first-complete-game)
 - [Application structure and discovery](#application-structure-and-discovery)
 - [Engine components and API](#engine-components-and-api)
@@ -124,10 +125,26 @@ network command format or a completed general game-rules language.
 
 ### Rendering and multiplayer
 
-The visual goal is a beautiful multiplayer card experience, with Monster Train
-as an aspiration for graphics quality, not a claim of achieved parity. OpenGL
-supplies rendering through a reusable bridge; Lua functions/classes own animation
-behavior. Draw, hand arrangement/hover, play and discard basics exist in the demo.
+Visual quality is a core requirement for the multiplayer table. Use **Monster
+Train** as a benchmark for polish, responsiveness and clarity. Each game should
+retain its own artwork, interface and visual identity.
+
+Use **Test Suite > Card Animations** and **Example Duel** as the starting point
+for hand movement. Review a full draw, inspect, play and discard sequence against
+these goals:
+
+- Follow a single card from the deck into the hand. It should settle smoothly
+  into the fan as neighboring cards make room.
+- Move the pointer quickly across a full hand. The focused card should lift
+  promptly, stay sharp and readable, and ease back without jumping or flickering.
+- Play or discard a card. Its motion should make the destination clear. Keep
+  highlights and effects brief so the next action and the table remain visible.
+- Resize the window and repeat the sequence. Preserve card proportions and keep
+  the artwork, hand, piles and active player's turn easy to distinguish.
+
+These are review criteria. The demos currently show basic draw, hand arrangement,
+hover, play and discard. OpenGL supplies rendering through a reusable bridge.
+Lua functions and classes own animation behavior.
 
 Keep core state independent of rendering and transport. The planned flow is
 client request -> authoritative host/server -> accepted changes to clients.
@@ -151,6 +168,212 @@ turn phases, response windows and transactional multi-card behavior remain to be
 specified or implemented. CoG presentation flags alone are not permission-checked
 gameplay operations. Standalone/client/server/hosting export profiles are plans,
 not implemented export capabilities.
+
+## From the Games list to a playable table
+
+**Proposed next milestone.** Open a small local table from the Games list,
+deal cards, inspect a hand, play and discard, then return to the library. The
+same engine path should work for a second game with different zones and art.
+The current Games list only inventories packages. Example Duel remains a
+separate, trusted Test Suite fixture.
+
+### What the player sees
+
+1. Select a game. Show its title, available sets and an **Open table** action.
+   Selection alone never starts a game. If the package cannot open, identify
+   the missing or invalid component beside the selection and keep the list usable.
+2. Pick a seat in the local preview. Put its hand along the lower edge and
+   show other hands as backs with counts. Keep the active seat distinct from
+   the player whose turn it is. Changing viewpoint never advances the turn.
+3. Show the available draw and discard zones as distinct stacks with labels
+   and counts. Hover or focus a visible card to inspect it at reading size.
+   Highlight the source and eligible destinations when a card is selected.
+   Cancel returns it to its original place without changing game state.
+4. After a move, show the card travel between zones. Other cards close the
+   gap or make room. On a denied move, explain why and retain the current
+   selection. If the animation is interrupted, settle at the accepted state.
+5. **Restart** creates a fresh deal from the same definitions. **Leave table**
+   releases textures, timers and handlers and restores the library selection.
+
+### Opening a package
+
+- Keep discovery passive. On Open, recheck the selected game archive and
+  required set archives with `CFA.Reader`. Match kind and UUID against the
+  discovered records. Report duplicate, missing or incompatible definitions
+  before creating a visible table. Close readers on success and failure.
+- Start with a versioned, data-only table description. A proposed game
+  description names the required set UUIDs, seats, zones, layouts and initial
+  contents. Each set supplies keyed definitions with a display name and
+  front/back asset references. Resolve assets within their own set archive.
+  Share a back texture when several cards reference the same asset.
+- Reference a design by set UUID and definition key. Give each dealt copy a
+  separate instance UUID. Never use a display name, filename, CSV row number
+  or screen position as the identity of a live card.
+- A discovered package gets no permission to execute Lua. Use a bounded
+  data parser for the first table description. Leave executable game modules,
+  loose deck scripts and overrides disabled on this path until their trust
+  policy is defined. Archive integrity alone cannot establish that trust.
+- Keep the table description independent of the CFA container version.
+  File names, field names and schema versioning remain design proposals.
+  The current Studio CLI can provide PNGs and CSV data. A packaging step
+  must still connect those assets and their stable keys to the CFA writer.
+
+### One move from input to animation
+
+The local prototype should use the same authority boundary planned for online
+play. Start with one in-process authority and one visible seat at a time.
+
+1. Input requests a move using the acting seat, source, destination and
+   observed revision. To draw, request the top of a zone without naming a
+   hidden card. For a visible card use a reference valid for that seat.
+2. The authority checks the seat, revision and game permissions. The game
+   determines legal destinations and response timing. The engine enforces
+   zone membership and capacity. A rejected request leaves the revision,
+   card locations and counts unchanged.
+3. For an accepted move, use the existing Game movement operation once.
+   Advance the revision and derive each seat's visible changes from the
+   resulting state. Keep internal movement records and shuffle order private.
+4. Send only the permitted view to the renderer. A hidden card may expose
+   its back and location, never its definition key, front path or private
+   description. A hidden shuffle must break any trackable ordering. Clear
+   the previous seat's inspection panel and queued private visuals before
+   revealing another seat's hand.
+5. Animate the accepted change locally. Finishing or skipping an animation
+   must never draw a second card or resolve the next Operation. If a view
+   misses a revision, refresh it from the authority's current permitted view.
+
+A local seat switch is a development aid. It cannot establish multiplayer
+privacy on a shared computer. A later network test must use separate clients
+and check the actual messages sent to each one.
+
+### Run Bun preview fixture
+
+Use a deliberately reduced three-seat deal to test the table and artwork.
+These counts do not replace the game's full setup rules.
+
+| Source | Copies | What the preview exercises |
+| --- | ---: | --- |
+| Dog | 1 | A visible character and a distinct seat |
+| Bun | 4 | Two face-down Buns per Brace, inspectable only by their owner |
+| Havoc | 12 | Dog draw and discard zones, including Chase and Startle |
+| Survival | 15 | Two players drawing from one shared deck, including Panic |
+| Utility | 6 | One Almanac, one Interval and four copies of the same Choice design |
+| **Total** | **38** | **35 distinct designs with separate identities for all copies** |
+
+Use actual Studio fronts and backs at their original aspect ratios. Select
+distinct designs within each group except Choice. Keep the fixture's card
+selection and initial order reproducible for testing. No Run Bun names,
+counts or response rules belong in the generic engine.
+
+#### Fixed opening position
+
+Load the following position directly for the visual walkthrough. This is a
+snapshot after drawing, so the preview does not settle when players draw.
+The current drafts of *Hi Dog* and *The Turn* differ on that point. Each
+seat has five cards here. To test the deal animation, start with empty hands
+and put each hand back on its source deck, preserving the draw order below.
+Deal Bun A, Bun B, then Dog for this test only.
+
+| Zone or group | Cards in display order, or next draw first |
+| --- | --- |
+| Dog | Vex |
+| Brace A | Aisling · Eddie |
+| Brace B | Katie · Florian |
+| Day and interval | Day of the Bun · Interval |
+| Choice reserves | Yes No · Yes No · Yes No · Yes No |
+| Dog hand | Waterworks Wreck · Wrong End of the Alley · Window Shopping · The Perfect Carrot · Still Warm |
+| Havoc deck | Tea Garden Terror · Who Rang That! · Tannery Tangle · Theatre Critic · Your Table Is Ready · Low Tide · Tailor Shop Turmoil |
+| Bun A hand | Borrowed Time · A Change of Tack · A Long Reach · A Fine Mesh · A Bridge Between Friends |
+| Bun B hand | Between the Pages · A Little Push · A Clean Getaway · All Wound Up · A Little Attraction |
+| Survival deck | A Coat of Kindness · A Bad Tern · Bun in a Tin · Decoy Duty · A Reel Find |
+
+These are author-facing names for locating the sample designs. Bind them to
+stable keys when packaging. To build a Deck, insert the listed sequence in
+reverse so its next draw occupies the last index. The two Brace zones each
+hold two cards. Put two Choice copies beside each Brace in a separate reserve.
+Keep Choice cards out of hand counts. Both discard zones and the central play
+area start empty. The opening count is 11 setup cards, 15 in hands and 12
+still in decks.
+
+#### Table layout and private views
+
+Arrange the table around the viewing seat. Keep the same seat order when
+the viewpoint changes. This sketch shows Bun A's view. The labels describe
+regions, not additional windows or permanent labels over the artwork.
+
+    Dog · Vex · 5 backs       Day / Interval       Bun B · 5 backs
+                                                   Brace B · 2 backs
+
+    Havoc · 7                Chase and responses   Survival · 5
+    Havoc discard · 0        Selected target      Survival discard · 0
+
+    Brace A · 2              Bun A · 5-card fan    Choice reserve · 2
+
+- Keep the center open for the current action. Show the target by highlighting
+  its place in the Brace. Do not move the target into a second zone or reveal
+  its identity to make the highlight work.
+- Anchor the viewer's fan to the bottom edge. An inspected card must remain
+  fully on screen. If the window narrows, reduce overlap spacing in the fan
+  and collapse remote hands to a back with a count before shrinking the
+  inspected card. Never stretch the card to fill the available space.
+- A Brace stays face down on the table. Its owner may inspect either Bun
+  privately. Other seats see two distinct positions, even when neither name
+  is visible. Keep concealed names out of tooltips, status text and history.
+- When changing seats locally, cover the table before clearing the previous
+  view. Show the new seat's name and wait for confirmation before revealing
+  its hand. This is separate from turn order.
+
+#### Repeatable checks from the opening position
+
+Restart from the same position before each check. Afterward, restart twice and leave the table. Check for duplicate callbacks and stale art. These tests isolate engine
+behavior from unfinished card effects.
+
+| Check | Action | Expected result |
+| --- | --- | --- |
+| Shared draw | In the manual test, move one card from each Bun hand to the Survival discard, then refill A followed by B. | A gets A Coat of Kindness and B gets A Bad Tern. Survival has 3 left, its discard has 2 and Havoc still has 7. |
+| Separate draw | Move Still Warm to the Havoc discard and refill the Dog hand. | Tea Garden Terror enters the hand. Havoc has 6 left, its discard has 1 and Survival still has 5. |
+| Hidden target | As Dog, select the first position of Brace A for Waterworks Wreck. | The Dog sees a selected back. Bun A can privately inspect Aisling. Bun B cannot. |
+| Independent copies | Select one Choice card from A's reserve and move it to the center. | Only that instance moves. A retains one copy, B retains two, and both hands stay at five. |
+| Final shared draw | Prepare a separate race test with one Survival card left and room in both hands. Submit two requests for the same revision. | One request moves the card. The other receives a stale-state result. Any refill is a separate game decision. |
+
+After every accepted move, count 38 different instance IDs across all zones.
+After a rejected move, compare the revision, order and occupants with the
+prior state. A visual copy in flight never counts as an extra game card.
+
+#### First response sequence
+
+Use a separate rules test from the same position. The Dog declares
+**Waterworks Wreck** against Brace A's first Bun. Keep the Dog as the active
+turn while the right to respond changes.
+
+| Decision | Who may act | Next step |
+| --- | --- | --- |
+| Offer Startle | Dog | Play Wrong End of the Alley to offer Panic, or skip directly to the other Bun player's response. |
+| Offer Panic | Bun A only | Play Borrowed Time or pass. Both choices close this opportunity exactly once. |
+| Other Bun response | Bun B | Offer Nice and Nasty independently when available, or pass. |
+| Owner's Prep | Bun A | Offer applicable Prep. Stop this test before Guard choices. |
+
+Bun B holds Between the Pages deliberately. Its presence must never grant
+a Panic response against A's Chase. Repeat with no Startle, a pass, a
+duplicate reply and a reply from the wrong seat. Only accepted card plays
+move cards. Passing changes the decision state without consuming a card.
+The preview checks timing and visibility only. It assigns no invented effects
+to the selected cards.
+
+### Delivery and acceptance
+
+1. **Local table.** Run the opening-position checks above and the visual criteria in
+   [Rendering and multiplayer](#rendering-and-multiplayer). Test a missing set,
+   broken image and invalid deck reference. Each failure returns to the library
+   without a partial session. Keep Example Duel working independently.
+2. **Game rules.** Exercise the response test through the same move boundary.
+   Try a second fixture with different seat and zone counts to expose any
+   Run Bun assumptions before expanding the rules system.
+3. **Online table.** Host one session with Windows, macOS and Linux clients.
+   Check simultaneous draws for the final shared card, a stale request,
+   reconnection during a response, and hidden information in each client's
+   messages. Exactly one draw succeeds. All clients agree on public counts
+   and the active seat after resynchronization.
 
 ## First complete game
 

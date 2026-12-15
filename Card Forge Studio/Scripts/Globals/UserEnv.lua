@@ -576,7 +576,7 @@ InjectEnv("Forge", {
     @param number nY Vertical center in card-space coordinates.
     @param number nDiameter Optional positive finite diameter; defaults to the smaller source dimension.
     @ret void none No values returned.
-    @error Requires an active render pass and valid image path. Supplied diameter must be positive and finite. Image decoding or masking failures raise an error.
+    @throws Requires an active render pass and valid image path. Supplied diameter must be positive and finite. Image decoding or masking failures raise an error.
     @ex
     Forge.DrawImageCircular("Cards/Portrait.png", 412.5, 350, 500);
     !]]
@@ -591,7 +591,7 @@ InjectEnv("Forge", {
     @param number nWidth Positive finite oval width in card-space coordinates.
     @param number nHeight Positive finite oval height in card-space coordinates.
     @ret void none No values returned.
-    @error Requires an active render pass and valid image path. Dimensions must be positive and finite. Image decoding or masking failures raise an error.
+    @throws Requires an active render pass and valid image path. Dimensions must be positive and finite. Image decoding or masking failures raise an error.
     @ex
     Forge.DrawImageOval("Cards/Portrait.png", 412.5, 350, 320, 400);
     !]]
@@ -606,7 +606,7 @@ InjectEnv("Forge", {
     @param number nWidth Positive finite destination width.
     @param number nHeight Positive finite destination height.
     @ret void none No values returned.
-    @error Requires an active render pass, a valid image path and positive finite dimensions. Decoding or crop creation failures raise an error.
+    @throws Requires an active render pass, a valid image path and positive finite dimensions. Decoding or crop creation failures raise an error.
     @ex
     Forge.DrawImageCropped("Cards/Structure/Base/Land/Ashpoint.png", 485, 330, 460, 300);
     !]]
@@ -680,7 +680,7 @@ InjectEnv("Forge", {
     @ret number nTop Top edge of the rendered raster.
     @ret number nWidth Rendered raster width including effect padding.
     @ret number nHeight Rendered raster height including effect padding.
-    @error Requires an active render pass, valid Style/effect, finite coordinates and valid UTF-8 without line breaks. Invalid processors and rasters larger than two million pixels are rejected. No wrapping or rotation is performed.
+    @throws Requires an active render pass, valid Style/effect, finite coordinates and valid UTF-8 without line breaks. Invalid processors and rasters larger than two million pixels are rejected. No wrapping or rotation is performed.
     @ex Forge.DrawTextEffect("NAME", 412.5, 100, "Example", "Stamped", true, true);
     !]]
     DrawTextEffect  = Forge.DrawTextEffect,
@@ -696,7 +696,7 @@ InjectEnv("Forge", {
     @param boolean bBelow Optional lower-arc direction, default false.
     @ret number nWidth Straight-line text advance, not the curved bounding width.
     @ret number nHeight Font line height, not the curved bounding height.
-    @error Requires a render pass, valid Style, single-line UTF-8 text and positive finite radius. Text longer than a semicircle is rejected without resizing.
+    @throws Requires a render pass, valid Style, single-line UTF-8 text and positive finite radius. Text longer than a semicircle is rejected without resizing.
     @ex
     Forge.DrawTextCurved("NAME", 412.5, 175, "Eternal Warden", 650);
     !]]

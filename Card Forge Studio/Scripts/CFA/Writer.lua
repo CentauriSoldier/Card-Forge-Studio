@@ -14,7 +14,7 @@ local Writer = {};
 @param string pArchive New archive filename in the caller's staging directory.
 @param table tMetadata Package metadata excluding Schema and Entries.
 @param table tFiles Dense ordered records with Path and Bytes.
-@ret boolean|nil Success.
+@ret boolean|nil bSuccess True if the archive was written and verified, otherwise nil.
 @ret string|nil Failure category.
 !]]
 function Writer.write(pArchive, tMetadata, tFiles)
