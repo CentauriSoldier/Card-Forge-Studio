@@ -1,0 +1,72 @@
+--[[!
+@fqxn CFS.Architect.Zone
+@desc A rectangular CoG zone. Coordinates are relative to the parent. CoG owns the private child list and enforces the parent relationship.
+!]]
+namespace CFS.Architect
+{
+    class Zone : CoG.CoGZone
+    {
+        protected X      = 0;
+        protected Y      = 0;
+        protected Width  = 1;
+        protected Height = 1;
+
+        --[[!
+        @fqxn CFS.Architect.Zone.setName
+        @desc Renames this placement without changing its identity or children.
+        @param string sName Nonblank display name.
+        !]]
+        public final setName(sName)
+        {
+            assert(type(sName) == "string" and sName:find("%S") and not sName:find("%c"), "Enter a single-line object name.");
+            this.Name = sName:match("^%s*(.-)%s*$");
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Zone.Zone
+        @desc Creates an unparented rectangle in logical table units.
+        @param string sName Object tree label.
+        @param string sDescription Purpose shown in Properties.
+        @param number nX Left edge.
+        @param number nY Top edge.
+        @param number nWidth Horizontal extent.
+        @param number nHeight Vertical extent.
+        !]]
+        public Zone(sName, sDescription, nX, nY, nWidth, nHeight)
+        {
+            base(sName, sDescription);
+            this.setBounds(nX, nY, nWidth, nHeight);
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Zone.getBounds
+        @desc Copies the position and dimensions in X, Y, width, height order.
+        @ret table tBounds Independent four-number array.
+        !]]
+        public final getBounds()
+        {
+            return {this.X, this.Y, this.Width, this.Height};
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Zone.setBounds
+        @desc Validates the whole rectangle before updating its protected fields.
+        @param number nX Left edge.
+        @param number nY Top edge.
+        @param number nWidth Positive width.
+        @param number nHeight Positive height.
+        @throws Invalid coordinates or dimensions.
+        !]]
+        public final setBounds(nX, nY, nWidth, nHeight)
+        {
+            for nIndex, nValue in ipairs({nX, nY, nWidth, nHeight}) do
+                assert(type(nValue) == "number" and nValue % 1 == 0, "Expected integer zone coordinates.");
+            end
+            assert(nX and nY and nWidth and nHeight and nWidth > 0 and nHeight > 0, "Invalid zone rectangle.");
+            this.X = nX;
+            this.Y = nY;
+            this.Width = nWidth;
+            this.Height = nHeight;
+        }
+    }
+}

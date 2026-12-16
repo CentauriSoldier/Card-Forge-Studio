@@ -153,7 +153,7 @@ function Main.create(tOptions)
     local tWelcome = Welcome.create(_pRuntime);
     local sPage = "Welcome";
     local tDataSession = tOptions.dataSession or DataSession.create();
-    local dBaseWindow, dFinalWindow, dStyleWindow, dSourceWindow, dGameEditorWindow, dWikiWindow, dManualGuideWindow;
+    local dBaseWindow, dFinalWindow, dStyleWindow, dSourceWindow, dGameEditorWindow, dWikiWindow, dManualGuideWindow, dArchitectWindow;
 	local dManualWindow, dManualExportWindow;
     local showPage;
     local bDataLoaded = false;
@@ -796,6 +796,7 @@ function Main.create(tOptions)
         if (dGameEditorWindow and not dGameEditorWindow.close()) then return; end
 		if (dManualExportWindow and not dManualExportWindow.close()) then return; end
 		if (dManualWindow and not dManualWindow.close()) then return; end
+        if (dArchitectWindow and not dArchitectWindow.close()) then return; end
         if (dWikiWindow and not dWikiWindow.close()) then return; end
 
         local oGame = require("Windows.NewGame").Show(dFrame, CFS.Game.New);
@@ -843,6 +844,7 @@ function Main.create(tOptions)
             local oGame = tGames[nSelection + 1];
 			if (dManualExportWindow and not dManualExportWindow.close()) then return; end
 			if (dManualWindow and not dManualWindow.close()) then return; end
+            if (dArchitectWindow and not dArchitectWindow.close()) then return; end
             if (dWikiWindow and not dWikiWindow.close()) then return; end
             CFS.Game.Activate(oGame);
             INIFile.SetValue(FS.AppCFG, "Settings", "LastGame", oGame.GetUUID());
@@ -1172,6 +1174,7 @@ function Main.create(tOptions)
         if (dGameEditorWindow and not dGameEditorWindow.close()) then return; end
 		if (dManualExportWindow and not dManualExportWindow.close()) then return; end
 		if (dManualWindow and not dManualWindow.close()) then return; end
+        if (dArchitectWindow and not dArchitectWindow.close()) then return; end
         if (dWikiWindow and not dWikiWindow.close()) then return; end
         CFS.Game.Deactivate();
         bDataLoaded, sActiveCardSetName = false, "";
@@ -1332,7 +1335,22 @@ function Main.create(tOptions)
         });
     end},
         {false},
-        {"Mechanics Viewer"},
+        --[[!
+        @fqxn CFS.Windows.Main.Private.Functions.openArchitect
+        @desc Opens or raises the current game's table editor.
+        !]]
+        {"Architect", function()
+            local oGame = assert(CFS.Game.GetActive(), "Load a game first.");
+            if (dArchitectWindow) then dArchitectWindow.show(); return; end
+            --[[!
+            @fqxn CFS.Windows.Main.Private.Functions.architectClosed
+            @desc Releases the editor when it closes.
+            !]]
+            local function architectClosed()
+                dArchitectWindow = nil;
+            end
+            dArchitectWindow = require("Windows.Architect").create(dFrame, oGame.GetName(), FS.Game.Info, architectClosed);
+        end},
         {false},
         {"Docs", function()
             assert(CFS.Game.GetActive(), "Load a game first.");
@@ -1517,7 +1535,7 @@ function Main.create(tOptions)
         for sPath, tMenuItem in pairs(tMenuItems) do
             local bAvailable = type(tMenuItem.action) == "function";
 
-            if (sPath == "Card Set:Load" or sPath == "Game:Docs" or sPath == "Game:Rebuild Docs" or sPath == "Game:Style Editor" or sPath == "Game:Wiki" or sPath == "Game:Manual Editor") then bAvailable = not not CFS.Game.GetActive(); end
+            if (sPath == "Card Set:Load" or sPath == "Game:Docs" or sPath == "Game:Rebuild Docs" or sPath == "Game:Style Editor" or sPath == "Game:Architect" or sPath == "Game:Wiki" or sPath == "Game:Manual Editor") then bAvailable = not not CFS.Game.GetActive(); end
             if (sPath == "Card Set:Settings..." or sPath == "Card Set:Edit Source...") then bAvailable = bDataLoaded; end
             if (sPath == "Card Set:New") then bAvailable = not not CFS.Game.GetActive(); end
             if (sPath == "Game:Info..." or sPath == "Game:Browse" or sPath == "Game:Edit Source...") then bAvailable = not not CFS.Game.GetActive(); end
@@ -1595,6 +1613,10 @@ function Main.create(tOptions)
             return;
         end
         if (dGameEditorWindow and not dGameEditorWindow.close()) then
+            if (oEvent:CanVeto()) then oEvent:Veto(); end
+            return;
+        end
+        if (dArchitectWindow and not dArchitectWindow.close()) then
             if (oEvent:CanVeto()) then oEvent:Veto(); end
             return;
         end

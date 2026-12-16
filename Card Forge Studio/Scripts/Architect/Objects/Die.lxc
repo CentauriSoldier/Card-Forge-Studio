@@ -1,0 +1,131 @@
+--[[!
+@fqxn CFS.Architect.Die
+@desc A numbered tabletop die. Physical previews record a settled value. Direct rules rolls use CoG.
+!]]
+namespace CFS.Architect
+{
+    class Die : CoG.CoGObject
+    {
+        private final Sides = null;
+        private Face = 1;
+        private Material = "Plain";
+
+        --[[!
+        @fqxn CFS.Architect.Die.getMaterial
+        @desc Returns the surface finish independent of the body and marking colors.
+        @ret string sMaterial Saved finish name.
+        !]]
+        public getMaterial() { return this.Material; }
+
+        --[[!
+        @fqxn CFS.Architect.Die.setMaterial
+        @desc Sets the finish without changing the selected colors or the roll result.
+        @param string sMaterial Name from the shared die material list.
+        !]]
+        public setMaterial(sMaterial)
+        {
+            local tMaterial = require("Architect.DieMaterial");
+            assert(tMaterial.valid(sMaterial), "Invalid die material.");
+            this.Material = sMaterial;
+        }
+        private BodyColor = "#198DA1";
+        private MarkColor = "#FFF1C9";
+        private MarkOverrides = null;
+
+        --[[!
+        @fqxn CFS.Architect.Die.getMarkOverrides
+        @desc Copies the explicit number colors. Missing entries inherit the current Marks color.
+        @ret table tColors Number to HTML color mapping.
+        !]]
+        public getMarkOverrides()
+        {
+            local tColors = {};
+            for nValue, sColor in pairs(this.MarkOverrides) do
+                tColors[nValue] = sColor;
+            end
+            return tColors;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Die.setMarkColor
+        @desc Overrides one number or pip pattern. Passing nil restores inheritance.
+        @param number nValue Die number from one through the side count.
+        @param any sColor HTML RGB color or nil.
+        !]]
+        public setMarkColor(nValue, sColor)
+        {
+            assert(type(nValue) == "number" and nValue % 1 == 0 and nValue >= 1 and nValue <= this.Sides, "Invalid die number.");
+            assert(sColor == nil or (type(sColor) == "string" and sColor:match("^#%x%x%x%x%x%x$")), "Invalid number color.");
+            this.MarkOverrides[nValue] = sColor;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Die.getColors
+        @desc Returns the body and marking colors as HTML hex strings.
+        !]]
+        public getColors() { return this.BodyColor, this.MarkColor; }
+
+        --[[!
+        @fqxn CFS.Architect.Die.setColors
+        @desc Changes both colors after validating their six-digit RGB values.
+        @param string sBody Surface color.
+        @param string sMark Number or pip color.
+        !]]
+        public setColors(sBody, sMark)
+        {
+            assert(sBody:match("^#%x%x%x%x%x%x$") and sMark:match("^#%x%x%x%x%x%x$"), "Invalid die color.");
+            this.BodyColor = sBody;
+            this.MarkColor = sMark;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Die.Die
+        @desc Creates a die showing one until rolled.
+        @param number nSides Number of numbered faces.
+        @param string sName Display name.
+        !]]
+        public Die(nSides, sName)
+        {
+            base(sName or ("D"..tostring(nSides)), "Numbered tabletop die.");
+            assert(type(nSides) == "number" and nSides >= 2 and nSides % 1 == 0, "Expected at least two whole sides.");
+            this.Sides = nSides;
+            this.MarkOverrides = {};
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Die.getSides
+        @desc Returns the number of faces.
+        @ret number nSides Face count.
+        !]]
+        public getSides() { return this.Sides; }
+
+        --[[!
+        @fqxn CFS.Architect.Die.getFace
+        @desc Returns the current face without drawing a new random number.
+        @ret number nFace Current value.
+        !]]
+        public getFace() { return this.Face; }
+
+        --[[!
+        @fqxn CFS.Architect.Die.recordLanding
+        @desc Stores a resolved physical landing without consuming a random draw.
+        @param number nFace Upward number or tetrahedral tip.
+        !]]
+        public recordLanding(nFace)
+        {
+            assert(type(nFace) == "number" and nFace % 1 == 0 and nFace >= 1 and nFace <= this.Sides, "Invalid landing.");
+            this.Face = nFace;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Die.roll
+        @desc Resolves one roll and retains its result for display.
+        @ret number nFace New face value.
+        !]]
+        public roll()
+        {
+            this.Face = CoG.RNG.rollDice(this.Sides, 1, 1);
+            return this.Face;
+        }
+    }
+}
