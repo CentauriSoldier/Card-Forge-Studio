@@ -376,6 +376,17 @@ constant("FILESPEC_CARDSET_ROWPROC",        BuildFileSpecTable("RowProc",       
 !]]
 constant("FILESPEC_CARDSET_COLUMNS",        BuildFileSpecTable("Columns",       "csv"));
 --[[!
+@fqxn CFS.Constants.FILESPEC_GAME_ARCHITECT
+@pulsarlua table FILESPEC_GAME_ARCHITECT
+@desc Read-only file specification for the game-root Architect player profiles and deck recipes.
+@field string Ext Extension without its leading dot.
+@field string Extension Alias of Ext.
+@field string Filename Alias of Name.
+@field string Full Filename including extension. Value: Architect.lua.
+@field string Name Filename without extension.
+!]]
+constant("FILESPEC_GAME_ARCHITECT",         BuildFileSpecTable("Architect",     "lua"));
+--[[!
 @fqxn CFS.Constants.FILESPEC_GAME_CFG
 @pulsarlua table FILESPEC_GAME_CFG
 @desc Game configuration script file specification. Its fields are read-only; the exported constant spelling is preserved.

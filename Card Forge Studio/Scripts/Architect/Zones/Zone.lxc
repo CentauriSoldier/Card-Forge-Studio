@@ -10,6 +10,47 @@ namespace CFS.Architect
         protected Y      = 0;
         protected Width  = 1;
         protected Height = 1;
+        private Pinned = false;
+        private Locked = false;
+        private final Policy = null;
+
+        --[[!
+        @fqxn CFS.Architect.Zone.getAccess
+        @desc Returns this placement's access policy, independent of the editor lock.
+        !]]
+        public final getAccess() { return this.Policy; }
+
+        --[[!
+        @fqxn CFS.Architect.Zone.isPinned
+        @desc Reports whether this object's parent and local bounds are fixed.
+        !]]
+        public final isPinned() { return this.Pinned; }
+
+        --[[!
+        @fqxn CFS.Architect.Zone.setPinned
+        @desc Protects the local rectangle independently of canvas selection.
+        !]]
+        public final setPinned(bPinned)
+        {
+            assert(type(bPinned) == "boolean", "Expected a pin state.");
+            this.Pinned = bPinned;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Zone.isLocked
+        @desc Reports whether canvas pointer events pass through this object.
+        !]]
+        public final isLocked() { return this.Locked; }
+
+        --[[!
+        @fqxn CFS.Architect.Zone.setLocked
+        @desc Controls canvas hit testing while preserving tree access.
+        !]]
+        public final setLocked(bLocked)
+        {
+            assert(type(bLocked) == "boolean", "Expected a lock state.");
+            this.Locked = bLocked;
+        }
 
         --[[!
         @fqxn CFS.Architect.Zone.setName
@@ -35,6 +76,7 @@ namespace CFS.Architect
         public Zone(sName, sDescription, nX, nY, nWidth, nHeight)
         {
             base(sName, sDescription);
+            this.Policy = CFS.Architect.Access();
             this.setBounds(nX, nY, nWidth, nHeight);
         }
 
@@ -63,6 +105,8 @@ namespace CFS.Architect
                 assert(type(nValue) == "number" and nValue % 1 == 0, "Expected integer zone coordinates.");
             end
             assert(nX and nY and nWidth and nHeight and nWidth > 0 and nHeight > 0, "Invalid zone rectangle.");
+            assert(not this.Pinned or (this.X == nX and this.Y == nY and this.Width == nWidth and this.Height == nHeight),
+                "Unpin this object before moving or resizing it.");
             this.X = nX;
             this.Y = nY;
             this.Width = nWidth;

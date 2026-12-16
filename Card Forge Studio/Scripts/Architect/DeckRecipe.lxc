@@ -1,0 +1,50 @@
+--[[!
+@fqxn CFS.Architect.DeckRecipe
+@desc A validated game-wide definition. Placements share this definition while draws create distinct CoG cards.
+!]]
+namespace CFS.Architect
+{
+    class DeckRecipe
+    {
+        public final name    = null;
+        public final kind    = null;
+        public final profile = null;
+        public final rules   = null;
+
+        --[[!
+        @fqxn CFS.Architect.DeckRecipe.DeckRecipe
+        @desc Validates the definition and freezes an independent copy of its rules.
+        @param table tDraft Builder or decoded definition.
+        !]]
+        public DeckRecipe(tDraft)
+        {
+            assert(type(tDraft.name) == "string" and tDraft.name:find("%S"), "Missing deck name.");
+            assert(tDraft.kind == "Deck" or tDraft.kind == "Sideboard" or tDraft.kind == "Booster Pack", "Invalid deck type.");
+            assert(#tDraft.rules > 0, "Add a card first.");
+            for _, tRule in ipairs(tDraft.rules) do
+                assert(tRule.mode == "Card" or tRule.mode == "Random" or tRule.mode == "Repeat", "Invalid recipe mode.");
+                assert(type(tRule.count) == "number" and tRule.count % 1 == 0 and tRule.count >= 1 and tRule.count <= 999, "Invalid recipe quantity.");
+            end
+            this.name    = tDraft.name;
+            this.kind    = tDraft.kind;
+            this.profile = tDraft.profile or "";
+            this.rules   = table.readonly(clone(tDraft.rules));
+        }
+
+        --[[!
+        @fqxn CFS.Architect.DeckRecipe.draft
+        @desc Makes an independent mutable copy for the builder.
+        @ret table tDraft Editable definition.
+        !]]
+        public draft()
+        {
+            local tRules = {};
+            for nIndex, tRule in ipairs(this.rules) do
+                local tCopy = {};
+                for sKey, vValue in pairs(tRule) do tCopy[sKey] = vValue; end
+                tRules[nIndex] = tCopy;
+            end
+            return {name = this.name, kind = this.kind, profile = this.profile, rules = tRules};
+        }
+    }
+}

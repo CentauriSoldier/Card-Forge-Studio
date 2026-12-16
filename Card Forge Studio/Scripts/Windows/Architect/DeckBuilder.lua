@@ -12,7 +12,7 @@ local Builder = {};
 !]]
 function Builder.create(dParent, tLayout, nIndex, tCatalog, oNew)
     local tSource = tLayout.decks[nIndex];
-    local tDraft = tSource and clone(tSource) or {name="",kind="Deck",rules={}};
+    local tDraft = tSource and tSource.draft() or {name="",kind="Deck",rules={}};
     local d = wx.wxDialog(dParent,wx.wxID_ANY,"Deck Builder",wx.wxDefaultPosition,wx.wxDefaultSize,
         wx.wxDEFAULT_DIALOG_STYLE+wx.wxRESIZE_BORDER);
     local body = wx.wxBoxSizer(wx.wxVERTICAL);
@@ -39,6 +39,18 @@ function Builder.create(dParent, tLayout, nIndex, tCatalog, oNew)
     !]]
     local function choice(o,t)
         return put(o,wx.wxChoice(d,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(160,-1),t),1);
+    end
+    local pIcons = assert(debug.getinfo(1,"S").source:match("^@(.+[/\\])")).."../../../Images/Controls/";
+    --[[!
+    @fqxn CFS.Windows.Architect.DeckBuilder.action
+    @desc Adds an accessible action using the PNG companion of the control SVG.
+    !]]
+    local function action(oRow,sIcon,sHint)
+        local oBitmap = wx.wxBitmap(pIcons..sIcon..".png",wx.wxBITMAP_TYPE_PNG);
+        local oButton = wx.wxBitmapButton(d,wx.wxID_ANY,oBitmap,wx.wxDefaultPosition,wx.wxSize(30,30));
+        oButton:SetName(sHint);
+        oButton:SetToolTip(sHint);
+        return put(oRow,oButton);
     end
     local top = row();
     put(top,wx.wxStaticText(d,wx.wxID_ANY,"Name"));
@@ -71,14 +83,14 @@ function Builder.create(dParent, tLayout, nIndex, tCatalog, oNew)
     local tools = row();
     put(tools,wx.wxStaticText(d,wx.wxID_ANY,"Quantity"));
     local qty = put(tools,wx.wxSpinCtrl(d,wx.wxID_ANY,"1",wx.wxDefaultPosition,wx.wxSize(68,-1),wx.wxSP_ARROW_KEYS,1,999,1));
-    local fixed = put(tools,wx.wxButton(d,wx.wxID_ANY,"Add Card"));
-    local random = put(tools,wx.wxButton(d,wx.wxID_ANY,"Add Random"));
+    local fixed = action(tools,"Architect/AddCard","Add Card");
+    local random = action(tools,"Architect/AddRandom","Add Random");
     local repeats = put(tools,wx.wxCheckBox(d,wx.wxID_ANY,"Allow repeats"));
     repeats:SetToolTip("Applies within each random line. Separate lines draw independently.");
     tools:AddStretchSpacer();
-    local remove = put(tools,wx.wxButton(d,wx.wxID_ANY,"Remove"));
+    local remove = action(tools,"Delete","Remove");
     local foot = row();
-    local preview = put(foot,wx.wxButton(d,wx.wxID_ANY,"Preview Draw"));
+    local preview = action(foot,"Architect/PreviewDraw","Preview Draw");
     foot:AddStretchSpacer();
     local apply = put(foot,wx.wxButton(d,wx.wxID_ANY,"Apply"));
     put(foot,wx.wxButton(d,wx.wxID_CANCEL,"Cancel"));
@@ -217,10 +229,11 @@ function Builder.create(dParent, tLayout, nIndex, tCatalog, oNew)
             local format = formats[profile:GetSelection()+1];
             if (not format) then wx.wxMessageBox("Select a print profile.","Deck Builder",wx.wxOK,d); return; end
             tDraft.profile = format.id;
-            local ok,s = tLayout.fitRecipe(nIndex,tDraft,oNew);
+            local oRecipe = CFS.Architect.DeckRecipe(tDraft);
+            local ok,s = tLayout.fitRecipe(nIndex,oRecipe,oNew);
             if (not ok) then wx.wxMessageBox(s,"Cannot fit deck",wx.wxOK,d); return; end
             nIndex = nIndex or #tLayout.decks+1;
-            tLayout.decks[nIndex] = tDraft;
+            tLayout.decks[nIndex] = oRecipe;
             if (d:IsModal()) then d:EndModal(wx.wxID_OK); end
         else
             local tNames = {};

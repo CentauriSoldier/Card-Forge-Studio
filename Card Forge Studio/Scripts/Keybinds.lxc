@@ -15,6 +15,11 @@ namespace CFS
         -- No game data belongs here. INI sections hold custom overrides ONLY.
         -- ====================================================================
         private static _tDefaults = {
+            -- -------------------- ARCHITECT --------------------
+            ["Architect"] = {
+                {id = "Delete", label = "Delete selected object", chord = "Delete"},
+            },
+
             -- -------------------- FORGE --------------------
             ["Forge"] = {
                 {id = "Front", label = "Show front", chord = "Left"},

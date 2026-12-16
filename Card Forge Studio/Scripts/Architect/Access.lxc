@@ -1,0 +1,93 @@
+--[[!
+@fqxn CFS.Architect.Access
+@desc Per-placement permissions and scoped grants. Drafts remain detached until validation succeeds.
+!]]
+namespace CFS.Architect
+{
+    class Access
+    {
+        private Data = null;
+
+        --[[!
+        @fqxn CFS.Architect.Access.Access
+        @desc Starts with private access and no targeting exceptions.
+        !]]
+        public Access()
+        {
+            this.apply(this.preset("Private"));
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Access.preset
+        @desc Returns editable defaults for a new policy.
+        !]]
+        public preset(sPreset)
+        {
+            local t = {Scope = "Player", Owner = "Player", Controller = "Owner", View = "Owner",
+                Peek = "Owner", Draw = "Nobody", Place = "Owner", Select = "Owner", Rules = {}};
+            if (sPreset == "Shared draw") then
+                t.Scope, t.Owner, t.Controller, t.Peek = "Game", "Game", "Game", "Nobody";
+                t.View, t.Draw, t.Place, t.Select = "Nobody", "Everyone", "Nobody", "Nobody";
+            elseif (sPreset == "Public discard") then
+                t.Scope, t.Owner, t.Controller, t.Peek = "Game", "Game", "Game", "Nobody";
+                t.View, t.Place, t.Select = "Everyone", "Everyone", "Nobody";
+            elseif (sPreset == "Public fan") then
+                t.View = "Everyone";
+            elseif (sPreset == "Private draw") then
+                t.View, t.Draw, t.Select, t.Peek = "Nobody", "Owner", "Nobody", "Nobody";
+            else
+                assert(sPreset == "Private", "Unknown access preset.");
+            end
+            return t;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Access.draft
+        @desc Copies the complete policy including the ordered rule list.
+        !]]
+        public draft() { return clone(this.Data); }
+
+        --[[!
+        @fqxn CFS.Architect.Access.audience
+        @desc Accepts a relationship or a list of seat numbers and inclusive ranges.
+        !]]
+        private audience(sValue)
+        {
+            local tNames = {Nobody=true, Owner=true, Controller=true, Allies=true, Opponents=true, Everyone=true};
+            if (tNames[sValue]) then return true; end
+            if (type(sValue) ~= "string" or #sValue > 512) then return false; end
+            for sPart in (sValue..","):gmatch("(.-),") do
+                local a, b = sPart:match("^%s*(%d+)%s*%-%s*(%d+)%s*$");
+                if (not a) then a = sPart:match("^%s*(%d+)%s*$"); b = a; end
+                if (not a or tonumber(a) < 1 or tonumber(a) > tonumber(b) or tonumber(b) > 99) then return false; end
+            end
+            return true;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Access.apply
+        @desc Validates every audience and grant before replacing the current policy.
+        !]]
+        public apply(t)
+        {
+            local tScopes = {Player=true, Alliance=true, Game=true};
+            assert(tScopes[t.Scope] and tScopes[t.Owner], "Choose scope and ownership.");
+            assert(t.Controller == "Owner" or tScopes[t.Controller], "Choose a controller.");
+            for _, sKey in ipairs({"View","Peek","Draw","Place","Select"}) do
+                assert(this.audience(t[sKey]), sKey.." requires an audience or seat numbers from 1 to 99.");
+            end
+            local tSources = {Card=true, ["Card type"]=true, Ability=true};
+            local tActions = {Attach=true, Select=true, Move=true, Inspect=true, Draw=true, Place=true};
+            local tRelations = {Self=true, Ally=true, Opponent=true, Any=true};
+            for _, r in ipairs(t.Rules) do
+                assert(tSources[r.Source] and tActions[r.Action] and tRelations[r.Relation], "Invalid targeting rule.");
+                assert(type(r.Name) == "string" and r.Name:find("%S") and #r.Name <= 256, "Enter a source name.");
+                assert(type(r.Target) == "string" and #r.Target <= 256, "Invalid target type.");
+                assert(r.Basis == "Owner" or r.Basis == "Controller", "Choose an owner or controller.");
+                assert(r.Choice == "Random" or r.Choice == "Choose", "Invalid selection method.");
+                assert(r.Consent == 0 or r.Consent == 1, "Invalid consent setting.");
+            end
+            this.Data = clone(t);
+        }
+    }
+}

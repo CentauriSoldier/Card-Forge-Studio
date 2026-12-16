@@ -65,6 +65,7 @@ local _sOriginalPackagePath = package.path;
 @field string ENV Active ENV path.
 @field string Info Active Info path.
 @field string Styles Active Styles path.
+@field string Architect Active game-root player profile and deck file.
 @field string Effects Active Scripts/Effects.lua processor path.
 !]]
 local tGame     = {
@@ -84,6 +85,7 @@ local tGame     = {
     Info        = "",
     Styles      = "",
     Effects     = "",
+    Architect   = "",
 };
 local tGameDecoy    = {};
 local tGameMeta     = {
@@ -265,7 +267,7 @@ tFS.GetManifest = function(sKind, tContext)
     if (sKind == "Game") then
 		local tFolders;
         local tFiles = { ["autocomplete.lua"] = "return {version = 1, items = {}};\r\n", ["Info.ini"] = "[SETTINGS]\r\nIncludePlugins=false\r\nName="..sName.."\r\n" };
-        for sTarget, sTemplate in pairs({["Scripts/CFG.lua"] = "CFG.lua", ["Scripts/ENV.lua"] = "ENV.lua", ["Scripts/Effects.lua"] = "Effects.lua", ["Styles.ini"] = "Styles.ini"}) do
+        for sTarget, sTemplate in pairs({[FILESPEC_GAME_ARCHITECT.Full] = FILESPEC_GAME_ARCHITECT.Full, ["Scripts/CFG.lua"] = "CFG.lua", ["Scripts/ENV.lua"] = "ENV.lua", ["Scripts/Effects.lua"] = "Effects.lua", ["Styles.ini"] = "Styles.ini"}) do
             local hFile = assert(io.open(pTemplates.."/"..sTemplate, "rb"));
             tFiles[sTarget] = assert(hFile:read("a")); assert(hFile:close());
         end
@@ -571,7 +573,7 @@ end
 --[[!
 @fqxn CFS.Modules.FS.Game.Functions.Prep
 @pulsarlua function FS.Game.Prep
-@desc Validates a game's required paths before publishing them. Missing Fonts, Manual content directories and Exports/Web are created on game loading. Existing contents are preserved; missing generated autocomplete and Scripts/Effects.lua files are also created.
+@desc Validates a game's required paths before publishing them. Missing Fonts, Manual content directories and Exports/Web are created on game loading. Existing contents are preserved; missing Architect, generated autocomplete and Scripts/Effects.lua files are also created.
 @param Game oGame Game to prepare.
 !]]
 tGame.Prep = function(oGame)
@@ -586,6 +588,7 @@ tGame.Prep = function(oGame)
         Docs        = pRoot.."/Docs",
 		Manual		= pRoot.."/Manual",
         ENV         = pScripts.."/ENV",
+        Architect   = pRoot.."/"..FILESPEC_GAME_ARCHITECT.Full,
         Effects     = pScripts.."/Effects.lua",
         Exports     = pRoot.."/Exports",
         Fonts       = pRoot.."/Fonts",
@@ -600,7 +603,7 @@ tGame.Prep = function(oGame)
     for sKey, pPath in pairs(tPaths) do
         if (sKey == "Info" or sKey == "Styles") then
             CheckFile(pPath);
-        elseif (sKey ~= "Wiki" and sKey ~= "Manual" and sKey ~= "Exports" and sKey ~= "Effects" and sKey ~= "Fonts") then
+        elseif (sKey ~= "Architect" and sKey ~= "Wiki" and sKey ~= "Manual" and sKey ~= "Exports" and sKey ~= "Effects" and sKey ~= "Fonts") then
             CheckFolder(pPath);
         end
     end
@@ -610,6 +613,17 @@ tGame.Prep = function(oGame)
 	PrepareManualFolders(pRoot);
 	require("Manual.Appearance").ensure(pRoot.."/Manual");
     assert(wx.wxDirExists(tPaths.Fonts) or wx.wxMkdir(tPaths.Fonts), "Cannot create game font folder: "..tPaths.Fonts);
+
+    if (not wx.wxFileExists(tPaths.Architect)) then
+        assert(not wx.wxDirExists(tPaths.Architect), "Architect path is a directory.");
+        local sFile = FILESPEC_GAME_ARCHITECT.Full;
+        local hTemplate = assert(io.open(pTemplates.."/"..sFile, "rb"));
+        local sSource = assert(hTemplate:read("a"));
+        assert(hTemplate:close());
+        local tModel = require("Windows.Editors.Common").model({});
+        tModel.files[1] = {name = sFile, path = tPaths.Architect, kind = "lua", text = sSource, missing = true};
+        tModel.restore(1);
+    end
 
     --Add the optional processor starter only when absent; never replace game edits.
     if (not wx.wxFileExists(tPaths.Effects)) then

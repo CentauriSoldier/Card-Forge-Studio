@@ -21,6 +21,20 @@ local WindowState = {};
 local _tPolicies = {};
 local _tWindows = {};
 local _bRaising = false;
+local _nModalDepth = 0;
+
+--[[!
+@fqxn CFS.Windows.WindowState.Functions.showModal
+@desc Keeps the owner in the normal window group but suppresses group raising during the modal loop and owner reactivation.
+@param any dDialog Owned settings dialog.
+!]]
+function WindowState.showModal(dDialog)
+    _nModalDepth = _nModalDepth + 1;
+    local bOK, vResult = pcall(dDialog.ShowModal, dDialog);
+    _nModalDepth = _nModalDepth - 1;
+    if (not bOK) then error(vResult, 0); end
+    return vResult;
+end
 
 --[[!
 @fqxn CFS.Windows.WindowState.Functions.getRaiseTogether
@@ -49,7 +63,7 @@ end
 @param any dWindow Window.
 !]]
 function WindowState.raiseOthers(dWindow)
-    if (_bRaising or not WindowState.getRaiseTogether()) then return false; end
+    if (_nModalDepth > 0 or _bRaising or not WindowState.getRaiseTogether()) then return false; end
     _bRaising = true;
 
     --On Windows, Raise activates each frame and interrupts menus and grid clicks.

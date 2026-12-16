@@ -18,7 +18,8 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
     dCanvas:SetScrollRate(1, 1);
     dCanvas:EnableScrolling(false, false);
     dCanvas:SetBackgroundStyle(wx.wxBG_STYLE_PAINT);
-    local tThrows = Throws.create(dCanvas, fStatus, tDice);
+    local tRollDice = {};
+    local tThrows = Throws.create(dCanvas, fStatus, tRollDice);
     local bRolling = false;
     local oSelected, bGrid, tDrag = oRoot, true, nil;
     local bSnap, nSpacing = false, 40;
@@ -70,6 +71,7 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
     !]]
     local function wheel(oEvent)
         if (tDrag or oEvent:GetWheelDelta() == 0) then return; end
+        if (tLayout and tLayout.viewer and nZoom <= 1 and not oEvent:ControlDown()) then oEvent:Skip(); return; end
         local nTurns = oEvent:GetWheelRotation() / oEvent:GetWheelDelta();
         if (nTurns == 0) then return; end
         if (oEvent:ControlDown()) then
@@ -101,6 +103,48 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
     end
 
     --[[!
+    @fqxn CFS.Windows.Architect.Canvas.spread
+    @desc Illustrates spacing and facing using anonymous card shapes. Never reads any hand contents.
+    !]]
+    local function spread(oDC, t, x, y, w, h)
+        if (w < 20 or h < 16) then return; end
+        local n = math.min(t.Capacity == 0 and 5 or t.Capacity, 7);
+        local bCurve = t.Shape == "Curved" and n > 1;
+        local nSpan = (n-1)*t.Spacing/100;
+        local a = math.min(w/(nSpan + (bCurve and 1.6 or 1.05)), h/(bCurve and 2.2 or 1.45));
+        if (a < 3) then return; end
+        local oGC = wx.wxGraphicsContext.Create(oDC);
+        local bUp = t.Facing == "Up";
+        local oPen = wx.wxPen(wx.wxColour(bUp and "#487082" or "#86C9DC"), 1, wx.wxPENSTYLE_SOLID);
+        local oPaper = wx.wxBrush(wx.wxColour(bUp and "#F4EEDC" or "#264260"));
+        local oInk = wx.wxBrush(wx.wxColour(bUp and "#BB5647" or "#87BDCD"));
+        oGC:SetPen(oPen);
+        for i = 1, n do
+            local u = n > 1 and (2*i-n-1)/(n-1) or 0;
+            local r = bCurve and 0.35*u or 0;
+            local cx = x+w/2+u*nSpan*a/2;
+            local cy = y+h/2+(bCurve and (u*u-0.5)*0.34*a or 0);
+            local c, s = a*math.cos(r), a*math.sin(r);
+            for j, tPoints in ipairs({{{-0.5,-0.7},{0.5,-0.7},{0.5,0.7},{-0.5,0.7}},
+                {{0,-0.28},{0.19,0},{0,0.28},{-0.19,0}}}) do
+                local oPath = oGC:CreatePath();
+                for k, p in ipairs(tPoints) do
+                    local px, py = cx+c*p[1]-s*p[2], cy+s*p[1]+c*p[2];
+                    if (k == 1) then oPath:MoveToPoint(px,py); else oPath:AddLineToPoint(px,py); end
+                end
+                oPath:CloseSubpath();
+                oGC:SetBrush(j == 1 and oPaper or oInk);
+                oGC:DrawPath(oPath);
+                oPath:delete();
+            end
+        end
+        oGC:delete();
+        oPen:delete();
+        oPaper:delete();
+        oInk:delete();
+    end
+
+    --[[!
     @fqxn CFS.Windows.Architect.Canvas.draw
     @desc Fits logical bounds to the viewport and paints the hierarchy and selected corners.
     !]]
@@ -129,6 +173,7 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
         @desc Records the hit area, draws a zone and labels it when space permits.
         !]]
         local function zone(oZone, sFill, sLine, nParentX, nParentY)
+            if (tLayout and tLayout.hidden and tLayout.hidden[oZone]) then return; end
             local t = oZone.getBounds();
             local oDie = tDice[oZone];
             local tPose = bRolling and oDie and tThrows.state(oDie, nScale);
@@ -178,7 +223,10 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             elseif (nWidth > nTextWidth + 24 and nHeight > nTextHeight + 18) then
                 oDC:DrawText(sName, nX + 12, nY + 9);
             end
-            local tDeck = tLayout and tLayout.decks[tLayout.links[oZone]];
+            if (tKinds[oZone] == "Fan" or tKinds[oZone] == "Hand") then
+                spread(oDC, oZone.getSpread(), nX+6, nY+nTextHeight+14, nWidth-12, nHeight-nTextHeight-20);
+            end
+            local tDeck = tLayout and not tLayout.viewer and tLayout.decks[tLayout.links[oZone]];
             if (tDeck and nHeight > 3*nTextHeight+22) then
                 local nCards = 0;
                 for _, tRule in ipairs(tDeck.rules) do nCards = nCards+tRule.count; end
@@ -216,7 +264,7 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             oDC:DrawLine(nRight, nY, nRight, nBottom);
             oDC:DrawLine(nRight, nBottom, nX, nBottom);
             oDC:DrawLine(nX, nBottom, nX, nY);
-            if (oSelected ~= oRoot and not tDice[oSelected] and tKinds[oSelected] ~= "Deck") then
+            if (oSelected ~= oRoot and not oSelected.isPinned() and not oSelected.isLocked() and not tDice[oSelected] and tKinds[oSelected] ~= "Deck") then
                 for nI = 0, 2 do
                     for nJ = 0, 2 do
                         if (nI ~= 1 or nJ ~= 1) then
@@ -249,12 +297,14 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
     @desc Selects the frontmost zone and captures its original bounds for dragging or edge resizing.
     !]]
     local function press(oEvent)
+        dCanvas:SetFocus();
         local nX, nY = oEvent:GetX(), oEvent:GetY();
         if (bRolling) then
+            if (tLayout and tLayout.viewer and not tLayout.viewer.active) then return; end
             for i = #tRects, 1, -1 do
                 local tItem = tRects[i];
                 local x, y, w, h = table.unpack(tItem.bounds);
-                if (tItem.die and math.max(math.abs(nX-x-w/2), math.abs(nY-y-h/2)) <= math.min(w,h)/2) then
+                if (tItem.die and not tItem.zone.isLocked() and math.max(math.abs(nX-x-w/2), math.abs(nY-y-h/2)) <= math.min(w,h)/2) then
                     tThrows.begin(tItem, nX, nY, nScale);
                     return;
                 end
@@ -262,16 +312,17 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             return;
         end
         -- Only the selected controls take priority. Interior clicks still reach the frontmost child.
-        for nIndex = #tRects + 1, 2, -1 do
+        for nIndex = #tRects + (tSelection and 1 or 0), 2, -1 do
             local bOverlay = nIndex > #tRects;
             local tItem = bOverlay and tSelection or tRects[nIndex];
             if (not tItem) then return; end
             local x, y, w, h = table.unpack(tItem.bounds);
             local bGrip = tItem.moveX and math.abs(nX - tItem.moveX) <= 9 and math.abs(nY - tItem.moveY) <= 9;
             local bEdge = math.min(math.abs(nX - x), math.abs(nX - x - w), math.abs(nY - y), math.abs(nY - y - h)) <= 5;
-            if ((not bOverlay or (tItem.zone ~= oRoot and (bGrip or bEdge))) and
+            if (not tItem.zone.isLocked() and (not bOverlay or (tItem.zone ~= oRoot and not tItem.zone.isPinned() and (bGrip or bEdge))) and
                 nX >= x - 5 and nY >= y - 5 and nX <= x + w + 5 and nY <= y + h + 5) then
                 fSelect(tItem.zone);
+                if (tItem.zone.isPinned()) then return; end
                 local nMinW, nMinH = 1, 1;
                 for _, oChild in ipairs(tItem.zone.getChildZones()) do
                     local r = oChild.getBounds();
@@ -289,7 +340,7 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
                 return;
             end
         end
-        fSelect(oRoot);
+        if (not oRoot.isLocked()) then fSelect(oRoot); end
     end
 
     --[[!
@@ -298,7 +349,7 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
     !]]
     local function move(oEvent)
         if (bRolling) then tThrows.move(oEvent:GetX(), oEvent:GetY()); return; end
-        if (not tDrag) then return; end
+        if (not tDrag or tDrag.zone.isPinned() or tDrag.zone.isLocked()) then return; end
         local t = tDrag;
         local nX, nY, nW, nH = table.unpack(t.bounds);
         local nDX = math.floor((oEvent:GetX() - t.x) / nScale + 0.5);
@@ -418,10 +469,46 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
     local function rollMode(bEnabled)
         release();
         tThrows.reset();
+        for oZone in pairs(tRollDice) do tRollDice[oZone] = nil; end
+        if (bEnabled) then
+            for oZone, oDie in pairs(tDice) do tRollDice[oZone] = oDie; end
+        end
         bRolling = bEnabled;
         dCanvas:Refresh(false);
     end
 
+    --[[!
+    @fqxn CFS.Windows.Architect.Canvas.activate
+    @desc Clears stale hit targets and resets the viewport when switching player profiles.
+    !]]
+    local function activate(tNew)
+        release();
+        tRects, tSelection = {}, nil;
+        if (tNew) then
+            tLayout, oRoot, tKinds, tDice = tNew, tNew.root, tNew.kinds, tNew.dice;
+            oSelected, nZoom = oRoot, 1;
+            dCanvas:Scroll(0, 0);
+        end
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Architect.Canvas.context
+    @desc Finds the topmost drawn object at the pointer without starting a drag.
+    !]]
+    local function context(oEvent)
+        if (bRolling or tDrag or not tLayout or not tLayout.context) then return; end
+        local nX, nY = oEvent:GetX(), oEvent:GetY();
+        for i = #tRects, 1, -1 do
+            local x, y, w, h = table.unpack(tRects[i].bounds);
+            if (not tRects[i].zone.isLocked() and nX >= x and nY >= y and nX < x+w and nY < y+h) then
+                dCanvas:SetFocus();
+                tLayout.context(dCanvas, tRects[i].zone);
+                return;
+            end
+        end
+    end
+
+    dCanvas:Connect(wx.wxEVT_RIGHT_UP, context);
     dCanvas:Connect(wx.wxEVT_MOUSEWHEEL, wheel);
     dCanvas:Connect(wx.wxEVT_PAINT, draw);
     dCanvas:Connect(wx.wxEVT_SIZE, resize);
@@ -429,7 +516,7 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
     dCanvas:Connect(wx.wxEVT_MOTION, move);
     dCanvas:Connect(wx.wxEVT_LEFT_UP, release);
     dCanvas:Connect(wx.wxEVT_MOUSE_CAPTURE_LOST, release);
-    return {panel = dCanvas, refresh = refresh, zoom = zoom, rollMode = rollMode};
+    return {panel = dCanvas, activate = activate, refresh = refresh, zoom = zoom, rollMode = rollMode};
 end
 
 return Canvas;

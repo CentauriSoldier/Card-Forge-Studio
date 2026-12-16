@@ -1349,7 +1349,37 @@ function Main.create(tOptions)
             local function architectClosed()
                 dArchitectWindow = nil;
             end
-            dArchitectWindow = require("Windows.Architect").create(dFrame, oGame.GetName(), FS.Game.Info, architectClosed);
+            dArchitectWindow = require("Windows.Architect").create(dFrame, oGame.GetName(), FS.Game.Architect, architectClosed);
+        end},
+        --[[!
+        @fqxn CFS.Windows.Main.Private.Functions.resetArchitect
+        @desc Replaces only the active game's Architect data after confirmation. Validates the starter independently of the damaged layout.
+        !]]
+        {"Reset Architect...", function()
+            local oGame = assert(CFS.Game.GetActive(), "Load a game first.");
+            local pFile = FS.Game.Architect;
+            local sName = FILESPEC_GAME_ARCHITECT.Full;
+            local pTemplate = FS.Templates.."/"..sName;
+            local sQuestion = "Reset Architect for "..oGame.GetName().."?\n\nThis permanently erases all Architect data for this game, including profiles, layouts, deck recipes, phases and designer settings. Cards and other game files are kept.\n\nThis cannot be undone. Continue?";
+            if (wx.wxMessageBox(sQuestion, "Reset Architect", wx.wxYES_NO + wx.wxNO_DEFAULT + wx.wxICON_WARNING, dFrame) ~= wx.wxYES) then return; end
+
+            local Common = require("Windows.Editors.Common");
+            local tStarter = Common.model({{path = pTemplate, name = sName, kind = "lua"}});
+            require("Architect.Layout").open(pTemplate);
+            if (dArchitectWindow and not dArchitectWindow.close()) then return; end
+            assert(CFS.Game.GetActive() == oGame and FS.Game.Architect == pFile and pFile ~= "", "The active game changed. Reset cancelled.");
+            local tTarget = {path = pFile, name = sName, kind = "lua"};
+            if (wx.wxFileExists(pFile)) then
+                local tModel = Common.model({tTarget});
+                tModel.files[1].text = tStarter.files[1].text;
+                tModel.save();
+            else
+                local tModel = Common.model({});
+                tTarget.text, tTarget.missing = tStarter.files[1].text, true;
+                tModel.files[1] = tTarget;
+                tModel.restore(1);
+            end
+            wx.wxMessageBox("Architect has been reset for "..oGame.GetName()..".", "Reset Architect", wx.wxOK + wx.wxICON_INFORMATION, dFrame);
         end},
         {false},
         {"Docs", function()
@@ -1543,7 +1573,7 @@ function Main.create(tOptions)
             if (sPath == "Game:Export Game..." or sPath == "Card Set:Import Card Set...") then bAvailable = not not CFS.Game.GetActive() and not tDataSession.exporting; end
             if (sPath == "Card Set:Export Card Set...") then bAvailable = bDataLoaded and not tDataSession.exporting; end
             if (sPath == "Game:Import Game...") then bAvailable = not tDataSession.exporting; end
-            if (sPath == "Game:Close Game") then bAvailable = not not CFS.Game.GetActive() and not tDataSession.exporting; end
+            if (sPath == "Game:Close Game" or sPath == "Game:Reset Architect...") then bAvailable = not not CFS.Game.GetActive() and not tDataSession.exporting; end
             if (sPath == "Card Set:Close Card Set") then bAvailable = bDataLoaded and not tDataSession.exporting; end
 
             if (sPath == "Window:Base Data" or sPath == "Window:Final Data") then

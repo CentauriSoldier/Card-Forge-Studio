@@ -1,0 +1,48 @@
+--[[!
+@fqxn CFS.Architect.Fan
+@desc A spread of cards with independent presentation, capacity and selection constraints.
+!]]
+namespace CFS.Architect
+{
+    class Fan : CFS.Architect.Zone
+    {
+        private Spread = null;
+
+        --[[!
+        @fqxn CFS.Architect.Fan.Fan
+        @desc Creates a temporary face-up selection area.
+        !]]
+        public Fan(sName, sDescription, nX, nY, nWidth, nHeight)
+        {
+            base(sName, sDescription, nX, nY, nWidth, nHeight);
+            this.setSpread({Shape="Curved", Facing="Up", Lifetime="Temporary", Spacing=60, Capacity=0, Minimum=0, Maximum=1});
+            local oAccess = this.getAccess();
+            oAccess.apply(oAccess.preset("Public fan"));
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Fan.getSpread
+        @desc Returns an independent configuration for editing.
+        !]]
+        public final getSpread() { return clone(this.Spread); }
+
+        --[[!
+        @fqxn CFS.Architect.Fan.setSpread
+        @desc Applies a complete spread. Spacing is a percentage of card width. Zero capacity is unlimited.
+        !]]
+        public final setSpread(t)
+        {
+            assert(t.Shape == "Curved" or t.Shape == "Straight", "Invalid arrangement.");
+            assert(t.Facing == "Up" or t.Facing == "Down", "Invalid facing.");
+            assert(t.Lifetime == "Permanent" or t.Lifetime == "Temporary", "Invalid lifetime.");
+            for _, sKey in ipairs({"Spacing","Capacity","Minimum","Maximum"}) do
+                local n = t[sKey];
+                assert(type(n) == "number" and math.tointeger(n) and n >= 0 and n <= 999, "Invalid "..sKey..".");
+            end
+            assert(t.Spacing >= 1 and t.Spacing <= 150, "Spacing must be between 1 and 150 percent.");
+            assert(t.Minimum <= t.Maximum, "Minimum selection exceeds maximum.");
+            assert(t.Capacity == 0 or t.Maximum <= t.Capacity, "Selection exceeds capacity.");
+            this.Spread = clone(t);
+        }
+    }
+}

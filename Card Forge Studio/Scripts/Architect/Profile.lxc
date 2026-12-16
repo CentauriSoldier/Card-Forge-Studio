@@ -1,0 +1,68 @@
+--[[!
+@fqxn CFS.Architect.Profile
+@desc A named player template with its own zone hierarchy. A game may use one template for multiple seats.
+!]]
+namespace CFS.Architect
+{
+    class Profile
+    {
+        private Minimum = 0;
+        private Maximum = 99;
+
+        --[[!
+        @fqxn CFS.Architect.Profile.limits
+        @desc Reads or sets this profile's seat range. Zero minimum makes a role optional.
+        !]]
+        public limits(nLow, nHigh)
+        {
+            if (nLow ~= nil or nHigh ~= nil) then
+                assert(math.tointeger(nLow) and math.tointeger(nHigh) and nLow >= 0 and nLow <= nHigh and nHigh >= 1 and nHigh <= 99,
+                    "Invalid profile player limits.");
+                this.Minimum = math.tointeger(nLow);
+                this.Maximum = math.tointeger(nHigh);
+            end
+            return this.Minimum, this.Maximum;
+        }
+
+        private Name = "";
+        private final Root = null;
+
+        --[[!
+        @fqxn CFS.Architect.Profile.Profile
+        @desc Creates an independent player area with two permanent children.
+        @param string sName Display name within the game.
+        !]]
+        public Profile(sName)
+        {
+            this.setName(sName);
+            this.Root = CFS.Architect.Zone("Player Zone", "This player's area.", 0, 0, 1600, 1000);
+            this.Root.addChildZone(CFS.Architect.Zone("Game Zone", "Objects in play.", 0, 0, 1500, 1000));
+            this.Root.addChildZone(CFS.Architect.Zone("Out of Game Zone", "Objects removed from play.", 1500, 0, 100, 1000));
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Profile.getRoot
+        @desc Returns this template's Player Zone.
+        @ret Zone oRoot Root of the editable hierarchy.
+        !]]
+        public getRoot() { return this.Root; }
+
+        --[[!
+        @fqxn CFS.Architect.Profile.getName
+        @desc Returns the profile label.
+        @ret string sName Display name.
+        !]]
+        public getName() { return this.Name; }
+
+        --[[!
+        @fqxn CFS.Architect.Profile.setName
+        @desc Changes the label without replacing the zone hierarchy.
+        @param string sName Single-line display name.
+        !]]
+        public setName(sName)
+        {
+            assert(type(sName) == "string" and sName:find("%S") and not sName:find("%c"), "Enter a single-line profile name.");
+            this.Name = sName:match("^%s*(.-)%s*$");
+        }
+    }
+}

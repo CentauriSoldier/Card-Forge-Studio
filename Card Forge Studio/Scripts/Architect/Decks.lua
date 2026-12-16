@@ -2,7 +2,6 @@
 @fqxn CFS.Architect.Decks
 @desc Per-game deck, booster and sideboard recipes. Saved set IDs and card names survive row reordering. A build produces new physical CoG cards.
 !]]
-local Base64 = require("Plugins.LuaEx.lib.base64");
 local Decks = {types = {"Deck","Booster Pack","Sideboard"}};
 
 local Overlays = require("PrintOverlays");
@@ -135,79 +134,42 @@ end
 
 --[[!
 @fqxn CFS.Architect.Decks.encode
-@desc Encodes definitions and placement links into a delimiter-safe suffix without executing game text.
+@desc Copies the allowed placement references in layout order. Recipe zero means unassigned.
 !]]
-function Decks.encode(tDecks, tZones, tNames, tLinks, tDisplay)
-    local tData = {};
-    for i, t in ipairs(tDecks) do
-        tData[#tData+1] = "D,"..t.kind..","..Base64.enc(t.name)
-            ..(t.profile and t.profile ~= "" and ","..Base64.enc(t.profile) or "");
-        for _, r in ipairs(t.rules) do
-            tData[#tData+1] = table.concat({"R",r.mode,r.count,Base64.enc(r.id),Base64.enc(r.column),
-                Base64.enc(r.value),Base64.enc(r.label)},",");
-        end
+function Decks.encode(oZone, tIds, tLinks)
+    local tSources = {};
+    for oSource in pairs(oZone.getSources()) do
+        tSources[#tSources + 1] = assert(tIds[oSource], "Missing discard source.");
     end
-    local tIds = {};
-    for i, o in ipairs(tZones) do tIds[o] = i; end
-    for i, o in ipairs(tZones) do
-        if (o.getName() ~= tNames[i] or tLinks[o]) then
-            tData[#tData+1] = table.concat({"N",i,tLinks[o] or 0,Base64.enc(o.getName())},",");
-        end
-        local v = tDisplay[o];
-        if (v and (v.discard or v.up)) then
-            tData[#tData+1] = table.concat({"V",i,v.discard and 1 or 0,v.up and 1 or 0},",");
-        end
-        if (v and next(v.sources)) then
-            local tIdsAllowed = {};
-            for source in pairs(v.sources) do
-                tIdsAllowed[#tIdsAllowed+1] = assert(tIds[source], "Missing discard source.");
-            end
-            table.sort(tIdsAllowed);
-            tData[#tData+1] = "S,"..i..","..table.concat(tIdsAllowed,",");
-        end
-    end
-    return #tData > 0 and "|Build,"..table.concat(tData,";") or "";
+    table.sort(tSources);
+    for i, nIndex in ipairs(tSources) do tSources[i] = {Object = nIndex}; end
+    return {{
+        Recipe = tLinks[oZone] or 0,
+        Role = oZone.isDiscard() and "Discard" or "Draw",
+        Facing = oZone.isFaceUp() and "Up" or "Down",
+        Sources = tSources,
+    }};
 end
 
 --[[!
 @fqxn CFS.Architect.Decks.decode
-@desc Restores recipe lines and validates references against the placements of this layout.
+@desc Resolves a placement after all objects exist so discard links can reference later decks.
 !]]
-function Decks.decode(sData, tDecks, tZones, tKinds, tLinks, tDisplay)
-    for s in sData:gmatch("[^;]+") do
-        local t = {};
-        for v in (s..","):gmatch("([^,]*),") do t[#t+1] = v; end
-        if (t[1] == "D") then
-            assert(t[2] == "Deck" or t[2] == "Booster Pack" or t[2] == "Sideboard", "Invalid deck type.");
-            tDecks[#tDecks+1] = {kind=t[2],name=Base64.dec(t[3]),profile=t[4] and Base64.dec(t[4]) or "",rules={}};
-        elseif (t[1] == "R") then
-            local a = tDecks[#tDecks].rules;
-            local n = tonumber(t[3]);
-            assert(n and n%1 == 0 and n >= 1 and n <= 999 and (t[2] == "Card" or t[2] == "Random" or t[2] == "Repeat"), "Invalid recipe line.");
-            a[#a+1] = {mode=t[2],count=n,id=Base64.dec(t[4]),column=Base64.dec(t[5]),value=Base64.dec(t[6]),label=Base64.dec(t[7])};
-        elseif (t[1] == "S") then
-            local target = tZones[tonumber(t[2])];
-            local v = assert(tDisplay[target], "Missing discard destination.");
-            for j = 3,#t do
-                local source = tZones[tonumber(t[j])];
-                assert(tDisplay[source] and source ~= target, "Invalid discard source.");
-                v.sources[source] = true;
-            end
-        elseif (t[1] == "V") then
-            local v = assert(tDisplay[tZones[tonumber(t[2])]], "Missing deck placement.");
-            v.discard, v.up = t[3] == "1", t[4] == "1";
-        elseif (t[1] == "N") then
-            local o = assert(tZones[tonumber(t[2])], "Missing placement.");
-            local n = tonumber(t[3]);
-            o.setName(Base64.dec(t[4]));
-            if (n ~= 0) then
-                assert(tKinds[o] == "Deck" and tDecks[n], "Missing deck assignment.");
-                tLinks[o] = n;
-            end
-        else
-            error("Invalid Architect definition.");
-        end
+function Decks.decode(oZone, tSettings, tDecks, tZones, tLinks, tDisplay)
+    local tDeck = assert(tSettings[1], "Missing deck settings.");
+    assert(tDeck.Role == "Discard" or tDeck.Role == "Draw", "Invalid deck role.");
+    assert(tDeck.Facing == "Up" or tDeck.Facing == "Down", "Invalid deck facing.");
+    if (tDeck.Recipe ~= 0) then
+        assert(tDecks[tDeck.Recipe], "Missing deck recipe.");
+        tLinks[oZone] = tDeck.Recipe;
     end
+    oZone.setDisplay(tDeck.Role == "Discard", tDeck.Facing == "Up");
+    for _, tSource in ipairs(tDeck.Sources) do
+        local oSource = tZones[tSource.Object];
+        assert(tDisplay[oSource], "Missing discard source.");
+        oZone.setSource(oSource, true);
+    end
+    tDisplay[oZone] = oZone.getDisplay();
 end
 
 return Decks;

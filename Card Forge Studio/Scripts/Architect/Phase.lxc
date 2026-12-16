@@ -1,0 +1,64 @@
+--[[!
+@fqxn CFS.Architect.Phase
+@desc A game-wide phase. Setup runs once before the first turn, even without actions.
+!]]
+namespace CFS.Architect
+{
+    class Phase
+    {
+        private final Setup = null;
+        private Name = "";
+        private Notes = "";
+
+        --[[!
+        @fqxn CFS.Architect.Phase.Phase
+        @desc Creates the mandatory setup phase or a recurring turn phase.
+        !]]
+        public Phase(sName, bSetup, sNotes)
+        {
+            this.Setup = bSetup;
+            this.setName(sName);
+            this.setNotes(sNotes);
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Phase.isSetup
+        @desc Identifies the one-time phase independently of its display name.
+        !]]
+        public isSetup() { return this.Setup; }
+
+        --[[!
+        @fqxn CFS.Architect.Phase.getName
+        @desc Returns the phase label.
+        !]]
+        public getName() { return this.Name; }
+
+        --[[!
+        @fqxn CFS.Architect.Phase.setName
+        @desc Reserves the Setup name for the required phase.
+        !]]
+        public setName(sName)
+        {
+            assert(type(sName) == "string" and sName:find("%S") and not sName:find("%c"), "Enter a single-line phase name.");
+            sName = sName:match("^%s*(.-)%s*$");
+            assert((this.Setup and sName == "Setup") or (not this.Setup and sName:lower() ~= "setup"), "Setup is reserved.");
+            this.Name = sName;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Phase.getNotes
+        @desc Returns descriptive designer notes.
+        !]]
+        public getNotes() { return this.Notes; }
+
+        --[[!
+        @fqxn CFS.Architect.Phase.setNotes
+        @desc Stores optional notes within the data reader's string limit.
+        !]]
+        public setNotes(sNotes)
+        {
+            assert(type(sNotes) == "string" and #sNotes <= 4096, "Phase notes must fit in 4096 bytes.");
+            this.Notes = sNotes;
+        }
+    }
+}

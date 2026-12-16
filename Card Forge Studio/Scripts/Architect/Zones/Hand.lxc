@@ -1,0 +1,23 @@
+--[[!
+@fqxn CFS.Architect.Hand
+@desc A persistent Fan with private defaults.
+!]]
+namespace CFS.Architect
+{
+    class Hand : CFS.Architect.Fan
+    {
+        --[[!
+        @fqxn CFS.Architect.Hand.Hand
+        @desc Starts with a permanent spread and owner-only visibility.
+        !]]
+        public Hand(sName, sDescription, nX, nY, nWidth, nHeight)
+        {
+            base(sName, sDescription, nX, nY, nWidth, nHeight);
+            local t = this.getSpread();
+            t.Lifetime = "Permanent";
+            this.setSpread(t);
+            local oAccess = this.getAccess();
+            oAccess.apply(oAccess.preset("Private"));
+        }
+    }
+}
