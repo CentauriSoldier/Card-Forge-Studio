@@ -1,0 +1,48 @@
+--[[!
+@fqxn CFE.Profile
+@pulsarlua class Profile
+@desc Designer-defined player roles.
+!]]
+namespace CFE {
+    final class Profile {
+        --[[!
+        @fqxn CFE.Profile.Profile
+        @desc Creates the API for this match.
+        !]]
+        public Profile() {
+        }
+
+        --[[!
+        @fqxn CFE.Profile.get
+        @pulsarlua function CFE.Profile.get
+        @desc Find a profile by ID. Gameplay stub. Planned contract.
+        @param string sID Identifier to look up.
+        @ret Profile|nil oProfile Matching profile, if found.
+        !]]
+        public get(sID) {
+            error("CFE.Profile.get is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Profile.getAll
+        @pulsarlua function CFE.Profile.getAll
+        @desc List available player profiles. Gameplay stub. Planned contract.
+        @ret table tProfiles Available profiles.
+        !]]
+        public getAll() {
+            error("CFE.Profile.getAll is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Profile.getLimits
+        @pulsarlua function CFE.Profile.getLimits
+        @desc Read the minimum and maximum seats for a profile. Gameplay stub. Planned contract.
+        @param Profile oProfile Player profile to use.
+        @ret number nMinimum Minimum seats for this profile.
+        @ret number nMaximum Maximum seats for this profile.
+        !]]
+        public getLimits(oProfile) {
+            error("CFE.Profile.getLimits is not implemented.", 2);
+        }
+    }
+}

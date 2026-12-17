@@ -1,0 +1,199 @@
+--[[!
+@fqxn CFS.Architect.Events
+@desc One game's object callbacks and execution orders. References follow live
+    placements until Save Layout converts them to ordered object numbers.
+!]]
+namespace CFS.Architect {
+    class Events {
+        private Scripts = {};
+        private Orders = {};
+        private PhaseIDs = {};
+        private Last = 0;
+
+        --[[!
+        @fqxn CFS.Architect.Events.phaseID
+        @desc Allocate a stable callback ID independent of the display name.
+        @param Phase oPhase Phase definition.
+        @ret number nID Persistent phase identifier.
+        !]]
+        public phaseID(oPhase) {
+            if (not this.PhaseIDs[oPhase]) then
+                this.Last = this.Last + 1;
+                this.PhaseIDs[oPhase] = this.Last;
+            end
+            return this.PhaseIDs[oPhase];
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Events.publish
+        @desc Publish stable phase constants at startup and after schedule edits.
+        @param table tPhases Current phase definitions.
+        @param function fUpdate Session publisher.
+        @ret void none No return value.
+        !]]
+        public publish(tPhases, fUpdate) {
+            local tIDs = {};
+            for _, oPhase in ipairs(tPhases) do
+                local nID = this.phaseID(oPhase);
+                tIDs["ID"..nID] = nID;
+            end
+            fUpdate({PhaseID=tIDs});
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Events.objects
+        @desc List shared placements first, then player templates in saved order.
+        @param table tAreas Layout collection.
+        @ret table tObjects Ordered object records.
+        !]]
+        public objects(tAreas) {
+            local tObjects = {};
+            for i = 0, #tAreas do
+                local tArea, tSorted = tAreas[i], {};
+                for oZone, nID in pairs(tArea.ids) do tSorted[nID] = oZone; end
+                for j, oZone in ipairs(tSorted) do
+                    tObjects[#tObjects+1] = {object=oZone, area=i, id=j,
+                        label=tArea.profile.getName().." / "..oZone.getName().."  (#"..j..")"};
+                end
+            end
+            return tObjects;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Events.handlers
+        @desc Read a draft or replace the object's nonempty callback bodies.
+        @param Zone oZone Target placement.
+        @param table tDraft Optional validated bodies by event name.
+        @ret table tScripts Independent editing copy.
+        !]]
+        public handlers(oZone, tDraft) {
+            local tCopy = {};
+            for sEvent, sBody in pairs(tDraft or this.Scripts[oZone] or {}) do
+                if (sBody:find("%S")) then tCopy[sEvent] = sBody; end
+            end
+            if (tDraft) then this.Scripts[oZone] = tCopy; end
+            return tCopy;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Events.orders
+        @desc Copy order lists for editing or commit the accepted draft.
+        @param table tDraft Optional replacement lists.
+        @ret table tCopy Independent lists keyed by event and phase.
+        !]]
+        public orders(tDraft) {
+            local tCopy = {};
+            for sKey, tList in pairs(tDraft or this.Orders) do
+                tCopy[sKey] = {};
+                for i, o in ipairs(tList) do tCopy[sKey][i] = o; end;
+            end
+            if (tDraft) then this.Orders = tCopy; end
+            return tCopy;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Events.resolve
+        @desc Fall back from phase to event to default. Append new objects and omit deleted ones.
+        @param table tObjects Current placement records.
+        @param table tOrders Order draft.
+        @param string sKey Event or phase-specific key.
+        @ret table tList Effective object order.
+        !]]
+        public resolve(tObjects, tOrders, sKey) {
+            local tList, tAvailable = {}, {};
+            for _, t in ipairs(tObjects) do tAvailable[t.object] = true; end
+            for _, tOrder in ipairs({tOrders[sKey] or {}, tOrders[sKey:match("^[^:]+")] or {}, tOrders.Default or {}}) do
+                for _, o in ipairs(tOrder) do
+                    if (tAvailable[o]) then
+                        tList[#tList+1] = o;
+                        tAvailable[o] = nil;
+                    end
+                end
+            end
+            for _, t in ipairs(tObjects) do
+                if (tAvailable[t.object]) then tList[#tList+1] = t.object; end
+            end
+            return tList;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Events.Events
+        @desc Resolve persisted records only after the full layout is present.
+        @param table tAreas Layout collection.
+        @param table tPhases Current phases.
+        @param table tSaved Optional saved event records.
+        !]]
+        public Events(tAreas, tPhases, tSaved) {
+            local tData = tSaved and tSaved[1];
+            this.Last = tData and tData.Last or #tPhases;
+            local tUsed = {};
+            for i, oPhase in ipairs(tPhases) do
+                local nID = tData and tData.Phases[i].ID or i;
+                assert(nID > 0 and nID <= this.Last and not tUsed[nID], "Invalid phase ID.");
+                this.PhaseIDs[oPhase], tUsed[nID] = nID, true;
+            end
+            if (tData) then
+                local tObjects = this.objects(tAreas);
+                for _, t in ipairs(tData.Handlers) do
+                    local o = tObjects[t.Object].object;
+                    local tParts = {};
+                    for i, tPart in ipairs(t.Body) do tParts[i] = tPart.Text; end
+                    this.Scripts[o] = this.Scripts[o] or {};
+                    this.Scripts[o][t.Event] = table.concat(tParts);
+                end
+                for _, t in ipairs(tData.Orders) do
+                    local tOrder = {};
+                    for i, tEntry in ipairs(t.List) do tOrder[i] = tObjects[tEntry.Object].object; end
+                    this.Orders[t.Key] = tOrder;
+                end
+            end
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Events.encode
+        @desc Serialize in layout order. Split long code at UTF-8 boundaries for the data reader.
+        @param table tAreas Current layout collection.
+        @param table tPhases Current phases.
+        @ret table|nil tSaved Event records when customized.
+        !]]
+        public encode(tAreas, tPhases) {
+            local tData = {Last=this.Last, Phases={}, Handlers={}, Orders={}};
+            local tIDs, tActive, tKeys = {}, {}, {};
+            for i, oPhase in ipairs(tPhases) do
+                local nID = this.phaseID(oPhase);
+                tData.Phases[i], tActive[nID] = {ID=nID}, true;
+            end
+            tData.Last = this.Last;
+            if (not next(this.Scripts) and not next(this.Orders) and this.Last == #tPhases) then return nil; end
+            for i, t in ipairs(this.objects(tAreas)) do
+                tIDs[t.object] = i;
+                local tScripts, tNames = this.Scripts[t.object] or {}, {};
+                for sName in pairs(tScripts) do tNames[#tNames+1] = sName; end
+                table.sort(tNames);
+                for _, sName in ipairs(tNames) do
+                    local sBody, tParts, nStart = tScripts[sName], {}, 1;
+                    while (nStart <= #sBody) do
+                        local nNext = math.min(#sBody+1, nStart+4096);
+                        if (nNext <= #sBody) then nNext = utf8.offset(sBody, 0, nNext); end
+                        tParts[#tParts+1] = {Text=sBody:sub(nStart, nNext-1)};
+                        nStart = nNext;
+                    end
+                    tData.Handlers[#tData.Handlers+1] = {Object=i, Event=sName, Body=tParts};
+                end
+            end
+            for sKey in pairs(this.Orders) do
+                local nID = tonumber(sKey:match(":(%d+)$"));
+                if (not nID or tActive[nID]) then tKeys[#tKeys+1] = sKey; end
+            end
+            table.sort(tKeys);
+            for _, sKey in ipairs(tKeys) do
+                local tList = {};
+                for _, o in ipairs(this.Orders[sKey]) do
+                    if (tIDs[o]) then tList[#tList+1] = {Object=tIDs[o]}; end
+                end
+                tData.Orders[#tData.Orders+1] = {Key=sKey, List=tList};
+            end
+            if (#tData.Handlers + #tData.Orders > 0 or this.Last ~= #tPhases) then return {tData}; end
+        }
+    }
+}

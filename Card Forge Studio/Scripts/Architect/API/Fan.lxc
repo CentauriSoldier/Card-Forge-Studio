@@ -1,0 +1,62 @@
+--[[!
+@fqxn CFE.Fan
+@pulsarlua class Fan
+@desc Card spreads and temporary choices.
+!]]
+namespace CFE {
+    final class Fan {
+        --[[!
+        @fqxn CFE.Fan.Fan
+        @desc Creates the API for this match.
+        !]]
+        public Fan() {
+        }
+
+        --[[!
+        @fqxn CFE.Fan.create
+        @pulsarlua function CFE.Fan.create
+        @desc Create a spread of cards. Gameplay stub. Planned contract.
+        @param Zone oZone Play area to use.
+        @param table tSettings Settings for this object.
+        @ret Fan oFan New card spread.
+        !]]
+        public create(oZone, tSettings) {
+            error("CFE.Fan.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Fan.setFacing
+        @pulsarlua function CFE.Fan.setFacing
+        @desc Change the spread orientation. Gameplay stub. Planned contract.
+        @param Fan oFan Card spread to update.
+        @param boolean bFaceUp True for face up, false for face down.
+        @ret void none No return value.
+        !]]
+        public setFacing(oFan, bFaceUp) {
+            error("CFE.Fan.setFacing is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Fan.reveal
+        @pulsarlua function CFE.Fan.reveal
+        @desc Reveal the spread to specified players. Gameplay stub. Planned contract.
+        @param Fan oFan Card spread to update.
+        @param table tPlayers Players allowed to see the spread.
+        @ret void none No return value.
+        !]]
+        public reveal(oFan, tPlayers) {
+            error("CFE.Fan.reveal is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Fan.close
+        @pulsarlua function CFE.Fan.close
+        @desc Close a temporary spread. Gameplay stub. Planned contract.
+        @param Fan oFan Card spread to update.
+        @ret void none No return value.
+        !]]
+        public close(oFan) {
+            error("CFE.Fan.close is not implemented.", 2);
+        }
+    }
+}

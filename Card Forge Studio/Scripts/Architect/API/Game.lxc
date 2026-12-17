@@ -1,0 +1,46 @@
+--[[!
+@fqxn CFE.Game
+@pulsarlua class Game
+@desc Match lifecycle and results.
+!]]
+namespace CFE {
+    final class Game {
+        --[[!
+        @fqxn CFE.Game.Game
+        @desc Creates the API for this match.
+        !]]
+        public Game() {
+        }
+
+        --[[!
+        @fqxn CFE.Game.start
+        @pulsarlua function CFE.Game.start
+        @desc Run Setup once before the first turn. Gameplay stub. Planned contract.
+        @ret void none No return value.
+        !]]
+        public start() {
+            error("CFE.Game.start is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Game.getState
+        @pulsarlua function CFE.Game.getState
+        @desc Read the current match state. Gameplay stub. Planned contract.
+        @ret table tState Current match state.
+        !]]
+        public getState() {
+            error("CFE.Game.getState is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Game.finish
+        @pulsarlua function CFE.Game.finish
+        @desc End the match with the supplied result. Gameplay stub. Planned contract.
+        @param table tResult Match outcome.
+        @ret void none No return value.
+        !]]
+        public finish(tResult) {
+            error("CFE.Game.finish is not implemented.", 2);
+        }
+    }
+}

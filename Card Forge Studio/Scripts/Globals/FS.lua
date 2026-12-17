@@ -573,7 +573,7 @@ end
 --[[!
 @fqxn CFS.Modules.FS.Game.Functions.Prep
 @pulsarlua function FS.Game.Prep
-@desc Validates a game's required paths before publishing them. Missing Fonts, Manual content directories and Exports/Web are created on game loading. Existing contents are preserved; missing Architect, generated autocomplete and Scripts/Effects.lua files are also created.
+@desc Validates a game's required paths before publishing them. Missing Scripts/CFG, Scripts/ENV, Fonts, Manual content directories and Exports/Web are created on game loading. Existing contents are preserved; missing Architect, generated autocomplete and Scripts/Effects.lua files are also created.
 @param Game oGame Game to prepare.
 !]]
 tGame.Prep = function(oGame)
@@ -603,13 +603,21 @@ tGame.Prep = function(oGame)
     for sKey, pPath in pairs(tPaths) do
         if (sKey == "Info" or sKey == "Styles") then
             CheckFile(pPath);
-        elseif (sKey ~= "Architect" and sKey ~= "Wiki" and sKey ~= "Manual" and sKey ~= "Exports" and sKey ~= "Effects" and sKey ~= "Fonts") then
+        elseif (sKey ~= "Architect" and sKey ~= "Wiki" and sKey ~= "Manual" and sKey ~= "Exports" and sKey ~= "Effects" and sKey ~= "Fonts"
+            and sKey ~= "CFG" and sKey ~= "ENV") then
             CheckFolder(pPath);
         end
     end
 
     CheckFile(pScripts.."/CFG.lua");
     CheckFile(pScripts.."/ENV.lua");
+    -- Source archives can omit empty script directories. Preserve the required Lua files.
+    for _, pFolder in ipairs({tPaths.CFG, tPaths.ENV}) do
+        assert(not wx.wxFileExists(pFolder), "Expected a game script folder, found a file: "..pFolder);
+    end
+    for _, pFolder in ipairs({tPaths.CFG, tPaths.ENV}) do
+        assert(wx.wxDirExists(pFolder) or wx.wxMkdir(pFolder), "Cannot create game script folder: "..pFolder);
+    end
 	PrepareManualFolders(pRoot);
 	require("Manual.Appearance").ensure(pRoot.."/Manual");
     assert(wx.wxDirExists(tPaths.Fonts) or wx.wxMkdir(tPaths.Fonts), "Cannot create game font folder: "..tPaths.Fonts);

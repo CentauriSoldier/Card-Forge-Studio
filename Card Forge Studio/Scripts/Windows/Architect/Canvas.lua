@@ -167,6 +167,7 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             height = math.max(tTable[3], tTable[4])*nScale*1.65,
         };
         tRects, tSelection = {}, nil;
+        local tBlocked = {};
 
         --[[!
         @fqxn CFS.Windows.Architect.Canvas.zone
@@ -202,7 +203,20 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
                 if (bPainted) then return; end
             end
             rectangle(oDC, tRect, sFill, sLine, 1);
-            if (bGrid) then
+            if (tKinds[oZone] == "DMZ") then
+                local oPen = wx.wxPen(wx.wxColour("#805044"),1,wx.wxPENSTYLE_SOLID);
+                oDC:SetPen(oPen);
+                local x1,y1 = math.max(0,nX+1),math.max(0,nY+1);
+                local x2,y2 = math.min(nW-1,nX+nWidth-2),math.min(nH-1,nY+nHeight-2);
+                if (x1 < x2 and y1 < y2) then
+                    local nFirst = nX+nY+12*math.ceil((x1+y1-nX-nY)/12);
+                    for nSum = nFirst,x2+y2,12 do
+                        local a,b = math.max(x1,nSum-y2),math.min(x2,nSum-y1);
+                        oDC:DrawLine(a,nSum-a,b,nSum-b);
+                    end
+                end
+                oPen:delete();
+            elseif (bGrid) then
                 -- Thin dense dots by whole intervals without changing the snap distance.
                 local nStep = nSpacing * nScale;
                 nStep = nStep * math.max(1, math.ceil(3 / nStep));
@@ -228,16 +242,19 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             end
             local tDeck = tLayout and not tLayout.viewer and tLayout.decks[tLayout.links[oZone]];
             if (tDeck and nHeight > 3*nTextHeight+22) then
-                local nCards = 0;
-                for _, tRule in ipairs(tDeck.rules) do nCards = nCards+tRule.count; end
+                local nCards = tLayout.deckCounts and tLayout.deckCounts[tLayout.links[oZone]] or "?";
                 local sInfo = sMessage or tDeck.kind.." ("..nCards..")";
                 if (oDC:GetTextExtent(sInfo)+12 < nWidth) then oDC:DrawText(sInfo,nX+6,nY+nHeight-nTextHeight-6); end
                 if (oDC:GetTextExtent(tDeck.name)+12 < nWidth) then oDC:DrawText(tDeck.name,nX+6,nY+nTextHeight+12); end
             end
             for nIndex, oChild in ipairs(oZone.getChildZones()) do
-                if (tKinds[oChild] == "Deck") then
+                if (tKinds[oChild] == "DMZ") then
+                    tBlocked[#tBlocked+1] = {oChild,nTableX,nTableY};
+                elseif (tKinds[oChild] == "Discard") then
+                    zone(oChild, "#41334A", "#C89FD3", nTableX, nTableY);
+                elseif (tKinds[oChild] == "Deck") then
                     zone(oChild, "#55412B", "#E0B366", nTableX, nTableY);
-                elseif (bRoot and nIndex == 2) then
+                elseif (bRoot and nIndex == 2 and not (tLayout and tLayout.shared)) then
                     zone(oChild, "#383448", "#9183AD", nTableX, nTableY);
                 else
                     zone(oChild, "#203E46", "#529F9C", nTableX, nTableY);
@@ -246,6 +263,8 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
         end
 
         zone(oRoot, "#222F40", "#8092AB", 0, 0);
+        -- Exclusions stay visible above overlapping artwork regardless of insertion order.
+        for _, t in ipairs(tBlocked) do zone(t[1],"#402F31","#E79B73",t[2],t[3]); end
         if (bRolling) then
             for _, tItem in ipairs(tRects) do
                 if (tItem.die) then
@@ -264,7 +283,7 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             oDC:DrawLine(nRight, nY, nRight, nBottom);
             oDC:DrawLine(nRight, nBottom, nX, nBottom);
             oDC:DrawLine(nX, nBottom, nX, nY);
-            if (oSelected ~= oRoot and not oSelected.isPinned() and not oSelected.isLocked() and not tDice[oSelected] and tKinds[oSelected] ~= "Deck") then
+            if (oSelected ~= oRoot and not oSelected.isPinned() and not oSelected.isLocked() and not tDice[oSelected] and tKinds[oSelected] ~= "Deck" and tKinds[oSelected] ~= "Discard") then
                 for nI = 0, 2 do
                     for nJ = 0, 2 do
                         if (nI ~= 1 or nJ ~= 1) then
@@ -333,7 +352,7 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
                     minW = nMinW, minH = nMinH, bounds = tItem.zone.getBounds(), x = nX, y = nY,
                     left = math.abs(nX - x) <= 5, right = math.abs(nX - x - w) <= 5,
                     top = math.abs(nY - y) <= 5, bottom = math.abs(nY - y - h) <= 5};
-                if (tItem.die or tKinds[tItem.zone] == "Deck") then
+                if (tItem.die or tKinds[tItem.zone] == "Deck" or tKinds[tItem.zone] == "Discard") then
                     tDrag.left,tDrag.right,tDrag.top,tDrag.bottom = false,false,false,false;
                 end
                 if (not dCanvas:HasCapture()) then dCanvas:CaptureMouse(); end

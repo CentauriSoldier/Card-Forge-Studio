@@ -289,7 +289,7 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
         local tFile = tModel.files[nIndex];
         local oCode = wxstc.wxStyledTextCtrl(dParent, wx.wxID_ANY);
         EditorSettings.configure(oCode, tFile.kind, tFindBar.focus);
-        if (tFile.kind == "lua") then require("Autocomplete").Attach(oCode, (tFile.path or ""):find("RowProc", 1, true) ~= nil); end
+        if (tFile.kind == "lua") then require("Autocomplete").Attach(oCode, not tOptions.completion and (tFile.path or ""):find("RowProc", 1, true) ~= nil, tOptions.completion); end
         oCode:SetText(tFile.text); oCode:EmptyUndoBuffer();
         oCode:Connect(wxstc.wxEVT_STC_CHANGE, function() oTimer:StartOnce(250); end);
         tEditors[#tEditors + 1] = oCode; tFileEditors[nIndex] = oCode;
@@ -358,9 +358,22 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
         if (tOptions.groups) then
             local oTabRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
             oTabRow:Add(tBarIndicators[oBook], 0, wx.wxEXPAND + wx.wxRIGHT, 3);
+            if (tOptions.newBitmap) then
+                local oLabel = wx.wxStaticText(dPanel, wx.wxID_ANY, tOptions.groups[nIndex], wx.wxDefaultPosition, wx.wxSize(78, -1));
+                oTabRow:Add(oLabel, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT, 5);
+            end
             oTabRow:Add(oBook, 1, wx.wxEXPAND);
             if (tOptions.newFile) then
-                local oNew = wx.wxButton(dPanel, wx.wxID_ANY, "New..."); tNewButtons[nIndex] = oNew;
+                local oNew;
+                if (tOptions.newBitmap) then
+                    oNew = wx.wxBitmapButton(dPanel, wx.wxID_ANY, tOptions.newBitmap, wx.wxDefaultPosition, wx.wxSize(30, 30));
+                    local sHint = "New script in "..tOptions.groups[nIndex];
+                    oNew:SetName(sHint);
+                    oNew:SetToolTip(sHint);
+                else
+                    oNew = wx.wxButton(dPanel, wx.wxID_ANY, "New...");
+                end
+                tNewButtons[nIndex] = oNew;
                 oTabRow:Add(oNew, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT, 6);
                 oNew:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, protect(function()
                     local tFile = tOptions.newFile(dFrame, nIndex);
@@ -497,7 +510,7 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
     end
     if (dEditingArea) then
         oLayout:Add(dEditingArea, 1, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 8);
-        ensurePage(tBooks[1]);
+        ensurePage(tOptions.newBitmap and tPages[1] and tPages[1].book or tBooks[1]);
     end
     oStatus:SetForegroundColour(wx.wxColour(170, 25, 25));
     oLayout:Add(oStatus, 0, wx.wxEXPAND + wx.wxALL, 8);

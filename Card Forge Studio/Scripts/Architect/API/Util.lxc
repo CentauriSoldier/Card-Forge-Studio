@@ -1,0 +1,51 @@
+--[[!
+@fqxn CFE.Util
+@pulsarlua class Util
+@desc Stateless helpers shared across gameplay systems.
+!]]
+namespace CFE {
+    final class Util {
+        private static _oInstance = null;
+
+        --[[!
+        @fqxn CFE.Util.getInstance
+        @desc Returns the shared utility instance. Do not store match state here.
+        @ret Util oInstance Shared utility instance.
+        !]]
+        public static getInstance() {
+            if (type.isnull(Util._oInstance)) then
+                Util._oInstance = Util();
+            end
+            return Util._oInstance;
+        }
+
+        --[[!
+        @fqxn CFE.Util.Util
+        @desc Restricts construction to the singleton accessor.
+        !]]
+        private Util() {
+        }
+
+        --[[!
+        @fqxn CFE.Util.formatValue
+        @pulsarlua function CFE.Util.formatValue
+        @desc Format a gameplay value for display. Gameplay stub. Planned contract.
+        @param any vValue Value to use.
+        @ret string sText Formatted value.
+        !]]
+        public formatValue(vValue) {
+            error("CFE.Util.formatValue is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Util.getID
+        @pulsarlua function CFE.Util.getID
+        @desc Read the gameplay identifier of an object. Gameplay stub. Planned contract.
+        @param object oObject Match object to identify.
+        @ret string sID Gameplay identifier.
+        !]]
+        public getID(oObject) {
+            error("CFE.Util.getID is not implemented.", 2);
+        }
+    }
+}

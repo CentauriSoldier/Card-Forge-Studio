@@ -1,0 +1,47 @@
+--[[!
+@fqxn CFE.Table
+@pulsarlua class Table
+@desc The shared playing surface.
+!]]
+namespace CFE {
+    final class Table {
+        --[[!
+        @fqxn CFE.Table.Table
+        @desc Creates the API for this match.
+        !]]
+        public Table() {
+        }
+
+        --[[!
+        @fqxn CFE.Table.getBounds
+        @pulsarlua function CFE.Table.getBounds
+        @desc Read the playable surface dimensions. Gameplay stub. Planned contract.
+        @ret table tBounds Dimensions of the playing surface.
+        !]]
+        public getBounds() {
+            error("CFE.Table.getBounds is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Table.getZones
+        @pulsarlua function CFE.Table.getZones
+        @desc List top-level areas on the table. Gameplay stub. Planned contract.
+        @ret table tZones Top-level zones.
+        !]]
+        public getZones() {
+            error("CFE.Table.getZones is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Table.getZoneAt
+        @pulsarlua function CFE.Table.getZoneAt
+        @desc Find the zone at a table position. Gameplay stub. Planned contract.
+        @param number nX Horizontal position in table units.
+        @param number nY Vertical position in table units.
+        @ret Zone|nil oZone Zone at this position, if any.
+        !]]
+        public getZoneAt(nX, nY) {
+            error("CFE.Table.getZoneAt is not implemented.", 2);
+        }
+    }
+}

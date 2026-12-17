@@ -49,10 +49,19 @@ namespace CFS.Architect
 
         --[[!
         @fqxn CFS.Architect.Access.audience
-        @desc Accepts a relationship or a list of seat numbers and inclusive ranges.
+        @desc Accepts a relationship, explicit seat ranges or a nonempty list of distinct profile references.
         !]]
         private audience(sValue)
         {
+            if (type(sValue) == "table") then
+                local tSeen = {};
+                for _, tEntry in ipairs(sValue) do
+                    local sName = type(tEntry) == "table" and tEntry.Profile;
+                    if (type(sName) ~= "string" or not sName:find("%S") or tSeen[sName]) then return false; end
+                    tSeen[sName] = true;
+                end
+                return #sValue > 0;
+            end
             local tNames = {Nobody=true, Owner=true, Controller=true, Allies=true, Opponents=true, Everyone=true};
             if (tNames[sValue]) then return true; end
             if (type(sValue) ~= "string" or #sValue > 512) then return false; end
@@ -74,7 +83,7 @@ namespace CFS.Architect
             assert(tScopes[t.Scope] and tScopes[t.Owner], "Choose scope and ownership.");
             assert(t.Controller == "Owner" or tScopes[t.Controller], "Choose a controller.");
             for _, sKey in ipairs({"View","Peek","Draw","Place","Select"}) do
-                assert(this.audience(t[sKey]), sKey.." requires an audience or seat numbers from 1 to 99.");
+                assert(this.audience(t[sKey]), sKey.." requires an audience, at least one profile or valid seats from 1 to 99.");
             end
             local tSources = {Card=true, ["Card type"]=true, Ability=true};
             local tActions = {Attach=true, Select=true, Move=true, Inspect=true, Draw=true, Place=true};

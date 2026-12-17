@@ -1,0 +1,62 @@
+--[[!
+@fqxn CFE.Event
+@pulsarlua class Event
+@desc Match event subscriptions and delivery.
+!]]
+namespace CFE {
+    final class Event {
+        --[[!
+        @fqxn CFE.Event.Event
+        @desc Creates the API for this match.
+        !]]
+        public Event() {
+        }
+
+        --[[!
+        @fqxn CFE.Event.on
+        @pulsarlua function CFE.Event.on
+        @desc Subscribe to a match event. Gameplay stub. Planned contract.
+        @param string sEvent Event name.
+        @param function fHandler Callback invoked when the event occurs.
+        @ret Subscription oSubscription Handle for removing the listener.
+        !]]
+        public on(sEvent, fHandler) {
+            error("CFE.Event.on is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Event.once
+        @pulsarlua function CFE.Event.once
+        @desc Subscribe for one occurrence. Gameplay stub. Planned contract.
+        @param string sEvent Event name.
+        @param function fHandler Callback invoked when the event occurs.
+        @ret Subscription oSubscription Handle for the one-time listener.
+        !]]
+        public once(sEvent, fHandler) {
+            error("CFE.Event.once is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Event.off
+        @pulsarlua function CFE.Event.off
+        @desc Remove an event subscription. Gameplay stub. Planned contract.
+        @param Subscription oSubscription Registration returned by on or once.
+        @ret void none No return value.
+        !]]
+        public off(oSubscription) {
+            error("CFE.Event.off is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Event.emit
+        @pulsarlua function CFE.Event.emit
+        @desc Publish a match event. Gameplay stub. Planned contract.
+        @param string sEvent Event name.
+        @param table tData Data delivered to subscribers.
+        @ret void none No return value.
+        !]]
+        public emit(sEvent, tData) {
+            error("CFE.Event.emit is not implemented.", 2);
+        }
+    }
+}

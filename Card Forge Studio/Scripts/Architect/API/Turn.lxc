@@ -1,0 +1,56 @@
+--[[!
+@fqxn CFE.Turn
+@pulsarlua class Turn
+@desc Player order and turn progression.
+!]]
+namespace CFE {
+    final class Turn {
+        --[[!
+        @fqxn CFE.Turn.Turn
+        @desc Creates the API for this match.
+        !]]
+        public Turn() {
+        }
+
+        --[[!
+        @fqxn CFE.Turn.getOrder
+        @pulsarlua function CFE.Turn.getOrder
+        @desc Read the turn order. Gameplay stub. Planned contract.
+        @ret table tPlayers Participants in turn order.
+        !]]
+        public getOrder() {
+            error("CFE.Turn.getOrder is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Turn.setOrder
+        @pulsarlua function CFE.Turn.setOrder
+        @desc Set the turn order. Gameplay stub. Planned contract.
+        @param table tPlayers Players in the desired turn order.
+        @ret void none No return value.
+        !]]
+        public setOrder(tPlayers) {
+            error("CFE.Turn.setOrder is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Turn.getActivePlayers
+        @pulsarlua function CFE.Turn.getActivePlayers
+        @desc List all players active on this turn. Gameplay stub. Planned contract.
+        @ret table tPlayers Participants active this turn.
+        !]]
+        public getActivePlayers() {
+            error("CFE.Turn.getActivePlayers is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Turn.endTurn
+        @pulsarlua function CFE.Turn.endTurn
+        @desc Complete this turn and advance play. Gameplay stub. Planned contract.
+        @ret void none No return value.
+        !]]
+        public endTurn() {
+            error("CFE.Turn.endTurn is not implemented.", 2);
+        }
+    }
+}

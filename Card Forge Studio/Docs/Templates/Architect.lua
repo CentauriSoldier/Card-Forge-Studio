@@ -1,9 +1,11 @@
 return {
     Version = 1,
-    GridVisible = 1,
-    SnapToGrid = 0,
-    GridSpacing = 40,
-    ZoomRate = 25,
+    Grid = {
+        { Visible = 1, Snap = 0, Spacing = 40, ZoomRate = 25 },
+    },
+    Table = {
+        { Kind = "Table", Name = "Table Zone", X = 0, Y = 0, Width = 1600, Height = 1000 },
+    },
     Decks = {},
     Phases = {
         { Name = "Setup", Timing = "BeforeFirstTurn", Notes = "" },

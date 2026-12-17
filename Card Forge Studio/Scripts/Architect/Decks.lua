@@ -67,11 +67,13 @@ end
 @fqxn CFS.Architect.Decks.catalog
 @desc Reads saved Base Data for the active game without loading a set into the editor.
 !]]
-function Decks.catalog()
+function Decks.catalog(fProgress)
     local oGame = assert(ProcSys.GetActiveGame(), "Open a game first.");
     local Save = require("ProcSys.Save");
     local tCatalog = {};
-    for _, oSet in ipairs(oGame.GetAllCardSets()) do
+    local tSets = oGame.GetAllCardSets();
+    for i, oSet in ipairs(tSets) do
+        if (fProgress) then fProgress(i-1, #tSets, oSet.GetName()); end
         local sID = oSet.GetUUID();
         local pRoot = assert(FS.CardSet.GetRoot(oGame.GetUUID(),sID), "Missing set folder.");
         local pColumns = pRoot.."/"..FILESPEC_CARDSET_COLUMNS.Full;
@@ -86,6 +88,7 @@ function Decks.catalog()
         local tSet = {name=oSet.GetName(), id=sID, rows=tRows, headers=tHeaders, key=sKey};
         tCatalog[#tCatalog+1], tCatalog[sID] = tSet, tSet;
     end
+    if (fProgress) then fProgress(#tSets, #tSets); end
     return tCatalog;
 end
 
@@ -105,10 +108,21 @@ function Decks.pool(tSet, sColumn, sValue)
 end
 
 --[[!
+@fqxn CFS.Architect.Decks.quantity
+@desc Resolves an entire filtered set against the supplied catalog snapshot. Missing sets have no known count.
+!]]
+function Decks.quantity(tRule, tCatalog)
+    if (tRule.count ~= "All") then return tRule.count; end
+    local tSet = tCatalog and tCatalog[tRule.id];
+    if (tSet) then return #Decks.pool(tSet,tRule.column,tRule.value); end
+end
+
+--[[!
 @fqxn CFS.Architect.Decks.build
 @desc Resolves the recipe in order, sampling without replacement per random line unless repeats are enabled. Returns the CoG deck and source rows by card instance.
 !]]
 function Decks.build(tDeck, tCatalog)
+    assert(tDeck.kind ~= "Acceptance", "Acceptance recipes cannot create cards.");
     local tCards, tSources = {}, {};
     for _, t in ipairs(tDeck.rules) do
         local tSet = assert(tCatalog[t.id], "Missing card set for "..t.label);
@@ -116,8 +130,9 @@ function Decks.build(tDeck, tCatalog)
         local tPool = Decks.pool(tSet,bFixed and tSet.key or t.column,t.value);
         assert(#tPool > 0, "No matching cards for "..t.label);
         assert(not bFixed or #tPool == 1, "Ambiguous card name in "..tSet.name..": "..t.value);
-        assert(t.mode ~= "Random" or #tPool >= t.count, "Too few distinct rows for "..t.label);
-        for j = 1, t.count do
+        local nCount = t.count == "All" and #tPool or t.count;
+        assert(t.mode ~= "Random" or #tPool >= nCount, "Too few distinct rows for "..t.label);
+        for j = 1, nCount do
             local k = bFixed and 1 or math.random(1,#tPool);
             local tRow = tPool[k];
             local oCard = CoG.BaseCard(tRow[tSet.key],tSet.name);
@@ -134,18 +149,24 @@ end
 
 --[[!
 @fqxn CFS.Architect.Decks.encode
-@desc Copies the allowed placement references in layout order. Recipe zero means unassigned.
+@desc Copies the allowed placement references in selection order. Recipe zero means unassigned.
 !]]
-function Decks.encode(oZone, tIds, tLinks)
-    local tSources = {};
-    for oSource in pairs(oZone.getSources()) do
-        tSources[#tSources + 1] = assert(tIds[oSource], "Missing discard source.");
+function Decks.encode(oZone, tIds, tLinks, fExternal, tDecks)
+    local nAcceptance = 0;
+    if (oZone.getAcceptance()) then
+        for i, oRecipe in ipairs(tDecks) do
+            if (oZone.getAcceptance() == oRecipe) then nAcceptance = i; break; end
+        end
+        assert(nAcceptance > 0, "Unknown acceptance recipe.");
     end
-    table.sort(tSources);
-    for i, nIndex in ipairs(tSources) do tSources[i] = {Object = nIndex}; end
+    assert(not oZone.isDiscard() or not tLinks[oZone], "Discards start empty.");
+    local tSources = {};
+    for i, oSource in ipairs(oZone.sourceOrder()) do
+        tSources[i] = tIds[oSource] and {Object = tIds[oSource]} or fExternal(oSource);
+    end
     return {{
         Recipe = tLinks[oZone] or 0,
-        Role = oZone.isDiscard() and "Discard" or "Draw",
+        Acceptance = nAcceptance,
         Facing = oZone.isFaceUp() and "Up" or "Down",
         Sources = tSources,
     }};
@@ -155,18 +176,27 @@ end
 @fqxn CFS.Architect.Decks.decode
 @desc Resolves a placement after all objects exist so discard links can reference later decks.
 !]]
-function Decks.decode(oZone, tSettings, tDecks, tZones, tLinks, tDisplay)
+function Decks.decode(oZone, tSettings, tDecks, tZones, tLinks, tDisplay, fHand)
     local tDeck = assert(tSettings[1], "Missing deck settings.");
-    assert(tDeck.Role == "Discard" or tDeck.Role == "Draw", "Invalid deck role.");
+    assert(tDeck.Role == nil and math.tointeger(tDeck.Acceptance), "This placement does not use the current Deck and Discard format. Game > Reset Architect clears all Architect data for this game.");
+    if (tDeck.Acceptance ~= 0) then
+        oZone.setAcceptance(assert(tDecks[tDeck.Acceptance], "Missing acceptance recipe."));
+    end
     assert(tDeck.Facing == "Up" or tDeck.Facing == "Down", "Invalid deck facing.");
     if (tDeck.Recipe ~= 0) then
-        assert(tDecks[tDeck.Recipe], "Missing deck recipe.");
+        assert(not oZone.isDiscard(), "Discards start empty.");
+        assert(tDecks[tDeck.Recipe] and tDecks[tDeck.Recipe].kind ~= "Acceptance", "Invalid starting recipe.");
         tLinks[oZone] = tDeck.Recipe;
     end
-    oZone.setDisplay(tDeck.Role == "Discard", tDeck.Facing == "Up");
+    oZone.setDisplay(tDeck.Facing == "Up");
     for _, tSource in ipairs(tDeck.Sources) do
-        local oSource = tZones[tSource.Object];
-        assert(tDisplay[oSource], "Missing discard source.");
+        local oSource;
+        if (tSource.Profile) then
+            oSource = fHand(tSource.Profile,tSource.Object);
+        else
+            oSource = tZones[tSource.Object];
+            assert(tDisplay[oSource], "Missing discard source.");
+        end
         oZone.setSource(oSource, true);
     end
     tDisplay[oZone] = oZone.getDisplay();

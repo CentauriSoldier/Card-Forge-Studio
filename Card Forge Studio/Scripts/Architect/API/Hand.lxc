@@ -1,0 +1,62 @@
+--[[!
+@fqxn CFE.Hand
+@pulsarlua class Hand
+@desc Persistent player card spreads.
+!]]
+namespace CFE {
+    final class Hand {
+        --[[!
+        @fqxn CFE.Hand.Hand
+        @desc Creates the API for this match.
+        !]]
+        public Hand() {
+        }
+
+        --[[!
+        @fqxn CFE.Hand.create
+        @pulsarlua function CFE.Hand.create
+        @desc Create a hand for a player. Gameplay stub. Planned contract.
+        @param Player oPlayer Owner of the new hand.
+        @param table tSettings Settings for this object.
+        @ret Hand oHand New hand.
+        !]]
+        public create(oPlayer, tSettings) {
+            error("CFE.Hand.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Hand.get
+        @pulsarlua function CFE.Hand.get
+        @desc Find a named hand. Gameplay stub. Planned contract.
+        @param Player oPlayer Whose hand to find.
+        @param string sName Name of the requested object.
+        @ret Hand|nil oHand Matching hand, if found.
+        !]]
+        public get(oPlayer, sName) {
+            error("CFE.Hand.get is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Hand.getCards
+        @pulsarlua function CFE.Hand.getCards
+        @desc Read the visible contents of a hand. Gameplay stub. Planned contract.
+        @param Hand oHand Hand to inspect or update.
+        @ret table tCards Visible cards in the hand.
+        !]]
+        public getCards(oHand) {
+            error("CFE.Hand.getCards is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Hand.setFacing
+        @pulsarlua function CFE.Hand.setFacing
+        @desc Change the facing of the hand. Gameplay stub. Planned contract.
+        @param Hand oHand Hand to inspect or update.
+        @param boolean bFaceUp True for face up, false for face down.
+        @ret void none No return value.
+        !]]
+        public setFacing(oHand, bFaceUp) {
+            error("CFE.Hand.setFacing is not implemented.", 2);
+        }
+    }
+}

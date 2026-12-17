@@ -1,0 +1,76 @@
+--[[!
+@fqxn CFE.Deck
+@pulsarlua class Deck
+@desc Draw piles and starting recipes.
+!]]
+namespace CFE {
+    final class Deck {
+        --[[!
+        @fqxn CFE.Deck.Deck
+        @desc Creates the API for this match.
+        !]]
+        public Deck() {
+        }
+
+        --[[!
+        @fqxn CFE.Deck.create
+        @pulsarlua function CFE.Deck.create
+        @desc Create a draw pile from a starting recipe. Gameplay stub. Planned contract.
+        @param Zone oZone Area that receives the new draw pile.
+        @param DeckRecipe oRecipe Recipe for the starting contents.
+        @ret Deck oDeck New draw pile.
+        !]]
+        public create(oZone, oRecipe) {
+            error("CFE.Deck.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Deck.draw
+        @pulsarlua function CFE.Deck.draw
+        @desc Draw into the requested destination. Gameplay stub. Planned contract.
+        @param Deck oDeck Draw pile to use.
+        @param number nCount Number of cards requested.
+        @param object oDestination Receiving area or pile.
+        @ret table tCards Drawn card instances.
+        !]]
+        public draw(oDeck, nCount, oDestination) {
+            error("CFE.Deck.draw is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Deck.peek
+        @pulsarlua function CFE.Deck.peek
+        @desc Inspect permitted cards without removing them. Gameplay stub. Planned contract.
+        @param Deck oDeck Draw pile to use.
+        @param number nCount Number of cards requested.
+        @ret table tCards Cards the viewer may inspect.
+        !]]
+        public peek(oDeck, nCount) {
+            error("CFE.Deck.peek is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Deck.shuffle
+        @pulsarlua function CFE.Deck.shuffle
+        @desc Shuffle the pile. Gameplay stub. Planned contract.
+        @param Deck oDeck Draw pile to use.
+        @ret void none No return value.
+        !]]
+        public shuffle(oDeck) {
+            error("CFE.Deck.shuffle is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Deck.accepts
+        @pulsarlua function CFE.Deck.accepts
+        @desc Check incoming cards against source and acceptance rules. Gameplay stub. Planned contract.
+        @param Deck oDeck Draw pile to use.
+        @param object oSource Container the cards are leaving.
+        @param table tCards List of card instances to check together.
+        @ret boolean bAllowed Whether all incoming cards are accepted.
+        !]]
+        public accepts(oDeck, oSource, tCards) {
+            error("CFE.Deck.accepts is not implemented.", 2);
+        }
+    }
+}

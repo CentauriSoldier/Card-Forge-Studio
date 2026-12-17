@@ -1,0 +1,116 @@
+--[[!
+@fqxn CFE.Card
+@pulsarlua class Card
+@desc Individual card copies and their effective values.
+!]]
+namespace CFE {
+    final class Card {
+        --[[!
+        @fqxn CFE.Card.Card
+        @desc Creates the API for this match.
+        !]]
+        public Card() {
+        }
+
+        --[[!
+        @fqxn CFE.Card.create
+        @pulsarlua function CFE.Card.create
+        @desc Create an independent copy of a card. Gameplay stub. Planned contract.
+        @param CardDefinition oDefinition Catalog entry to copy.
+        @ret Card oCard Independent card instance.
+        !]]
+        public create(oDefinition) {
+            error("CFE.Card.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Card.getBase
+        @pulsarlua function CFE.Card.getBase
+        @desc Read this copy's unprocessed value. Gameplay stub. Planned contract.
+        @param Card oCard Individual card in this match.
+        @param string sField Card field name.
+        @ret any vBase Unprocessed field value.
+        !]]
+        public getBase(oCard, sField) {
+            error("CFE.Card.getBase is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Card.setBase
+        @pulsarlua function CFE.Card.setBase
+        @desc Change a base field and reprocess the copy. Gameplay stub. Planned contract.
+        @param Card oCard Individual card in this match.
+        @param string sField Card field name.
+        @param any vValue Value to use.
+        @ret void none No return value.
+        !]]
+        public setBase(oCard, sField, vValue) {
+            error("CFE.Card.setBase is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Card.getFinal
+        @pulsarlua function CFE.Card.getFinal
+        @desc Read the effective value including overrides. Gameplay stub. Planned contract.
+        @param Card oCard Individual card in this match.
+        @param string sField Card field name.
+        @ret any vFinal Effective field value.
+        !]]
+        public getFinal(oCard, sField) {
+            error("CFE.Card.getFinal is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Card.setFinal
+        @pulsarlua function CFE.Card.setFinal
+        @desc Override the processed value for this copy. Gameplay stub. Planned contract.
+        @param Card oCard Individual card in this match.
+        @param string sField Card field name.
+        @param any vValue Value to use.
+        @ret void none No return value.
+        !]]
+        public setFinal(oCard, sField, vValue) {
+            error("CFE.Card.setFinal is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Card.clearFinal
+        @pulsarlua function CFE.Card.clearFinal
+        @desc Remove an override and reveal the processed value. Gameplay stub. Planned contract.
+        @param Card oCard Individual card in this match.
+        @param string sField Card field name.
+        @ret void none No return value.
+        !]]
+        public clearFinal(oCard, sField) {
+            error("CFE.Card.clearFinal is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Card.canMove
+        @pulsarlua function CFE.Card.canMove
+        @desc Check the entire proposed move and report any rejection. Gameplay stub. Planned contract.
+        @param table tCards List of card instances to check together.
+        @param object oDestination Receiving area or pile.
+        @param table tPosition Optional placement request. Omit to use destination defaults.
+        @ret boolean bAllowed Whether the entire move is legal.
+        @ret string|nil sReason Reason for rejection, if any.
+        !]]
+        public canMove(tCards, oDestination, tPosition) {
+            error("CFE.Card.canMove is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Card.move
+        @pulsarlua function CFE.Card.move
+        @desc Validate and place the whole selection using destination defaults. Gameplay stub. Planned contract.
+        @param table tCards List of card instances to check together.
+        @param object oDestination Receiving area or pile.
+        @param table tPosition Optional placement request. Omit to use destination defaults.
+        @ret boolean bMoved Whether the whole selection moved.
+        @ret string|nil sReason Reason for rejection, if any.
+        !]]
+        public move(tCards, oDestination, tPosition) {
+            error("CFE.Card.move is not implemented.", 2);
+        }
+    }
+}

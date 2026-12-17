@@ -98,8 +98,15 @@ end
 @fqxn CFS.Windows.Architect.Play.visible
 @desc Evaluates automatic face visibility. Seats are independent players until alliances are defined.
 !]]
-local function visible(tPolicy, nViewer, nSeat)
+local function visible(tPolicy, nViewer, nSeat, tSources)
     if (nViewer == 0 or tPolicy.View == "Everyone") then return true; end
+    if (type(tPolicy.View) == "table") then
+        local sName = tSources[nViewer].profile.getName();
+        for _, tEntry in ipairs(tPolicy.View) do
+            if (tEntry.Profile == sName) then return true; end
+        end
+        return false;
+    end
     local bOwner = tPolicy.Owner == "Player" and nViewer == nSeat;
     if (tPolicy.View == "Owner") then return bOwner; end
     if (tPolicy.View == "Controller") then
@@ -140,20 +147,25 @@ function Play.show(dParent, tLayout, bGlobal)
     oBody:Add(oHeader, 0, wx.wxALL + wx.wxEXPAND, 10);
     local dTable = wx.wxScrolledWindow(d, wx.wxID_ANY);
     dTable:SetScrollRate(12, 12);
-    local oGrid = wx.wxGridSizer(0, math.min(3, math.ceil(math.sqrt(#tSources))), 8, 8);
+    -- Zero is the shared surface. It never enters the player selector or the seat count.
+    local tShared = tLayout.selectProfile(0);
+    local nStart = #tShared.root.getChildZones() > 0 and 0 or 1;
+    tSources[0], tNames[0] = tShared, tShared.profile.getName();
+    local oGrid = wx.wxGridSizer(0, math.min(3, math.ceil(math.sqrt(#tSources + 1 - nStart))), 8, 8);
     local oStatus = wx.wxStaticText(d, wx.wxID_ANY, "Layout preview  |  Ctrl-wheel to zoom  |  Drag a die to roll");
     local tSeats, tFirst, tSourceFacing = {}, {}, {};
-    local tCards = {links = {}, display = {}, decks = tLayout.decks};
+    local tCards = {links = {}, display = {}, decks = tLayout.decks, session = tLayout.session};
 
     --[[!
     @fqxn CFS.Windows.Architect.Play.refresh
     @desc Redraws the seats when a shared card bitmap becomes available.
     !]]
     local function refresh()
-        for _, t in ipairs(tSeats) do t.canvas.panel:Refresh(false); end
+        for _, t in pairs(tSeats) do t.canvas.panel:Refresh(false); end
     end
     local tPreview = Preview.create(tCards, refresh);
-    for i, tSource in ipairs(tSources) do
+    for i = nStart, #tSources do
+        local tSource = tSources[i];
         local t = Layout.previewSeat(tSource);
         tSeats[i] = t;
         t.viewer, t.hidden, t.preview = {}, {}, tPreview;
@@ -194,11 +206,11 @@ function Play.show(dParent, tLayout, bGlobal)
     !]]
     local function perspective()
         if (oSwitch) then nViewer = oSwitch:GetSelection(); end
-        for i, t in ipairs(tSeats) do
-            t.viewer.active = nViewer == 0 or nViewer == i;
-            t.label:SetLabel(tNames[i]..(i == nViewer and "  (You)" or ""));
+        for i, t in pairs(tSeats) do
+            t.viewer.active = t.shared or nViewer == 0 or nViewer == i;
+            t.label:SetLabel(tNames[i]..(not t.shared and i == nViewer and "  (You)" or ""));
             for oZone, sKind in pairs(t.kinds) do
-                local bVisible = visible(oZone.getAccess().draft(), nViewer, i);
+                local bVisible = visible(oZone.getAccess().draft(), nViewer, i, tSources);
                 if (t.display[oZone]) then
                     t.display[oZone].up = bVisible and oZone.getDisplay().up;
                 elseif (sKind == "Fan" or sKind == "Hand") then
@@ -217,7 +229,7 @@ function Play.show(dParent, tLayout, bGlobal)
     d:CentreOnParent();
     WindowState.showModal(d);
     tPreview.close();
-    for _, t in ipairs(tSeats) do t.canvas.rollMode(false); end
+    for _, t in pairs(tSeats) do t.canvas.rollMode(false); end
     d:Destroy();
 end
 

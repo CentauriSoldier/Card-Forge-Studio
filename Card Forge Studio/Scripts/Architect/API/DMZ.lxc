@@ -1,0 +1,51 @@
+--[[!
+@fqxn CFE.DMZ
+@pulsarlua class DMZ
+@desc Blocked areas and gaps between zones.
+!]]
+namespace CFE {
+    final class DMZ {
+        --[[!
+        @fqxn CFE.DMZ.DMZ
+        @desc Creates the API for this match.
+        !]]
+        public DMZ() {
+        }
+
+        --[[!
+        @fqxn CFE.DMZ.create
+        @pulsarlua function CFE.DMZ.create
+        @desc Reserve an area inside a zone. Gameplay stub. Planned contract.
+        @param Zone oZone Play area to use.
+        @param table tBounds Position and size of the blocked area.
+        @ret DMZ oArea Newly blocked area.
+        !]]
+        public create(oZone, tBounds) {
+            error("CFE.DMZ.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.DMZ.getAll
+        @pulsarlua function CFE.DMZ.getAll
+        @desc List blocked regions. Gameplay stub. Planned contract.
+        @param Zone oZone Play area to use.
+        @ret table tAreas Blocked regions in this zone.
+        !]]
+        public getAll(oZone) {
+            error("CFE.DMZ.getAll is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.DMZ.contains
+        @pulsarlua function CFE.DMZ.contains
+        @desc Check whether a position is inside the blocked area. Gameplay stub. Planned contract.
+        @param DMZ oArea Blocked area to test.
+        @param number nX Horizontal position in table units.
+        @param number nY Vertical position in table units.
+        @ret boolean bInside Whether the point falls inside the area.
+        !]]
+        public contains(oArea, nX, nY) {
+            error("CFE.DMZ.contains is not implemented.", 2);
+        }
+    }
+}

@@ -4,13 +4,15 @@
 !]]
 local wx = require("wx");
 local Access = {};
+local WindowState = require("Windows.WindowState");
 local pIcons = assert(debug.getinfo(1,"S").source:match("^@(.+[/\\])")).."../../../Images/Controls/";
 
 --[[!
 @fqxn CFS.Windows.Architect.Access.create
 @desc Builds the placement editor without writing to the active game.
 !]]
-function Access.create(dParent, oZone)
+function Access.create(dParent, oZone, tNames, bShared)
+    local tProfiles, tPickers = {}, {};
     local oPolicy = oZone.getAccess();
     local tDraft = oPolicy.draft();
     local tSpread = class.isa(oZone, CFS.Architect.Fan) and oZone.getSpread() or nil;
@@ -62,11 +64,15 @@ function Access.create(dParent, oZone)
         {"Custom","Private","Private draw","Shared draw","Public discard","Public fan"});
     oPreset:SetSelection(0);
     local tAudiences = {"Nobody","Owner","Controller","Allies","Opponents","Everyone","Seats"};
+    if (tNames) then tAudiences[#tAudiences+1] = "Profiles"; end
     local tPermissions = {"View","Peek","Draw","Place","Select"};
     local tScopes = {"Player","Alliance","Game"};
     choice(dAccess,row(dAccess,oAccess,"One per"),"Scope",tScopes);
     choice(dAccess,row(dAccess,oAccess,"Owned by"),"Owner",tScopes);
     choice(dAccess,row(dAccess,oAccess,"Controlled by"),"Controller",{"Owner","Player","Alliance","Game"});
+    if (bShared) then
+        for _, sKey in ipairs({"Scope","Owner","Controller"}) do tControls[sKey]:Enable(false); end
+    end
     for i, sKey in ipairs(tPermissions) do
         local oRow = row(dAccess,oAccess,({"See face-up cards","Peek face-down","Draw from","Place into","Select in"})[i]);
         choice(dAccess,oRow,sKey,tAudiences);
@@ -74,6 +80,12 @@ function Access.create(dParent, oZone)
         oSeats:SetToolTip("Seats 1 through 99. Separate numbers or inclusive ranges with commas.");
         oRow:Add(oSeats, 0, wx.wxLEFT, 6);
         tSeats[sKey] = oSeats;
+        local oPick = wx.wxBitmapButton(dAccess, wx.wxID_ANY,
+            wx.wxBitmap(pIcons.."Architect/Profile.png", wx.wxBITMAP_TYPE_PNG), wx.wxDefaultPosition, wx.wxSize(30,30));
+        oPick:SetName("Choose profiles for "..sKey);
+        oPick:SetToolTip("Choose the profiles that have this permission");
+        oRow:Add(oPick, 0, wx.wxLEFT, 6);
+        tPickers[sKey], tProfiles[sKey] = oPick, {};
     end
     local oPreview = wx.wxTextCtrl(dAccess, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxSize(450,125),
         wx.wxTE_MULTILINE + wx.wxTE_READONLY);
@@ -91,8 +103,15 @@ function Access.create(dParent, oZone)
             local sValue = tControls[s]:GetStringSelection();
             local bSeats = sValue == "Seats";
             tSeats[s]:Enable(bSeats);
+            tPickers[s]:Enable(sValue == "Profiles");
             tDraft[s] = bSeats and tSeats[s]:GetValue() or sValue;
             local sWho = bSeats and "Seats "..tDraft[s] or sValue;
+            if (sValue == "Profiles") then
+                local tLabels = {};
+                for j, tEntry in ipairs(tProfiles[s]) do tLabels[j] = tEntry.Profile; end
+                tDraft[s] = tProfiles[s];
+                sWho = #tLabels > 0 and table.concat(tLabels, ", ") or "(Choose profiles)";
+            end
             tLines[i+1] = sWho.." can "..({"see face-up cards.","peek privately at face-down cards.","draw cards.","place cards.","select cards."})[i];
         end
         oPreview:ChangeValue(table.concat(tLines,"\n"));
@@ -104,8 +123,12 @@ function Access.create(dParent, oZone)
     !]]
     local function populate(t)
         bLoading = true;
+        if (bShared) then t.Scope, t.Owner, t.Controller = "Game", "Game", "Game"; end
         for _, s in ipairs({"Scope","Owner","Controller","View","Peek","Draw","Place","Select"}) do
-            if (not tControls[s]:SetStringSelection(t[s]) and tSeats[s]) then
+            if (type(t[s]) == "table") then
+                tControls[s]:SetStringSelection("Profiles");
+                tProfiles[s] = t[s];
+            elseif (not tControls[s]:SetStringSelection(t[s]) and tSeats[s]) then
                 tControls[s]:SetStringSelection("Seats");
                 tSeats[s]:ChangeValue(t[s]);
             end
@@ -131,6 +154,40 @@ function Access.create(dParent, oZone)
     local function preset()
         if (oPreset:GetSelection() > 0) then populate(oPolicy.preset(oPreset:GetStringSelection())); end
     end
+    --[[!
+    @fqxn CFS.Windows.Architect.Access.pickProfiles
+    @desc Changes one permission in the draft. Cancel retains the previous selection.
+    !]]
+    local function fPickProfiles(oEvent)
+        local sKey;
+        for s, o in pairs(tPickers) do
+            if (o:GetId() == oEvent:GetId()) then sKey = s; break; end
+        end
+        local dPick = wx.wxDialog(d, wx.wxID_ANY, "Profiles - "..sKey, wx.wxDefaultPosition,
+            wx.wxSize(360,360), wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER);
+        local oSizer = wx.wxBoxSizer(wx.wxVERTICAL);
+        local oChecks = wx.wxCheckListBox(dPick, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tNames);
+        local tSelected = {};
+        for _, tEntry in ipairs(tProfiles[sKey]) do tSelected[tEntry.Profile] = true; end
+        for i, sName in ipairs(tNames) do oChecks:Check(i-1, tSelected[sName] == true); end
+        oSizer:Add(oChecks, 1, wx.wxALL + wx.wxEXPAND, 10);
+        local oButtons = wx.wxBoxSizer(wx.wxHORIZONTAL);
+        oButtons:Add(wx.wxButton(dPick, wx.wxID_OK, "OK"), 0, wx.wxRIGHT, 6);
+        oButtons:Add(wx.wxButton(dPick, wx.wxID_CANCEL, "Cancel"), 0);
+        oSizer:Add(oButtons, 0, wx.wxALIGN_RIGHT + wx.wxALL, 10);
+        dPick:SetSizer(oSizer);
+        dPick:CentreOnParent();
+        if (WindowState.showModal(dPick) == wx.wxID_OK) then
+            local tEntries = {};
+            for i, sName in ipairs(tNames) do
+                if (oChecks:IsChecked(i-1)) then tEntries[#tEntries+1] = {Profile=sName}; end
+            end
+            tProfiles[sKey] = tEntries;
+            custom();
+        end
+        dPick:Destroy();
+    end
+    for _, o in pairs(tPickers) do o:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, fPickProfiles); end
     populate(tDraft);
     for s, o in pairs(tControls) do
         o:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, s == "Preset" and preset or custom);
@@ -295,7 +352,7 @@ function Access.create(dParent, oZone)
     oBody:Add(oFoot,0,wx.wxEXPAND+wx.wxLEFT+wx.wxRIGHT+wx.wxBOTTOM,10);
     d:SetSizerAndFit(oBody);
     d:SetMinSize(d:GetSize());
-    return {dialog=d,controls=tControls,seats=tSeats,rules=tRuleFields,add=oAdd,remove=oRemove,
+    return {dialog=d,controls=tControls,pickers=tPickers,seats=tSeats,rules=tRuleFields,add=oAdd,remove=oRemove,
         list=oList,commit=commit,preview=oPreview,summary=oSummary};
 end
 
@@ -303,10 +360,10 @@ end
 @fqxn CFS.Windows.Architect.Access.show
 @desc Opens the selected placement's settings and reports whether they were applied.
 !]]
-function Access.show(dParent,oZone)
-    local t = Access.create(dParent,oZone);
+function Access.show(dParent,oZone,tNames,bShared)
+    local t = Access.create(dParent,oZone,tNames,bShared);
     t.dialog:CentreOnParent();
-    local bApplied = t.dialog:ShowModal() == wx.wxID_OK;
+    local bApplied = WindowState.showModal(t.dialog) == wx.wxID_OK;
     t.dialog:Destroy();
     return bApplied;
 end

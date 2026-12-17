@@ -1,0 +1,62 @@
+--[[!
+@fqxn CFE.Alliance
+@pulsarlua class Alliance
+@desc Relationships between participants.
+!]]
+namespace CFE {
+    final class Alliance {
+        --[[!
+        @fqxn CFE.Alliance.Alliance
+        @desc Creates the API for this match.
+        !]]
+        public Alliance() {
+        }
+
+        --[[!
+        @fqxn CFE.Alliance.create
+        @pulsarlua function CFE.Alliance.create
+        @desc Create an alliance. Gameplay stub. Planned contract.
+        @param string sName Name of the requested object.
+        @ret Alliance oAlliance New alliance.
+        !]]
+        public create(sName) {
+            error("CFE.Alliance.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Alliance.join
+        @pulsarlua function CFE.Alliance.join
+        @desc Add a player to an alliance. Gameplay stub. Planned contract.
+        @param Alliance oAlliance Alliance whose membership changes.
+        @param Player oPlayer Participant joining the alliance.
+        @ret void none No return value.
+        !]]
+        public join(oAlliance, oPlayer) {
+            error("CFE.Alliance.join is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Alliance.leave
+        @pulsarlua function CFE.Alliance.leave
+        @desc Remove a player from an alliance. Gameplay stub. Planned contract.
+        @param Alliance oAlliance Alliance whose membership changes.
+        @param Player oPlayer Participant leaving the alliance.
+        @ret void none No return value.
+        !]]
+        public leave(oAlliance, oPlayer) {
+            error("CFE.Alliance.leave is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Alliance.getRelation
+        @pulsarlua function CFE.Alliance.getRelation
+        @desc Resolve the relationship from the acting player's perspective. Gameplay stub. Planned contract.
+        @param Player oActor Player whose perspective determines the relationship.
+        @param Player oOther Player being compared with the actor.
+        @ret string sRelation Relationship from the actor's perspective.
+        !]]
+        public getRelation(oActor, oOther) {
+            error("CFE.Alliance.getRelation is not implemented.", 2);
+        }
+    }
+}

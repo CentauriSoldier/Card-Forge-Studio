@@ -23,7 +23,8 @@ namespace CFS.Architect
             assert(#tDraft.rules > 0, "Add a card first.");
             for _, tRule in ipairs(tDraft.rules) do
                 assert(tRule.mode == "Card" or tRule.mode == "Random" or tRule.mode == "Repeat", "Invalid recipe mode.");
-                assert(type(tRule.count) == "number" and tRule.count % 1 == 0 and tRule.count >= 1 and tRule.count <= 999, "Invalid recipe quantity.");
+                assert((tRule.mode == "Random" and tRule.count == "All") or
+                    (type(tRule.count) == "number" and tRule.count % 1 == 0 and tRule.count >= 1 and tRule.count <= 999), "Invalid recipe quantity.");
             end
             this.name    = tDraft.name;
             this.kind    = tDraft.kind;

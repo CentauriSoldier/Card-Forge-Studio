@@ -1,0 +1,98 @@
+--[[!
+@fqxn CFE.Zone
+@pulsarlua class Zone
+@desc Placement and contents of play areas.
+!]]
+namespace CFE {
+    final class Zone {
+        --[[!
+        @fqxn CFE.Zone.Zone
+        @desc Creates the API for this match.
+        !]]
+        public Zone() {
+        }
+
+        --[[!
+        @fqxn CFE.Zone.create
+        @pulsarlua function CFE.Zone.create
+        @desc Add a zone to a parent area. Gameplay stub. Planned contract.
+        @param object oParent Table or zone containing the new area.
+        @param table tSettings Settings for this object.
+        @ret Zone oZone New zone.
+        !]]
+        public create(oParent, tSettings) {
+            error("CFE.Zone.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Zone.get
+        @pulsarlua function CFE.Zone.get
+        @desc Find a zone by scope and name. Gameplay stub. Planned contract.
+        @param object oScope Area or owner to search.
+        @param string sName Name of the requested object.
+        @ret Zone|nil oZone Matching zone, if found.
+        !]]
+        public get(oScope, sName) {
+            error("CFE.Zone.get is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Zone.getAll
+        @pulsarlua function CFE.Zone.getAll
+        @desc List zones in a scope. Gameplay stub. Planned contract.
+        @param object oScope Area or owner to search.
+        @ret table tZones Zones within the scope.
+        !]]
+        public getAll(oScope) {
+            error("CFE.Zone.getAll is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Zone.getCards
+        @pulsarlua function CFE.Zone.getCards
+        @desc List contents subject to visibility rules. Gameplay stub. Planned contract.
+        @param Zone oZone Play area to use.
+        @ret table tCards Cards visible to the viewer.
+        !]]
+        public getCards(oZone) {
+            error("CFE.Zone.getCards is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Zone.getPlacement
+        @pulsarlua function CFE.Zone.getPlacement
+        @desc Read the effective placement settings. Gameplay stub. Planned contract.
+        @param Zone oZone Play area to use.
+        @ret table tSettings Effective placement settings.
+        !]]
+        public getPlacement(oZone) {
+            error("CFE.Zone.getPlacement is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Zone.setPlacement
+        @pulsarlua function CFE.Zone.setPlacement
+        @desc Override the default free, grid, slot or automatic placement settings. Gameplay stub. Planned contract.
+        @param Zone oZone Play area to use.
+        @param table tSettings Placement mode and snapping options.
+        @ret void none No return value.
+        !]]
+        public setPlacement(oZone, tSettings) {
+            error("CFE.Zone.setPlacement is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Zone.resolvePlacement
+        @pulsarlua function CFE.Zone.resolvePlacement
+        @desc Resolve the same legal destination for previews and moves. Gameplay stub. Planned contract.
+        @param Zone oZone Play area to use.
+        @param Card oCard Individual card in this match.
+        @param number nX Horizontal position in table units.
+        @param number nY Vertical position in table units.
+        @ret table|nil tPlacement Legal placement, if available.
+        !]]
+        public resolvePlacement(oZone, oCard, nX, nY) {
+            error("CFE.Zone.resolvePlacement is not implemented.", 2);
+        }
+    }
+}

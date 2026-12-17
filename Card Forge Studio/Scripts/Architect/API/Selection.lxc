@@ -1,0 +1,50 @@
+--[[!
+@fqxn CFE.Selection
+@pulsarlua class Selection
+@desc Player decisions and existing selections.
+!]]
+namespace CFE {
+    final class Selection {
+        --[[!
+        @fqxn CFE.Selection.Selection
+        @desc Creates the API for this match.
+        !]]
+        public Selection() {
+        }
+
+        --[[!
+        @fqxn CFE.Selection.get
+        @pulsarlua function CFE.Selection.get
+        @desc Read the current selection without prompting. Gameplay stub. Planned contract.
+        @param Player oPlayer Player performing the action.
+        @ret table tSelection Existing selection.
+        !]]
+        public get(oPlayer) {
+            error("CFE.Selection.get is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Selection.choose
+        @pulsarlua function CFE.Selection.choose
+        @desc Request a new choice from the legal targets. Gameplay stub. Planned contract.
+        @param Player oPlayer Player performing the action.
+        @param table tCriteria Rules defining eligible targets.
+        @param number nCount Number of choices requested.
+        @ret table tSelection Targets chosen by the player.
+        !]]
+        public choose(oPlayer, tCriteria, nCount) {
+            error("CFE.Selection.choose is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Selection.clear
+        @pulsarlua function CFE.Selection.clear
+        @desc Clear the current selection. Gameplay stub. Planned contract.
+        @param Player oPlayer Player performing the action.
+        @ret void none No return value.
+        !]]
+        public clear(oPlayer) {
+            error("CFE.Selection.clear is not implemented.", 2);
+        }
+    }
+}

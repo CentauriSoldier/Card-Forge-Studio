@@ -2,24 +2,59 @@
 
 Architect opens from Studio's Game menu for the active game. It provides a visual editor for card games. A print-only project can leave the layout unset.
 
+## Coding conventions
+
+In LuaEx classes, place the opening brace on the same line as its declaration. This applies to namespaces, classes, constructors, methods and any other brace-delimited declaration.
+
 ## Designer controls
 
 - Keep the main menu for global actions such as Save Layout, Delete Object and view controls. Put tools specific to a type of content in its right-hand tab.
 - Drag the Profiles, Decks and Phases tabs to rearrange them for this window session. Use Decks to create, edit and assign recipes. Use Phases to define the game's ordered phases.
 
 ## Game file
+- Architect is in alpha. Backward compatibility is not a design goal. Use one current schema without migrations or fallback readers. Reset Architect replaces the game's Architect data with the current template after confirmation.
+- Grid holds the editor settings. Table holds the shared root and its placements. Profiles holds only player templates. Both kinds of area use local object indices and the same game-wide deck recipes.
 
 - Keep the game manifest and missing-file setup on the same starter file, `Docs/Templates/Architect.lua`. Update the template with every schema change and verify that a fresh layout opens unchanged.
 - The file returns a readable data table. Use double-quoted strings, unsigned integers, and ordered lists of named records. Use 0 and 1 for switches. The parser accepts data only. Avoid comments, expressions and functions.
-- Objects start with Player, Game and OutOfGame. Parent and discard source references use one-based object positions within the profile. Parents precede children. Recipe indices refer to the shared Decks list, with zero for an unassigned placement.
+- Player objects start with Player, Game and OutOfGame. Parent references use one-based object positions within the profile. Source links can also identify a different profile. Parents precede children. Recipe indices refer to the shared Decks list, with zero for an unassigned placement.
 - Keep any separate INI preferences human-readable with [Architect] for global settings and dotted subsections for related settings. Avoid packing the design into an encoded string.
 
+## Object events
+
+- Right-click a placement in the tree or on the canvas and choose Edit Code. The left list includes common lifecycle callbacks and actions specific to the placement. An asterisk marks a handler with code. Enter the callback body using the parameters displayed above it.
+- OK checks Lua syntax and applies all drafts to the layout. Cancel discards the dialog edits. Save Layout persists code and execution order together. Opening, checking and saving code never invokes it.
+- Edit > Event Order lists shared objects first, followed by each profile in saved order and its placements in layout order. Drag to change Default or an individual lifecycle event. Phase start and end can each override this order for one phase. Reset to Default removes only the selected override. A phase inherits its event order, an event inherits Default, and Default inherits layout order.
+- Placements keep their handlers across renames and moves. Each profile entry represents all its live instances in seat order. A shared placement has one instance. Deleted objects drop out. Newly added objects follow existing explicitly ordered entries.
+- Planned runtime behavior creates all initial instances before dispatching OnCreate, then runs OnSetup once per instance before turn one. Mid-game creation fires OnCreate without restarting Setup. Before callbacks may return false to reject an action. On callbacks observe completed actions. Engine dispatch remains pending.
+- OnPhaseStart and OnPhaseEnd receive the object, persistent numeric phase ID and active player. PhaseID.ID1 identifies the initial Setup phase. Renaming a phase preserves its ID.
+
 ## Phases
+
+### Left off here — stages (next session)
+
+- Break every phase into one or more ordered stages. Provide authoring for both phase code and stage code.
+- Plan OnStageStart and OnStageEnd with the stage ID. Consider a phase-level OnStageChanged callback. Decide the final names, callback owners, arguments and ordering before implementing them.
+- The first playable milestone is to load a game, create players and card instances, run Setup and draw cards into hands.
+
+### Existing phase rules
 
 - Every game starts with exactly one required Setup phase. The Engine must enter Setup once before the first turn even when it contains no actions. Skip Setup on every turn, including turn one. Resuming a game after Setup must never run it again.
 - Setup stays first. Its name and timing are fixed. Designers can edit its notes. Other phases follow in creation order and recur each turn. Notes are descriptive only.
 - Use SVG action buttons with tooltips and accessible names on Profiles, Decks and Phases. Standard dialog confirmations may keep text. Show the active profile in brackets above the object tree.
 - Confirm deletions. Keep at least one profile and block removal of recipes assigned in any profile.
+
+## Shared Table
+- Select Shared Table in the Profiles tab to edit the single Table Zone. It has no seats, player limits or required child zones. Its placements exist once per game, even if a player profile has no seats in the preview.
+- Right-click a placement and open Access and Targeting. Choose Profiles independently for each permission and check one or more player profiles. Each matching seat qualifies regardless of seat number or alliance. Permissions apply to the placement itself. Giving draw access does not reveal hidden faces.
+- Store profile audiences as lists of records with a Profile name. Rename updates all matching references. Remove grants before deleting a referenced profile.
+- Both previews show the shared area once when it contains placements. A seat sees face-up cards according to View. Global All seats shows all face-up cards. The Engine is responsible for gameplay actions and enforcement.
+
+## DMZs
+
+- Add a DMZ to a container on the Shared Table or in a player profile. Its hatched rectangle marks space unavailable for play. It has a name and parent-relative bounds. Designers can move, resize, reparent, pin, lock or delete it.
+- A DMZ accepts no children, card contents, discard links or targeting grants. Its exclusion takes precedence over an overlapping placement during play. Editing remains available so a designer can adjust the layout.
+- Engine table assembly treats unused gaps between player areas as implicit DMZs. Shared play areas remain usable. Both kinds block gameplay selection, targeting, placement and drops. Dice traversal remains undecided.
 
 ## Player profiles
 
@@ -42,7 +77,7 @@ Architect opens from Studio's Game menu for the active game. It provides a visua
 - Lock passes canvas clicks through to the next available object, including right-clicks and die pickup. Use the Objects tree to unlock. Children keep their own states. Lock alone leaves tree and Properties editing available.
 - Pin and Lock can be combined. The tree shows both states beside the name. Save Layout retains them per placement. Pinned dice may still roll temporarily without changing the saved placement.
 
-- Right-click an object in the tree or canvas for the same commands. Rename edits the Name field. Containers also offer Add Zone and Add Deck. Delete works from Edit, the toolbar, the context menu or the configurable Architect shortcut with tree or canvas focus. Confirm to remove a placement. Move children first. The three starting zones are protected. Removing a placement keeps its recipe and clears its incoming discard links. A warning identifies any destination losing its last restriction.
+- Right-click an object in the tree or canvas for the same commands. Rename edits the Name field. Containers also offer Add Zone, Add Deck and Add Discard. Delete works from Edit, the context menu or the configurable Architect shortcut with tree or canvas focus. Confirm to remove a placement. Move children first. The shared root and the three starting player zones are protected. Removing a placement keeps its recipe and clears its incoming discard links. A warning identifies any destination losing its last restriction.
 
 - The Objects tree and canvas share a selection. Properties edits are exact. The selected outline, edge and corner handles, and upper-right move grip sit above the artwork. Selection leaves the drawing order intact. Use the tree to select a covered object.
 - Drag to move, or drag an edge or corner to resize. Nearby sibling and parent edges attract within six screen pixels, even with grid snapping off. Edge alignment takes precedence over grid rounding. Hold Shift during the drag to bypass both. Containment still applies.
@@ -69,13 +104,15 @@ Double-click a tree label to select its Name field. Drag a placement onto a zone
 
 ## Decks
 
-- Use Decks to create or edit a named Deck, Booster Pack or Sideboard for the active game. A DeckPlacement extends Zone and can reference one immutable DeckRecipe. New in its properties assigns a new recipe immediately. Edits affect every placement sharing the recipe.
+- Deck and Discard both extend DeckPlacement. Create them separately from the toolbar or object menu. The Decks tab lists reusable recipes and placed piles separately. Selecting a placement opens its area. Editing a recipe affects all placements using it.
 - Save card sets before opening the builder. Add Card uses a set ID and exact card name. Renamed or ambiguous source cards require updating the line. Add Random uses the whole set or an exact column match. Each line draws independently, without replacement unless Allow repeats is checked. Combine lines from multiple sets.
-- Double-click a recipe line to change quantity. Use the right Decks tab to inspect or edit recipes and assign one to the selected deck placement. Phases is reserved for later.
-- Each placement independently selects Draw or Discard and Face Down or Face Up. New placements default to Draw and Face Down. These settings describe the placement and do not automate game actions.
+- Double-click a starting recipe line to change quantity. All matching cards stores the filter and includes every match when built.
+- A Deck can have a starting recipe. A Discard always starts empty. Both have independent facing, source permissions and an optional acceptance recipe. Acceptance never adds starting cards or constrains the starting recipe.
 - Architect previews a temporary build per assigned recipe. CoG peek reads the last card without drawing it. The Studio CLI renders both sides from saved game data into temporary storage. This runs the game's card scripts. Flipping and moving reuse that sample. Editing a recipe or reopening Architect can change random draws. A missing CLI or unsuccessful render leaves a labeled placeholder.
 - Architect Options opens as a modal dialog centered over Architect.
-- Accept discards from lists other deck placements, Fans and Hands in this profile. Draw disables the checklist without clearing it. Discard activates it. No checks means any source. Otherwise only checked placements may send cards there. References follow the object through renames and moves. The Engine must enforce these restrictions during play.
+- Both piles can restrict incoming sources. An empty checklist permits any source. Otherwise the source must be checked. Shared Table piles can reference specific profile Hands. Source links survive renames. The last assigned source deck determines discard size. Hands do not set size.
+- Use the same builder for acceptance recipes. Select named cards or allow all matches for a saved set and field filter. Any matching line qualifies a card. An unassigned acceptance recipe allows any card. An assigned filter with no matches allows none.
+- During play, check action permissions, source and every incoming card before moving any of them. Reject the entire move if one card fails. The Engine must enforce these checks.
 - Preview Draw creates a temporary CoG BaseDeck with a distinct BaseCard per copy. Apply changes the working recipe. Save Layout persists recipes, names and assignments with the game.
 - Decks remain stationary during View > Roll Dice. Dice do not collide with decks.
 

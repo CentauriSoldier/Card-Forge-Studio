@@ -1,0 +1,51 @@
+--[[!
+@fqxn CFE.Discard
+@pulsarlua class Discard
+@desc Piles that start empty.
+!]]
+namespace CFE {
+    final class Discard {
+        --[[!
+        @fqxn CFE.Discard.Discard
+        @desc Creates the API for this match.
+        !]]
+        public Discard() {
+        }
+
+        --[[!
+        @fqxn CFE.Discard.create
+        @pulsarlua function CFE.Discard.create
+        @desc Create an empty discard pile. Gameplay stub. Planned contract.
+        @param Zone oZone Play area to use.
+        @param AcceptanceRecipe oAcceptance Optional filter for incoming cards.
+        @ret Discard oDiscard Empty discard pile.
+        !]]
+        public create(oZone, oAcceptance) {
+            error("CFE.Discard.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Discard.accepts
+        @pulsarlua function CFE.Discard.accepts
+        @desc Check incoming cards against source and acceptance rules. Gameplay stub. Planned contract.
+        @param Discard oDiscard Discard pile to inspect.
+        @param object oSource Container the cards are leaving.
+        @param table tCards List of card instances to check together.
+        @ret boolean bAllowed Whether all incoming cards are accepted.
+        !]]
+        public accepts(oDiscard, oSource, tCards) {
+            error("CFE.Discard.accepts is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Discard.getTop
+        @pulsarlua function CFE.Discard.getTop
+        @desc Read the visible top card. Gameplay stub. Planned contract.
+        @param Discard oDiscard Discard pile to inspect.
+        @ret Card|nil oCard Top card if visible and present.
+        !]]
+        public getTop(oDiscard) {
+            error("CFE.Discard.getTop is not implemented.", 2);
+        }
+    }
+}

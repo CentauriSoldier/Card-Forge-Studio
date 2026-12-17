@@ -1,35 +1,74 @@
 --[[!
 @fqxn CFS.Architect.DeckPlacement
-@desc A physical deck location with independent role, facing and discard restrictions.
+@desc Shared facing, source permissions and acceptance checks for Deck and Discard.
 !]]
 namespace CFS.Architect
 {
     class DeckPlacement : CFS.Architect.Zone
     {
-        private Discard = false;
+        private final Discard = null;
+        private final Filters = null;
         private FaceUp  = false;
         private final Sources = null;
 
         --[[!
         @fqxn CFS.Architect.DeckPlacement.DeckPlacement
-        @desc Creates a face-down draw location.
+        @desc Sets the permanent placement kind and default facing.
         !]]
-        public DeckPlacement(sName, sDescription, nX, nY, nWidth, nHeight)
+        public DeckPlacement(sName, sDescription, nX, nY, nWidth, nHeight, bDiscard)
         {
             base(sName, sDescription, nX, nY, nWidth, nHeight);
+            this.Discard = bDiscard;
+            this.FaceUp = bDiscard;
             this.Sources = {};
+            this.Filters = {};
             local oAccess = this.getAccess();
-            oAccess.apply(oAccess.preset("Private draw"));
+            local t = oAccess.preset("Private draw");
+            if (bDiscard) then t.View, t.Draw, t.Place = "Everyone", "Nobody", "Owner"; end
+            oAccess.apply(t);
         }
 
         --[[!
         @fqxn CFS.Architect.DeckPlacement.setDisplay
-        @desc Changes role and facing independently without forgetting sources.
+        @desc Changes only the displayed face.
         !]]
-        public setDisplay(bDiscard, bFaceUp)
+        public setDisplay(bFaceUp)
         {
-            this.Discard = bDiscard;
-            this.FaceUp  = bFaceUp;
+            assert(type(bFaceUp) == "boolean", "Invalid facing.");
+            this.FaceUp = bFaceUp;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.DeckPlacement.setAcceptance
+        @desc Attaches a shared acceptance definition or clears the incoming card filter.
+        !]]
+        public setAcceptance(oRecipe)
+        {
+            assert(not oRecipe or class.isa(oRecipe,CFS.Architect.AcceptanceRecipe), "Expected an acceptance recipe.");
+            this.Filters.acceptance = oRecipe or false;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.DeckPlacement.getAcceptance
+        @desc Returns the assigned immutable filter, or false for unrestricted card types.
+        !]]
+        public getAcceptance() { return this.Filters.acceptance or false; }
+
+        --[[!
+        @fqxn CFS.Architect.DeckPlacement.accepts
+        @desc Checks one source and a dense list of incoming card records without moving any cards.
+        !]]
+        public accepts(oSource,tCards)
+        {
+            if (oSource == this or (#this.Sources > 0 and not this.getSources()[oSource])) then return false; end
+            if (type(tCards) ~= "table" or #tCards == 0) then return false; end
+            for i = 1,#tCards do
+                local t = tCards[i];
+                if (type(t) ~= "table" or type(t.set) ~= "string" or not t.set:find("%S") or
+                    type(t.row) ~= "table" or not next(t.row)) then return false; end
+                if (this.Filters.acceptance and not this.Filters.acceptance.matches(t)) then return false; end
+            end
+            return true;
         }
 
         --[[!
@@ -55,12 +94,29 @@ namespace CFS.Architect
 
         --[[!
         @fqxn CFS.Architect.DeckPlacement.setSource
-        @desc Adds or removes an allowed discard source by identity.
+        @desc Adds or removes an allowed incoming source by identity.
         !]]
         public setSource(oSource, bAllowed)
         {
-            assert(oSource ~= this and (class.isa(oSource, CFS.Architect.DeckPlacement) or class.isa(oSource, CFS.Architect.Fan)), "Invalid discard source.");
-            this.Sources[oSource] = bAllowed and true or nil;
+            assert(oSource ~= this and (class.isa(oSource, CFS.Architect.DeckPlacement) or class.isa(oSource, CFS.Architect.Fan)), "Invalid card source.");
+            for i, o in ipairs(this.Sources) do
+                if (o == oSource) then
+                    if (not bAllowed) then table.remove(this.Sources,i); end
+                    return;
+                end
+            end
+            if (bAllowed) then this.Sources[#this.Sources+1] = oSource; end
+        }
+
+        --[[!
+        @fqxn CFS.Architect.DeckPlacement.sourceOrder
+        @desc Returns a detached list in check order, oldest first.
+        !]]
+        public sourceOrder()
+        {
+            local tOrder = {};
+            for i, o in ipairs(this.Sources) do tOrder[i] = o; end
+            return tOrder;
         }
 
         --[[!
@@ -70,7 +126,7 @@ namespace CFS.Architect
         public getSources()
         {
             local tSources = {};
-            for oSource in pairs(this.Sources) do tSources[oSource] = true; end
+            for _, oSource in ipairs(this.Sources) do tSources[oSource] = true; end
             return tSources;
         }
     }

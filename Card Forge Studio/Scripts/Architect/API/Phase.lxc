@@ -1,0 +1,56 @@
+--[[!
+@fqxn CFE.Phase
+@pulsarlua class Phase
+@desc Setup and recurring turn phases.
+!]]
+namespace CFE {
+    final class Phase {
+        --[[!
+        @fqxn CFE.Phase.Phase
+        @desc Creates the API for this match.
+        !]]
+        public Phase() {
+        }
+
+        --[[!
+        @fqxn CFE.Phase.current
+        @pulsarlua function CFE.Phase.current
+        @desc Read the current phase. Gameplay stub. Planned contract.
+        @ret Phase|nil oPhase Active phase, if any.
+        !]]
+        public current() {
+            error("CFE.Phase.current is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Phase.getAll
+        @pulsarlua function CFE.Phase.getAll
+        @desc List all phase definitions. Gameplay stub. Planned contract.
+        @ret table tPhases Phase definitions in order.
+        !]]
+        public getAll() {
+            error("CFE.Phase.getAll is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Phase.advance
+        @pulsarlua function CFE.Phase.advance
+        @desc Finish the current phase and enter the next one. Gameplay stub. Planned contract.
+        @ret void none No return value.
+        !]]
+        public advance() {
+            error("CFE.Phase.advance is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Phase.skip
+        @pulsarlua function CFE.Phase.skip
+        @desc Skip an optional phase. Gameplay stub. Planned contract.
+        @param Phase oPhase Optional phase to skip.
+        @ret void none No return value.
+        !]]
+        public skip(oPhase) {
+            error("CFE.Phase.skip is not implemented.", 2);
+        }
+    }
+}

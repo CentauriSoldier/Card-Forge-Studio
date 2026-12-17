@@ -1,0 +1,65 @@
+--[[!
+@fqxn CFE.Access
+@pulsarlua class Access
+@desc Permissions relative to the acting player.
+!]]
+namespace CFE {
+    final class Access {
+        --[[!
+        @fqxn CFE.Access.Access
+        @desc Creates the API for this match.
+        !]]
+        public Access() {
+        }
+
+        --[[!
+        @fqxn CFE.Access.canView
+        @pulsarlua function CFE.Access.canView
+        @desc Check automatic visibility. Gameplay stub. Planned contract.
+        @param Player oPlayer Player performing the action.
+        @param object oTarget Object to inspect or target.
+        @ret boolean bVisible Whether the player can see the target.
+        !]]
+        public canView(oPlayer, oTarget) {
+            error("CFE.Access.canView is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Access.canPeek
+        @pulsarlua function CFE.Access.canPeek
+        @desc Check permission to inspect concealed information. Gameplay stub. Planned contract.
+        @param Player oPlayer Player performing the action.
+        @param object oTarget Object to inspect or target.
+        @ret boolean bAllowed Whether the player may peek.
+        !]]
+        public canPeek(oPlayer, oTarget) {
+            error("CFE.Access.canPeek is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Access.canPlace
+        @pulsarlua function CFE.Access.canPlace
+        @desc Check placement permission. Gameplay stub. Planned contract.
+        @param Player oPlayer Player performing the action.
+        @param Card oCard Individual card in this match.
+        @param Zone oZone Play area to use.
+        @ret boolean bAllowed Whether the player may place the card.
+        !]]
+        public canPlace(oPlayer, oCard, oZone) {
+            error("CFE.Access.canPlace is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Access.canTarget
+        @pulsarlua function CFE.Access.canTarget
+        @desc Check target eligibility for an effect. Gameplay stub. Planned contract.
+        @param Player oPlayer Player performing the action.
+        @param object oTarget Object to inspect or target.
+        @param object oEffect Effect requesting the target.
+        @ret boolean bAllowed Whether the effect may target the object.
+        !]]
+        public canTarget(oPlayer, oTarget, oEffect) {
+            error("CFE.Access.canTarget is not implemented.", 2);
+        }
+    }
+}

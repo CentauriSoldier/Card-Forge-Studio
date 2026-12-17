@@ -1,0 +1,18 @@
+--[[!
+@fqxn CFS.Architect.Discard
+@desc An empty destination for incoming cards.
+!]]
+namespace CFS.Architect
+{
+    final class Discard : CFS.Architect.DeckPlacement
+    {
+        --[[!
+        @fqxn CFS.Architect.Discard.Discard
+        @desc Creates a face-up discard with independent incoming card restrictions.
+        !]]
+        public Discard(sName, sDescription, nX, nY, nWidth, nHeight)
+        {
+            base(sName, sDescription, nX, nY, nWidth, nHeight, true);
+        }
+    }
+}

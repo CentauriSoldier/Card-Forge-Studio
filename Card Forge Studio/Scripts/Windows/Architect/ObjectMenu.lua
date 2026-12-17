@@ -31,6 +31,7 @@ function ObjectMenu.show(dOwner, tActions, bContainer, bDelete, oZone, bTree, bA
         oMenu:Connect(nID, wx.wxEVT_COMMAND_MENU_SELECTED, fChoose);
     end
 
+    append("&Edit Code...", tActions.code);
     append("&Rename", tActions.rename);
     append(oZone.isPinned() and "Un&pin" or "&Pin", tActions.pin);
     if (bTree or not oZone.isLocked()) then
@@ -43,7 +44,9 @@ function ObjectMenu.show(dOwner, tActions, bContainer, bDelete, oZone, bTree, bA
     if (bContainer) then
         oMenu:AppendSeparator();
         append("Add &Zone", tActions.Zone);
+        append("Add D&MZ", tActions.DMZ);
         append("Add &Deck", tActions.Deck);
+        append("Add D&iscard", tActions.Discard);
         append("Add &Fan", tActions.Fan);
         append("Add &Hand", tActions.Hand);
     end

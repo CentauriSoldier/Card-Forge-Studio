@@ -5,6 +5,7 @@
 local wx = require("wx");
 local DieMaterial = require("Architect.DieMaterial");
 local Preview = require("Windows.Architect.DeckPreview");
+local Decks = require("Architect.Decks");
 local DeckBuilder = require("Windows.Architect.DeckBuilder");
 local Layout = require("Architect.Layout");
 local Canvas = require("Windows.Architect.Canvas");
@@ -12,6 +13,38 @@ local WindowState = require("Windows.WindowState");
 local ObjectMenu = require("Windows.Architect.ObjectMenu");
 local Architect = {};
 WindowState.register("Architect", {savePosition = true, saveSize = true, saveVisible = false});
+
+--[[!
+@fqxn CFS.Windows.Architect.loadSession
+@desc Keep Studio modal during startup and release the progress dialog on errors.
+!]]
+local function loadSession(dParent, sGame, pArchitect)
+    local dProgress = wx.wxProgressDialog("Opening Architect", "Loading layout and saved card sets for "..sGame,
+        100, dParent, wx.wxPD_APP_MODAL + wx.wxPD_AUTO_HIDE);
+    --[[!
+    @fqxn CFS.Windows.Architect.loadSession.progress
+    @desc Reserve the last step for publishing the completed catalog.
+    !]]
+    local function progress(nDone, nTotal, sName)
+        local sText = sName and ("Card set "..(nDone+1).." of "..nTotal.." - "..sName) or "Preparing game data";
+        dProgress:Update(5 + math.floor(90*nDone/math.max(1,nTotal)), sText);
+    end
+    --[[!
+    @fqxn CFS.Windows.Architect.loadSession.loadGame
+    @desc Read the layout and all saved sets before creating the editor frame.
+    !]]
+    local function loadGame()
+        local tLayout = Layout.open(pArchitect);
+        tLayout.session = require("Architect.Session").open(progress);
+        tLayout.events.publish(tLayout.phases, tLayout.session.update);
+        dProgress:Update(100, "Ready");
+        return tLayout;
+    end
+    local bOK, vResult = pcall(loadGame);
+    dProgress:Destroy();
+    if (not bOK) then error(vResult, 0); end
+    return vResult;
+end
 
 --[[!
 @fqxn CFS.Windows.Architect.create
@@ -23,7 +56,10 @@ WindowState.register("Architect", {savePosition = true, saveSize = true, saveVis
 @ret table tWindow Window controls and lifecycle operations.
 !]]
 function Architect.create(dParent, sGame, pArchitect, fClosed)
-    local tLayout = Layout.open(pArchitect);
+    local tLayout = loadSession(dParent, sGame, pArchitect);
+    local oModal;
+    local tDeckCounts = {};
+    tLayout.deckCounts = tDeckCounts;
     local oRoot = tLayout.root;
     local oSelected = oRoot;
     local sTitle = "Card Forge Architect - "..sGame;
@@ -43,11 +79,13 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oView:AppendSeparator();
     oView:Append(wx.wxID_ZOOM_IN, "Zoom &In\tCtrl+=");
     oView:Append(wx.wxID_ZOOM_OUT, "Zoom &Out\tCtrl+-");
-    oView:Append(wx.wxID_ZOOM_FIT, "&Fit Player Zone\tCtrl+0");
+    oView:Append(wx.wxID_ZOOM_FIT, "&Fit Area\tCtrl+0");
     oMenuBar:Append(oFile, "&File");
     local oObjectMenu = wx.wxMenu();
     local nDelete = wx.wxNewId();
     local oDeleteItem = oObjectMenu:Append(nDelete, "&Delete Object...");
+    oObjectMenu:AppendSeparator();
+    local oOrderItem = oObjectMenu:Append(wx.wxID_ANY, "Event &Order...");
     oMenuBar:Append(oObjectMenu, "&Edit");
     oMenuBar:Append(oView, "&View");
     dFrame:SetMenuBar(oMenuBar);
@@ -94,7 +132,9 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oSnapItem:Check(tGrid.snap);
     divider();
     tButtons.Zone = tool("Architect/Zone", "Add a zone inside the selected zone");
+    tButtons.DMZ = tool("Architect/DMZ", "Add a DMZ to block part of the selected zone during play");
     tButtons.Deck = tool("Architect/Deck", "Add a deck inside the selected zone");
+    tButtons.Discard = tool("Architect/Discard", "Add an empty discard inside the selected zone");
     tButtons.Fan = tool("Architect/Fan", "Add a Fan inside the selected zone");
     tButtons.Hand = tool("Architect/Hand", "Add a Hand inside the selected zone");
     divider();
@@ -110,6 +150,8 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         tButtons["D"..nSides] = tool("Architect/D"..nSides, "Add a "..nSides.."-sided die. Use View > Roll Dice to throw it.");
     end
     tool("Architect/Coin", "Flip a coin"):Enable(false);
+    divider();
+    local oSource = tool("EditCode", "Architect Source Editor");
     divider();
     local oGlobal = tool("Architect/PlayGlobal", "Global preview - view all seats or switch players");
     local oPlayer = tool("Architect/Play", "Player preview - stay in one seat");
@@ -227,10 +269,35 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local dProfiles = wx.wxPanel(oTabs, wx.wxID_ANY);
     local oProfilePane = wx.wxBoxSizer(wx.wxVERTICAL);
     local oProfile = wx.wxListBox(dProfiles, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize,
-        tLayout.profileNames(), wx.wxLB_HSCROLL);
-    local nCurrent = 1;
-    oProfile:SetSelection(0);
-    oProfile:SetToolTip("Select a player profile or double-click to rename it.");
+        {}, wx.wxLB_HSCROLL);
+    local nCurrent, tProfileOrder = 1, {};
+
+    --[[!
+    @fqxn CFS.Windows.Architect.listProfiles
+    @desc Pins the shared table above alphabetized player names without changing seat order.
+    !]]
+    local function fListProfiles(nSelected)
+        local tNames = tLayout.profileNames();
+        tProfileOrder = {[0] = 0};
+        for i in ipairs(tNames) do tProfileOrder[i] = i; end
+
+        --[[!
+        @fqxn CFS.Windows.Architect.profileBefore
+        @desc Compares display names using the same case folding as profile name validation.
+        !]]
+        local function fProfileBefore(nLeft, nRight)
+            return tNames[nLeft]:lower() < tNames[nRight]:lower();
+        end
+        table.sort(tProfileOrder, fProfileBefore);
+        oProfile:Clear();
+        oProfile:Append("Shared Table");
+        for nRow, nIndex in ipairs(tProfileOrder) do
+            oProfile:Append(tNames[nIndex]);
+            if (nIndex == nSelected) then oProfile:SetSelection(nRow); end
+        end
+    end
+    fListProfiles(nCurrent);
+    oProfile:SetToolTip("Edit the shared table or a player profile. Double-click a profile to rename it.");
     oProfilePane:Add(oProfile, 1, wx.wxEXPAND + wx.wxALL, 5);
     local oProfileBar = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oAddProfile = tool("Architect/Profile", "New player profile", false, oProfileBar, dProfiles);
@@ -261,15 +328,22 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local oSide = wx.wxBoxSizer(wx.wxVERTICAL);
     local oList = wx.wxListBox(dDecks, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, {}, wx.wxLB_HSCROLL);
     oList:SetToolTip("Double-click to edit a recipe. Select a deck placement and use Assign to link it.");
+    local tPile = {};
+    tPile.list = wx.wxListBox(dDecks,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,{},wx.wxLB_HSCROLL);
+    tPile.list:SetToolTip("Select a placement to edit it in its own area.");
     local oSideRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oCreate = tool("New", "New deck, booster pack or sideboard", false, oSideRow, dDecks);
     local oRenameDeck = tool("Rename", "Rename recipe", false, oSideRow, dDecks);
     local oRemoveDeck = tool("Delete", "Delete recipe", false, oSideRow, dDecks);
     local oEditRecipe = tool("Architect/EditRecipe", "Edit recipe", false, oSideRow, dDecks);
+    tPile.create = tool("Architect/Discard", "New acceptance recipe for decks or discards",false,oSideRow,dDecks);
     oSideRow:AddStretchSpacer();
     local oAssign = tool("Architect/Assign", "Assign recipe to selected deck", false, oSideRow, dDecks);
+    oSide:Add(wx.wxStaticText(dDecks,wx.wxID_ANY,"Recipes"),0,wx.wxLEFT+wx.wxTOP,5);
     oSide:Add(oList, 1, wx.wxEXPAND + wx.wxALL, 5);
     oSide:Add(oSideRow, 0, wx.wxEXPAND + wx.wxALL, 5);
+    oSide:Add(wx.wxStaticText(dDecks,wx.wxID_ANY,"Placements"),0,wx.wxLEFT+wx.wxTOP,5);
+    oSide:Add(tPile.list,1,wx.wxEXPAND+wx.wxALL,5);
     dDecks:SetSizer(oSide);
     oTabs:AddPage(dDecks, "Decks", false);
     local dPhases = wx.wxPanel(oTabs, wx.wxID_ANY);
@@ -347,22 +421,33 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local oActions = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oNew = tool("New", "Create and assign a recipe", false, oActions, dProperties);
     local oEdit = tool("Architect/EditRecipe", "Edit recipe for every linked placement", false, oActions, dProperties);
-    oRecipe:Add(oChoice, 0, wx.wxEXPAND + wx.wxBOTTOM, 6);
+    tPile.start = wx.wxBoxSizer(wx.wxVERTICAL);
+    tPile.start:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Starting recipe"),0,wx.wxBOTTOM,3);
+    tPile.start:Add(oChoice,0,wx.wxEXPAND);
+    tPile.start:Add(oActions,0,wx.wxEXPAND);
+    oRecipe:Add(tPile.start,0,wx.wxEXPAND+wx.wxBOTTOM,6);
+    tPile.choice = wx.wxChoice(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(180,-1),{});
+    tPile.actions = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    tPile.new = tool("New","Create and assign an acceptance recipe",false,tPile.actions,dProperties);
+    tPile.edit = tool("Architect/EditRecipe","Edit acceptance recipe for all linked placements",false,tPile.actions,dProperties);
+    oRecipe:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Acceptance recipe"),0,wx.wxBOTTOM,3);
+    oRecipe:Add(tPile.choice,0,wx.wxEXPAND);
+    oRecipe:Add(tPile.actions,0,wx.wxEXPAND+wx.wxBOTTOM,6);
     local oPair = wx.wxBoxSizer(wx.wxHORIZONTAL);
-    local oRole = wx.wxChoice(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(92,-1),{"Draw","Discard"});
+    local oRole = wx.wxStaticText(dProperties,wx.wxID_ANY,"Facing");
     local oFace = wx.wxChoice(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(100,-1),{"Face Down","Face Up"});
-    oPair:Add(oRole,1,wx.wxRIGHT,4);
+    oPair:Add(oRole,0,wx.wxALIGN_CENTER_VERTICAL+wx.wxRIGHT,6);
     oPair:Add(oFace,1);
     oRecipe:Add(oPair,0,wx.wxEXPAND + wx.wxBOTTOM,6);
     local tSources = {};
-    local oSourceTitle = wx.wxStaticText(dProperties,wx.wxID_ANY,"Accept discards from");
+    local oSourceTitle = wx.wxStaticText(dProperties,wx.wxID_ANY,"Accept cards from");
     local oSources = wx.wxCheckListBox(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(175,76),{});
     local oSourceHint = wx.wxStaticText(dProperties,wx.wxID_ANY,"");
-    oSources:SetToolTip("Check allowed sources. Leave all unchecked to allow any source.");
+    oSources:SetToolTip("Check allowed sources. Profile hands apply to every player with that profile. None checked allows any source. An unassigned discard uses the last checked deck for size.");
     oRecipe:Add(oSourceTitle,0,wx.wxBOTTOM,3);
     oRecipe:Add(oSources,0,wx.wxEXPAND);
     oRecipe:Add(oSourceHint,0,wx.wxTOP+wx.wxBOTTOM,3);
-    oRecipe:Add(oActions, 0, wx.wxEXPAND);
+    tPile.choice:SetToolTip("A card must match an accepted line and come from an allowed source.");
     oProperties:Add(oRecipe, 0, wx.wxALL + wx.wxEXPAND, 5);
     dProperties:SetSizer(oProperties);
     oLeft:SetMinimumPaneSize(258);
@@ -392,10 +477,45 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oTree:ExpandAll();
 
     --[[!
+    @fqxn CFS.Windows.Architect.placements
+    @desc Lists every physical pile, including empty ones, in the same area order as the profile selector.
+    !]]
+    function tPile.placements()
+        local tRows,nSelected = {},-1;
+        local bChanged = false;
+        for nRow = 0,#tProfileOrder do
+            local tArea = tLayout.areas[tProfileOrder[nRow]];
+            local tItems = {};
+            for o in pairs(tArea.display) do tItems[#tItems+1] = o; end
+            --[[!
+            @fqxn CFS.Windows.Architect.beforePlacement
+            @desc Keeps each area's placements in object order.
+            !]]
+            local function beforePlacement(a,b)
+                return tArea.ids[a] < tArea.ids[b];
+            end
+            table.sort(tItems,beforePlacement);
+            for _,o in ipairs(tItems) do
+                local s = tArea.profile.getName().." / "..o.getName().." ("..tArea.kinds[o]..")";
+                if (o == oSelected) then nSelected = #tRows; end
+                if (not tPile.rows or not tPile.rows[#tRows+1] or tPile.rows[#tRows+1].label ~= s) then bChanged = true; end
+                tRows[#tRows+1] = {label=s,row=nRow,object=o};
+            end
+        end
+        if (bChanged or #tRows ~= tPile.list:GetCount()) then
+            tPile.list:Clear();
+            for _,t in ipairs(tRows) do tPile.list:Append(t.label); end
+        end
+        tPile.rows = tRows;
+        if (tPile.list:GetSelection() ~= nSelected) then tPile.list:SetSelection(nSelected); end
+    end
+
+    --[[!
     @fqxn CFS.Windows.Architect.update
     @desc Shows dirty state and refreshes the selected rectangle without disturbing text entry.
     !]]
     local function update()
+        tPile.placements();
         local bDirty = tLayout.changed();
         oSave:Enable(bDirty);
         oSaveItem:Enable(bDirty);
@@ -448,14 +568,19 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
 
     --[[!
     @fqxn CFS.Windows.Architect.sourceState
-    @desc Only discard placements restrict sources. Keep checked objects when switching roles.
+    @desc Reflects the independent source restrictions on either placement.
     !]]
     local function sourceState(v)
-        oSources:Enable(v.discard);
-        oSourceTitle:Enable(v.discard);
-        oSourceHint:SetLabel(not v.discard and "Available for discard piles" or
-            next(v.sources) and "Only checked sources" or "None checked = any source");
-        oSourceHint:Enable(v.discard);
+        oSourceHint:SetLabel(next(v.sources) and "Only checked sources" or "None checked = any source");
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Architect.canAssign
+    @desc Starting recipes apply only to decks. Both placements accept incoming filters.
+    !]]
+    function tPile.canAssign()
+        local o = tLayout.decks[oList:GetSelection()+1];
+        return o ~= nil and tLayout.display[oSelected] ~= nil and (o.kind == "Acceptance" or not oSelected.isDiscard());
     end
 
     --[[!
@@ -464,13 +589,17 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     !]]
     local function checkSources()
         local v = tLayout.display[oSelected];
-        if (bLoading or not v or not v.discard) then return; end
-        for i, o in ipairs(tSources) do
-            oSelected.setSource(o, oSources:IsChecked(i-1));
+        if (bLoading or not v) then return; end
+        local tAllowed = {};
+        for i, o in ipairs(tSources) do tAllowed[o] = oSources:IsChecked(i-1); end
+        local ok,s = tLayout.setDisplay(oSelected,v.up,tAllowed);
+        if (not ok) then
+            for i, o in ipairs(tSources) do oSources:Check(i-1,v.sources[o] == true); end
+            wx.wxMessageBox(s,"Cannot fit discard",wx.wxOK,dFrame);
+            return;
         end
-        tLayout.display[oSelected] = oSelected.getDisplay();
         sourceState(tLayout.display[oSelected]);
-        update();
+        properties();
     end
     oSources:Connect(wx.wxEVT_COMMAND_CHECKLISTBOX_TOGGLED,checkSources);
 
@@ -489,28 +618,43 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         bLoading = true;
         oTree:SelectItem(tItems[oZone]);
         oName:ChangeValue(oZone.getName());
-        local bDeck = tLayout.kinds[oZone] == "Deck";
+        local bDeck = tLayout.display[oZone] ~= nil;
         oRecipe:ShowItems(bDeck);
         oTabs:Enable(not oRoll:IsChecked());
-        oAssign:Enable(bDeck and oList:GetSelection() >= 0);
+        oAssign:Enable(tPile.canAssign());
         if (bDeck) then
             local v = tLayout.display[oZone];
-            tSources = tLayout.sources(oZone);
+            local tLabels;
+            tSources,tLabels = tLayout.sources(oZone);
             oSources:Clear();
             for i, o in ipairs(tSources) do
-                oSources:Append(o.getName());
+                oSources:Append(tLabels[o] or o.getName());
                 oSources:Check(i-1,v.sources[o] == true);
             end
             sourceState(v);
-            oRole:SetSelection(v.discard and 1 or 0);
             oFace:SetSelection(v.up and 1 or 0);
-        end
-        if (bDeck) then
+            oRecipe:Show(tPile.start,not v.discard,true);
             oChoice:Clear();
+            tPile.choice:Clear();
             oChoice:Append("Unassigned");
-            for _, t in ipairs(tLayout.decks) do oChoice:Append(t.name.." ("..t.kind..")"); end
-            oChoice:SetSelection(tLayout.links[oZone] or 0);
-            oEdit:Enable(tLayout.links[oZone] ~= nil);
+            tPile.choice:Append("Any card");
+            tPile.starts,tPile.filters = {},{};
+            local nStart,nFilter = 0,0;
+            for i, t in ipairs(tLayout.decks) do
+                if (t.kind == "Acceptance") then
+                    tPile.choice:Append(t.name);
+                    tPile.filters[#tPile.filters+1] = i;
+                    if (oZone.getAcceptance() == t) then nFilter = #tPile.filters; end
+                else
+                    oChoice:Append(t.name.." ("..t.kind..")");
+                    tPile.starts[#tPile.starts+1] = i;
+                    if (tLayout.links[oZone] == i) then nStart = #tPile.starts; end
+                end
+            end
+            tPile.choice:SetSelection(nFilter);
+            tPile.edit:Enable(nFilter > 0);
+            oChoice:SetSelection(nStart);
+            oEdit:Enable(nStart > 0);
         end
         oDescription:SetLabel(oZone.getDescription());
         local oDie = tLayout.dice[oZone];
@@ -776,7 +920,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Applies the selected placement's access, targeting and spread settings.
     !]]
     function tActions.access()
-        if (not oRoll:IsChecked() and not tLayout.dice[oSelected] and require("Windows.Architect.Access").show(dFrame, oSelected)) then update(); end
+        if (not oRoll:IsChecked() and tLayout.kinds[oSelected] ~= "DMZ" and not tLayout.dice[oSelected] and require("Windows.Architect.Access").show(dFrame, oSelected, tLayout.profileNames(), tLayout.shared)) then update(); end
     end
 
     --[[!
@@ -800,6 +944,19 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     end
 
     --[[!
+    @fqxn CFS.Windows.Architect.code
+    @desc Edit callbacks on the placement selected in the tree or canvas.
+    @ret void none No return value.
+    !]]
+    function tActions.code()
+        if (oSelected and require("Windows.Architect.Events").edit(dFrame, tLayout, oSelected)) then update(); end
+    end
+
+    dFrame:Connect(oOrderItem:GetId(), wx.wxEVT_COMMAND_MENU_SELECTED, function()
+        if (require("Windows.Architect.Events").order(dFrame, tLayout)) then update(); end
+    end);
+
+    --[[!
     @fqxn CFS.Windows.Architect.context
     @desc Selects the clicked object before opening the shared popup.
     !]]
@@ -807,7 +964,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         if (not oZone or not tItems[oZone] or oRoll:IsChecked() or oMoving) then return; end
         if (dOwner ~= oTree and oZone.isLocked()) then return; end
         selectZone(oZone);
-        ObjectMenu.show(dOwner, tActions, tButtons.Zone:IsEnabled(), oDeleteItem:IsEnabled(), oZone, dOwner == oTree, not tLayout.dice[oZone]);
+        ObjectMenu.show(dOwner, tActions, tButtons.Zone:IsEnabled(), oDeleteItem:IsEnabled(), oZone, dOwner == oTree, not tLayout.dice[oZone] and tLayout.kinds[oZone] ~= "DMZ");
     end
 
     --[[!
@@ -834,11 +991,20 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         local sHeading = "Objects ["..tLayout.profile.getName().."]";
         oHeading:SetLabel((sHeading:gsub("&", "&&")));
         oHeading:SetToolTip(sHeading);
-        oRemoveProfile:Enable(oProfile:GetCount() > 1);
+        oRemoveProfile:Enable(not tLayout.shared and oProfile:GetCount() > 2);
+        oRename:Enable(not tLayout.shared);
+        oEditProfile:Enable(not tLayout.shared);
+        oRoleMin:Enable(not tLayout.shared);
+        oRoleMax:Enable(not tLayout.shared);
         local nLow, nHigh = tLayout.limits();
         oTotals:SetLabel(nLow > nHigh and "Too many required players" or
             "Game total: "..nLow..(nLow == nHigh and "" or " to "..nHigh)..(nHigh == 1 and " player" or " players"));
         dProfiles:Layout();
+        if (tLayout.shared) then
+            oRoleMin:SetSelection(-1);
+            oRoleMax:SetSelection(-1);
+            return;
+        end
         nLow, nHigh = tLayout.profile.limits();
         oRoleMin:SetSelection(nLow);
         oRoleMax:SetSelection(nHigh-1);
@@ -849,6 +1015,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Rejects reversed limits without changing the other profiles.
     !]]
     local function changeLimits()
+        if (tLayout.shared) then return; end
         local nRequired, nAllowed = oRoleMin:GetSelection(), oRoleMax:GetSelection()+1;
         local nOther = 0;
         for i = 1, #tLayout.profileNames() do
@@ -869,10 +1036,21 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Rebinds the canvas and tree without saving or discarding pending changes.
     !]]
     local function switchProfile()
-        if (oRoll:IsChecked()) then oProfile:SetSelection(nCurrent-1); return; end
-        nCurrent = oProfile:GetSelection()+1;
+        if (oRoll:IsChecked()) then
+            for nRow, nIndex in pairs(tProfileOrder) do
+                if (nIndex == nCurrent) then oProfile:SetSelection(nRow); break; end
+            end
+            return;
+        end
+        local nSelected = tProfileOrder[oProfile:GetSelection()];
+        if (not nSelected) then return; end
+        nCurrent = nSelected;
         tLayout.preview.close();
+        local tSession = tLayout.session;
+        tLayout.session = nil;
         tLayout = tLayout.selectProfile(nCurrent);
+        tLayout.session = tSession;
+        tLayout.deckCounts = tDeckCounts;
         tWindow.layout, oRoot = tLayout, tLayout.root;
         tLayout.preview = Preview.create(tLayout, rendered);
         tLayout.context = context;
@@ -888,6 +1066,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     !]]
     local function profileName(oEvent)
         local bRename = oEvent:GetId() ~= oAddProfile:GetId();
+        if (bRename and tLayout.shared) then return; end
         local sName = wx.wxGetTextFromUser("Player profile name", bRename and "Rename Player Profile" or "New Player Profile",
             bRename and tLayout.profile.getName() or "", dFrame);
         if (sName == "") then return; end
@@ -901,9 +1080,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
             wx.wxMessageBox(tostring(vResult), "Player Profile", wx.wxOK + wx.wxICON_WARNING, dFrame);
             return;
         end
-        oProfile:Clear();
-        for _, sLabel in ipairs(tLayout.profileNames()) do oProfile:Append(sLabel); end
-        oProfile:SetSelection((bRename and nCurrent or vResult)-1);
+        fListProfiles(bRename and nCurrent or vResult);
         if (bRename) then showLimits(); update(); else switchProfile(); end
     end
 
@@ -920,10 +1097,15 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Switches to the nearest remaining profile after removing the current template.
     !]]
     local function deleteProfile()
-        if (oProfile:GetCount() <= 1 or not confirmRemoval("Delete "..tLayout.profile.getName().." and all of its objects?")) then return; end
-        tLayout.removeProfile(nCurrent);
-        oProfile:Delete(nCurrent-1);
-        oProfile:SetSelection(math.min(nCurrent, oProfile:GetCount())-1);
+        if (tLayout.shared or oProfile:GetCount() <= 2 or not confirmRemoval("Delete "..tLayout.profile.getName().." and all of its objects?")) then return; end
+        local bOK, sReason = pcall(tLayout.removeProfile, nCurrent);
+        if (not bOK) then
+            wx.wxMessageBox(tostring(sReason), "Cannot delete profile", wx.wxOK + wx.wxICON_WARNING, dFrame);
+            return;
+        end
+        local nRow = oProfile:GetSelection();
+        fListProfiles();
+        oProfile:SetSelection(math.min(nRow, oProfile:GetCount()-1));
         switchProfile();
     end
 
@@ -979,6 +1161,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
             dNotes:Destroy();
         end
         if (not bOK) then wx.wxMessageBox(tostring(sReason), "Phase", wx.wxOK + wx.wxICON_WARNING, dFrame); return; end
+        tLayout.events.publish(tLayout.phases, tLayout.session.update);
         oPhases:Clear();
         for _, o in ipairs(tLayout.phases) do oPhases:Append(o.getName()); end
         oPhases:SetSelection(i-1);
@@ -1000,6 +1183,20 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     for _, oControl in ipairs({oRoleMin, oRoleMax}) do
         oControl:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, changeLimits);
     end
+    --[[!
+    @fqxn CFS.Windows.Architect.visitPlacement
+    @desc Opens the owning area and selects the requested object by identity.
+    !]]
+    function tPile.visit()
+        local t = tPile.rows[tPile.list:GetSelection()+1];
+        if (not t or oRoll:IsChecked() or bLoading) then return; end
+        if (t.row ~= oProfile:GetSelection()) then
+            oProfile:SetSelection(t.row);
+            switchProfile();
+        end
+        selectZone(t.object);
+    end
+    tPile.list:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED,tPile.visit);
     oProfile:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, switchProfile);
     oAddProfile:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, profileName);
     oRename:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, profileName);
@@ -1011,10 +1208,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     !]]
     local function assign()
         if (bLoading or tLayout.kinds[oSelected] ~= "Deck") then return; end
-        local i = oChoice:GetSelection();
-        local ok,s = tLayout.fit(oSelected,tLayout.decks[i]);
+        local i = tPile.starts[oChoice:GetSelection()] or 0;
+        local ok,s = tLayout.checkRecipe(nil,tLayout.decks[i],oSelected);
         if (not ok) then
-            oChoice:SetSelection(tLayout.links[oSelected] or 0);
+            selectZone(oSelected);
             wx.wxMessageBox(s,"Cannot fit deck",wx.wxOK,dFrame);
             return;
         end
@@ -1030,9 +1227,16 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     !]]
     local function refreshList(n)
         oList:Clear();
-        for _, t in ipairs(tLayout.decks) do
+        local tCatalog = tLayout.session.catalog;
+        for i, t in ipairs(tLayout.decks) do
             local count = 0;
-            for _, r in ipairs(t.rules) do count = count+r.count; end
+            for _, r in ipairs(t.rules) do
+                if (t.kind == "Acceptance") then count = #t.rules.." rules"; break; end
+                local n = Decks.quantity(r,tCatalog);
+                if (not n) then count = "?"; break; end
+                count = count+n;
+            end
+            tDeckCounts[i] = count;
             oList:Append(t.name.."  -  "..t.kind.." ("..count..")");
         end
         local bAvailable = #tLayout.decks > 0;
@@ -1048,7 +1252,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Allows assignment only when both a recipe and a deck placement are selected.
     !]]
     local function sideSelection()
-        oAssign:Enable(oList:GetSelection() >= 0 and tLayout.kinds[oSelected] == "Deck");
+        oAssign:Enable(tPile.canAssign());
     end
 
     --[[!
@@ -1056,23 +1260,45 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Links a recipe from the Decks tab through the same property action.
     !]]
     local function sideAssign()
-        if (oList:GetSelection() < 0 or not tLayout.display[oSelected]) then return; end
-        oChoice:SetSelection(oList:GetSelection()+1);
-        assign();
+        if (not tPile.canAssign()) then return; end
+        local i = oList:GetSelection()+1;
+        if (tLayout.decks[i].kind == "Acceptance") then
+            oSelected.setAcceptance(tLayout.decks[i]);
+            selectZone(oSelected);
+        else
+            for nRow,nIndex in ipairs(tPile.starts) do
+                if (i == nIndex) then oChoice:SetSelection(nRow); assign(); return; end
+            end
+        end
     end
 
     --[[!
     @fqxn CFS.Windows.Architect.display
-    @desc Updates the independent role and facing of the current placement.
+    @desc Updates facing without changing the placement kind.
     !]]
     local function display()
         local v = tLayout.display[oSelected];
         if (bLoading or not v) then return; end
-        oSelected.setDisplay(oRole:GetSelection() == 1, oFace:GetSelection() == 1);
-        v = oSelected.getDisplay();
-        tLayout.display[oSelected] = v;
+        local ok,s = tLayout.setDisplay(oSelected,oFace:GetSelection() == 1);
+        if (not ok) then
+            oFace:SetSelection(v.up and 1 or 0);
+            wx.wxMessageBox(s,"Cannot fit discard",wx.wxOK,dFrame);
+            return;
+        end
+        v = tLayout.display[oSelected];
+        properties();
         sourceState(v);
-        if (v.discard) then dProperties:Scroll(0,math.max(0,math.ceil((oSources:GetPosition():GetY()+oSources:GetSize():GetHeight()+24-dProperties:GetClientSize():GetHeight())/8))); end
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Architect.acceptance
+    @desc Changes the incoming filter independently from starting cards and dimensions.
+    !]]
+    function tPile.acceptance()
+        if (bLoading or not tLayout.display[oSelected]) then return; end
+        local i = tPile.filters[tPile.choice:GetSelection()];
+        oSelected.setAcceptance(tLayout.decks[i]);
+        tPile.edit:Enable(i ~= nil);
         update();
     end
 
@@ -1088,10 +1314,14 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
             if (i == 0) then return; end
         elseif (nID == oEdit:GetId()) then
             i = tLayout.links[oSelected];
+        elseif (nID == tPile.edit:GetId()) then
+            i = tPile.filters[tPile.choice:GetSelection()];
         end
-        local n = DeckBuilder.show(dFrame, tLayout, i, nID == oNew:GetId() and oSelected or nil);
+        local bAcceptance = nID == tPile.new:GetId() or nID == tPile.create:GetId();
+        local n = DeckBuilder.show(dFrame, tLayout, i, nID == oNew:GetId() and oSelected or nil, bAcceptance);
         if (n) then
             if (nID == oNew:GetId()) then tLayout.links[oSelected] = n; end
+            if (nID == tPile.new:GetId()) then oSelected.setAcceptance(tLayout.decks[n]); end
             refreshList(n);
             selectZone(oSelected);
         end
@@ -1115,7 +1345,11 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
             end
             local tDraft = oRecipe.draft();
             tDraft.name = sName;
-            tLayout.decks[i] = CFS.Architect.DeckRecipe(tDraft);
+            if (oRecipe.kind == "Acceptance") then
+                tLayout.setAcceptanceRecipe(i,CFS.Architect.AcceptanceRecipe(tDraft));
+            else
+                tLayout.decks[i] = CFS.Architect.DeckRecipe(tDraft);
+            end
         else
             if (not confirmRemoval("Delete recipe "..oRecipe.name.."?")) then return; end
             local bOK, sReason = pcall(tLayout.removeRecipe, i);
@@ -1131,7 +1365,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oList:Connect(wx.wxEVT_COMMAND_LISTBOX_DOUBLECLICKED,builder);
     oCreate:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,builder);
     oAssign:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,sideAssign);
-    oRole:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,display);
+    tPile.new:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,builder);
+    tPile.edit:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,builder);
+    tPile.create:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,builder);
+    tPile.choice:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,tPile.acceptance);
     oFace:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,display);
     oChoice:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, assign);
     oNew:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, builder);
@@ -1204,6 +1441,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Offers to save edited bounds before releasing the active game.
     !]]
     local function closing(oEvent)
+        if (tWindow.sourceEditor and not tWindow.sourceEditor.close()) then
+            if (oEvent:CanVeto()) then oEvent:Veto(); end
+            return;
+        end
         if (tLayout.changed() and oEvent:CanVeto()) then
             local nAnswer = wx.wxMessageBox("Save the layout for "..sGame.."?", "Card Forge Architect", wx.wxYES_NO + wx.wxCANCEL + wx.wxICON_QUESTION, dFrame);
             if (nAnswer == wx.wxCANCEL or (nAnswer == wx.wxYES and not save())) then
@@ -1212,6 +1453,8 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
             end
         end
         bClosed = true;
+        if (oModal) then oModal:delete(); oModal = nil; end
+        tLayout.session = nil;
         tLayout.preview.close();
         tCanvas.rollMode(false);
         dSettings:Destroy();
@@ -1230,6 +1473,26 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         dFrame:Raise();
     end
 
+    --[[!
+    @fqxn CFS.Windows.Architect.openSource
+    @desc Reuse one gameplay source editor for the lifetime of this window.
+    @ret void none No return value.
+    !]]
+    local function openSource()
+        if (tWindow.sourceEditor) then
+            local dSource = tWindow.sourceEditor.frame;
+            if (dSource:IsIconized()) then dSource:Iconize(false); end
+            tWindow.sourceEditor.show();
+            return;
+        end
+        local bOK, vEditor = pcall(function()
+            return require("Windows.Architect.SourceEditor").create(dFrame, tLayout.session, function()
+                tWindow.sourceEditor = nil;
+            end);
+        end);
+        if (bOK) then tWindow.sourceEditor = vEditor; else require("Errors").report(vEditor); end
+    end
+    oSource:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, openSource);
     oSave:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, save);
     oGrid:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, grid);
     dFrame:Connect(wx.wxID_SAVE, wx.wxEVT_COMMAND_MENU_SELECTED, save);
@@ -1250,9 +1513,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     end
     tWindow = {heading = oHeading, phases = oPhases, newPhase = oAddPhase, renamePhase = oRenamePhase, deletePhase = oRemovePhase,
         editPhase = oEditPhase, deleteProfile = oRemoveProfile, editProfile = oEditProfile, renameDeck = oRenameDeck,
-        globalPlay = oGlobal, playerPlay = oPlayer, export = oExport,
-        deleteDeck = oRemoveDeck, editDeck = oEditRecipe, newDeck = oCreate, profiles = oProfile, newProfile = oAddProfile, renameProfile = oRename, totals = oTotals, profileMin = oRoleMin, profileMax = oRoleMax, deleteObject = oDeleteItem, frame = dFrame, tabs = oTabs, recipes = oList, assign = oAssign, role = oRole, sources = oSources, sourceTitle = oSourceTitle, face = oFace, name = oName, recipe = oChoice, objects = tButtons, roll = oRoll, colors = tColors, number = oNumber, ink = oInk, defaultInk = oDefault, material = oMaterial, options = oOptions, settings = dSettings, categories = oCategories, grid = oGrid, snap = oSnap, spacing = oSpacing, zoomRate = oRate, tree = oTree, fields = tFields, canvas = tCanvas.panel, layout = tLayout,
+        source = oSource, globalPlay = oGlobal, playerPlay = oPlayer, export = oExport,
+        deleteDeck = oRemoveDeck, editDeck = oEditRecipe, newDeck = oCreate, profiles = oProfile, newProfile = oAddProfile, renameProfile = oRename, totals = oTotals, profileMin = oRoleMin, profileMax = oRoleMax, deleteObject = oDeleteItem, frame = dFrame, tabs = oTabs, recipes = oList, assign = oAssign, placements = tPile.list, acceptance = tPile.choice, newAcceptance = tPile.new, editAcceptance = tPile.edit, sources = oSources, sourceTitle = oSourceTitle, face = oFace, name = oName, recipe = oChoice, objects = tButtons, roll = oRoll, colors = tColors, number = oNumber, ink = oInk, defaultInk = oDefault, material = oMaterial, options = oOptions, settings = dSettings, categories = oCategories, grid = oGrid, snap = oSnap, spacing = oSpacing, zoomRate = oRate, tree = oTree, fields = tFields, canvas = tCanvas.panel, layout = tLayout,
         show = show, close = close, save = save, selectZone = selectZone};
+    oModal = wx.wxWindowDisabler(dFrame);
     return tWindow;
 end
 

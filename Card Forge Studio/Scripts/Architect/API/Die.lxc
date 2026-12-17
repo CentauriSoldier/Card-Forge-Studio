@@ -1,0 +1,62 @@
+--[[!
+@fqxn CFE.Die
+@pulsarlua class Die
+@desc Placed and pooled dice.
+!]]
+namespace CFE {
+    final class Die {
+        --[[!
+        @fqxn CFE.Die.Die
+        @desc Creates the API for this match.
+        !]]
+        public Die() {
+        }
+
+        --[[!
+        @fqxn CFE.Die.create
+        @pulsarlua function CFE.Die.create
+        @desc Create a die with the specified sides and appearance. Gameplay stub. Planned contract.
+        @param number nSides Number of faces on each die.
+        @param table tSettings Appearance options for this die.
+        @ret Die oDie New die.
+        !]]
+        public create(nSides, tSettings) {
+            error("CFE.Die.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Die.roll
+        @pulsarlua function CFE.Die.roll
+        @desc Request a roll and return settled results. Gameplay stub. Planned contract.
+        @param Player oPlayer Player performing the action.
+        @param number nCount Number of dice to roll.
+        @param number nSides Number of faces on each die.
+        @ret table tResults Settled face values.
+        !]]
+        public roll(oPlayer, nCount, nSides) {
+            error("CFE.Die.roll is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Die.getFace
+        @pulsarlua function CFE.Die.getFace
+        @desc Read the last settled face. Gameplay stub. Planned contract.
+        @param Die oDie Die to use.
+        @ret number|nil nFace Most recent result, if rolled.
+        !]]
+        public getFace(oDie) {
+            error("CFE.Die.getFace is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Die.returnToPool
+        @pulsarlua function CFE.Die.returnToPool
+        @desc Return a die to its pool. Gameplay stub. Planned contract.
+        @param Die oDie Die to use.
+        @ret void none No return value.
+        !]]
+        public returnToPool(oDie) {
+            error("CFE.Die.returnToPool is not implemented.", 2);
+        }
+    }
+}

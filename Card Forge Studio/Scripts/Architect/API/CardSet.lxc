@@ -1,0 +1,60 @@
+--[[!
+@fqxn CFE.CardSet
+@pulsarlua class CardSet
+@desc Saved card definitions.
+!]]
+namespace CFE {
+    final class CardSet {
+        --[[!
+        @fqxn CFE.CardSet.CardSet
+        @desc Creates the API for this match.
+        !]]
+        public CardSet() {
+        }
+
+        --[[!
+        @fqxn CFE.CardSet.get
+        @pulsarlua function CFE.CardSet.get
+        @desc Find a set by ID. Gameplay stub. Planned contract.
+        @param string sID Identifier to look up.
+        @ret CardSet|nil oSet Matching set, if found.
+        !]]
+        public get(sID) {
+            error("CFE.CardSet.get is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.CardSet.getAll
+        @pulsarlua function CFE.CardSet.getAll
+        @desc List the available sets. Gameplay stub. Planned contract.
+        @ret table tSets Available card sets.
+        !]]
+        public getAll() {
+            error("CFE.CardSet.getAll is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.CardSet.getCard
+        @pulsarlua function CFE.CardSet.getCard
+        @desc Get a card definition in a set. Gameplay stub. Planned contract.
+        @param CardSet oSet Set containing the definitions.
+        @param string sID Identifier to look up.
+        @ret CardDefinition|nil oDefinition Matching definition, if found.
+        !]]
+        public getCard(oSet, sID) {
+            error("CFE.CardSet.getCard is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.CardSet.find
+        @pulsarlua function CFE.CardSet.find
+        @desc Find definitions matching the supplied fields. Gameplay stub. Planned contract.
+        @param CardSet oSet Set containing the definitions.
+        @param table tCriteria Field constraints for matching definitions.
+        @ret table tDefinitions Matching definitions.
+        !]]
+        public find(oSet, tCriteria) {
+            error("CFE.CardSet.find is not implemented.", 2);
+        }
+    }
+}

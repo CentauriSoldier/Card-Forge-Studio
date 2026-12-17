@@ -116,10 +116,17 @@ function Autocomplete.Read()
     return tItems;
 end
 
-local function documentation()
+--[[!
+@fqxn CFS.Autocomplete.documentation
+@desc Index public names and resolve inherited documentation.
+@param table tSources Optional list of source paths.
+@ret table tNames Documentation keyed by script name.
+@vis private
+!]]
+local function documentation(tSources)
     local tDocs, tNames = {}, {};
-    local tPaths = {_Scripts.."/Globals/UserEnv.lua", _Scripts.."/Forge.lua"};
-    if (FS.Game.Root and FS.Game.Root ~= "") then
+    local tPaths = tSources or {_Scripts.."/Globals/UserEnv.lua", _Scripts.."/Forge.lua"};
+    if (not tSources and FS.Game.Root and FS.Game.Root ~= "") then
         local pRoot = FS.GetResourceRoot();
         tPaths[#tPaths + 1] = pRoot.."/Scripts/ENV.lua";
         tPaths[#tPaths + 1] = pRoot.."/Scripts/CFG.lua";
@@ -171,8 +178,15 @@ local function documentation()
     return tNames;
 end
 
-function Autocomplete.Documentation()
-    return documentation();
+--[[!
+@fqxn CFS.Autocomplete.Documentation
+@pulsarlua function Autocomplete.Documentation
+@desc Read docs from explicit sources or the default Studio sources.
+@param table tSources Optional list of source paths.
+@ret table tNames Public documentation by name.
+!]]
+function Autocomplete.Documentation(tSources)
+    return documentation(tSources);
 end
 
 function Autocomplete.Describe(tItem, tDocs)
@@ -451,7 +465,16 @@ function Autocomplete.Watch(oControl, fDismiss)
     Autocomplete.Flush(true);
 end
 
-function Autocomplete.Attach(oCode, bRowProcessor)
+--[[!
+@fqxn CFS.Autocomplete.Attach
+@pulsarlua function Autocomplete.Attach
+@desc Attach suggestions and hover help to a code editor.
+@param any oCode Styled text control.
+@param boolean bRowProcessor Enable row processor aliases.
+@param table tSource Optional in-memory entries and docs independent of Studio's snapshot.
+@ret table tControls Popup controls and completion actions.
+!]]
+function Autocomplete.Attach(oCode, bRowProcessor, tSource)
     local dPanel = wx.wxPanel(oCode, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(460, 300), wx.wxBORDER_SIMPLE);
     local oList = wx.wxListBox(dPanel, wx.wxID_ANY);
     local oHelp = wx.wxTextCtrl(dPanel, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxTE_MULTILINE + wx.wxTE_READONLY);
@@ -468,7 +491,7 @@ function Autocomplete.Attach(oCode, bRowProcessor)
     local function dismiss()
         dPanel:Hide(); oTimer:Stop(); bHover = false; bAliasHover = false; oList:Show();
     end
-    Autocomplete.Watch(oCode, dismiss);
+    if (not tSource) then Autocomplete.Watch(oCode, dismiss); end
     local appearance;
     local function help()
         local nSelection = oList:GetSelection() + 1;
@@ -552,7 +575,7 @@ function Autocomplete.Attach(oCode, bRowProcessor)
         while (nFirst > 1 and sLine:sub(nFirst - 1, nFirst - 1):match("[%w_%.]")) do nFirst = nFirst - 1; end
         while (nLast < #sLine and sLine:sub(nLast + 1, nLast + 1):match("[%w_%.]")) do nLast = nLast + 1; end
         local sName = sLine:sub(nFirst, nLast);
-        local tHoverDocs = documentation();
+        local tHoverDocs = tSource and tSource.docs or documentation();
         local sTarget;
 
         if (tSettings.hoverAliases) then
@@ -565,7 +588,7 @@ function Autocomplete.Attach(oCode, bRowProcessor)
 
         local tDoc = tHoverDocs[sTarget or sName];
         if (not tDoc or tDoc.description == "") then return; end
-        if (sTarget) then tHoverDocs[sName] = tDoc; end
+        if (sTarget) then tHoverDocs = {[sName] = tDoc}; end
         bHover = true; bAliasHover = sTarget ~= nil; nHoverPosition = nLineStart + nFirst - 1;
         tItems = {}; tDocs = tHoverDocs;
         local sHelp = Autocomplete.Describe({name = sName, kind = tDoc.kind or "value"}, tDocs);
@@ -613,7 +636,7 @@ function Autocomplete.Attach(oCode, bRowProcessor)
         nCompletionPosition = nPosition;
         tItems = {};
         local tSeen = {};
-        for _, tItem in ipairs(Autocomplete.Read()) do
+        for _, tItem in ipairs(tSource and tSource.items or Autocomplete.Read()) do
             local sName = tItem.name;
             if (bRowProcessor and sTyped:sub(1, 4) == "tRow" and (sName:sub(1, 6) == "_tRow." or sName:sub(1, 6) == "_tRow[")) then sName = "tRow"..sName:sub(6); end
             local sMatch = sTyped;
@@ -625,7 +648,7 @@ function Autocomplete.Attach(oCode, bRowProcessor)
         table.sort(tItems, function(a, b) return a.name < b.name; end);
         if (#tItems == 0) then dismiss(); return; end
         oList:Clear(); for _, tItem in ipairs(tItems) do oList:Append(tItem.name); end
-        oList:SetSelection(0); tDocs = documentation(); help(); appearance(); dPanel:Show(); dPanel:Raise(); oTimer:Start(150);
+        oList:SetSelection(0); tDocs = tSource and tSource.docs or documentation(); help(); appearance(); dPanel:Show(); dPanel:Raise(); oTimer:Start(150);
     end
     oCode:Connect(wxstc.wxEVT_STC_CHARADDED, function(oEvent) show(); oEvent:Skip(); end);
     oCode:Connect(wx.wxEVT_KEY_DOWN, function(oEvent)

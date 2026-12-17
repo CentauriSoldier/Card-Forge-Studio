@@ -1,0 +1,61 @@
+--[[!
+@fqxn CFS.Architect.AcceptanceRecipe
+@desc An immutable set of alternative incoming card tests. A filter never creates cards.
+!]]
+namespace CFS.Architect
+{
+    final class AcceptanceRecipe
+    {
+        public final name  = null;
+        public final kind  = "Acceptance";
+        public final rules = null;
+
+        --[[!
+        @fqxn CFS.Architect.AcceptanceRecipe.AcceptanceRecipe
+        @desc Validates set identity, key and exact matches before freezing a detached copy.
+        !]]
+        public AcceptanceRecipe(tDraft)
+        {
+            assert(type(tDraft.name) == "string" and tDraft.name:find("%S"), "Missing acceptance recipe name.");
+            assert(tDraft.kind == "Acceptance" and #tDraft.rules > 0, "Add at least one accepted card or filter.");
+            for _, t in ipairs(tDraft.rules) do
+                assert(t.mode == "Match" and type(t.id) == "string" and t.id:find("%S"), "Missing source set.");
+                assert(type(t.key) == "string" and t.key:find("%S") and type(t.label) == "string", "Missing card identity.");
+                assert(type(t.column) == "string" and type(t.value) == "string" and (t.column ~= "" or t.value == ""), "Invalid acceptance filter.");
+                assert(t.count == nil, "Acceptance rules cannot specify quantities.");
+            end
+            this.name = tDraft.name;
+            this.rules = table.readonly(clone(tDraft.rules));
+        }
+
+        --[[!
+        @fqxn CFS.Architect.AcceptanceRecipe.matches
+        @desc Tests one source record from a built deck. A missing field never matches a blank value.
+        !]]
+        public matches(tCard)
+        {
+            if (type(tCard) ~= "table" or type(tCard.row) ~= "table") then return false; end
+            for _, t in ipairs(this.rules) do
+                local sName = tCard.row[t.key];
+                if (tCard.set == t.id and type(sName) == "string" and sName:find("%S") and
+                    (t.column == "" or tCard.row[t.column] == t.value)) then return true; end
+            end
+            return false;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.AcceptanceRecipe.draft
+        @desc Returns independent editable rules for the builder and layout writer.
+        !]]
+        public draft()
+        {
+            local tRules = {};
+            for i, tRule in ipairs(this.rules) do
+                local tCopy = {};
+                for sKey, vValue in pairs(tRule) do tCopy[sKey] = vValue; end
+                tRules[i] = tCopy;
+            end
+            return {name=this.name,kind=this.kind,rules=tRules};
+        }
+    }
+}

@@ -8,6 +8,177 @@ local Preview = {};
 local tRunning = {};
 
 --[[!
+@fqxn CFS.Windows.Architect.DeckPreview.builder
+@desc Keeps one hidden Forge worker per selected set and eight recently drawn fronts. Only the latest selection can repaint.
+!]]
+local function builder(fRefresh)
+    local tSession, tSelected;
+    local bClosed = false;
+
+    --[[!
+    @fqxn CFS.Windows.Architect.DeckPreview.builder.stop
+    @desc Signals shutdown without blocking the dialog or deleting files still in use.
+    !]]
+    local function stop()
+        local t = tSession;
+        if (t) then
+            tSession = nil;
+            t.timer:Stop();
+            if (wx.wxFileExists(t.path.."/open")) then wx.wxRemoveFile(t.path.."/open"); end
+        end
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Architect.DeckPreview.builder.request
+    @desc Publishes one complete row number. Rapid changes replace the waiting selection.
+    !]]
+    local function request(t)
+        if (t.active or not tSelected or not tSelected.pending) then return; end
+        local p = t.path.."/next";
+        local h = io.open(p,"wb");
+        local bOK = h and h:write(tostring(tSelected.row));
+        if (h) then bOK = h:close() and bOK; end
+        if (not bOK or not wx.wxRenameFile(p,t.path.."/request",false)) then
+            tSelected.pending = false;
+            stop();
+            fRefresh();
+            return;
+        end
+        t.active = tSelected;
+        t.timer:Start(20);
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Architect.DeckPreview.builder.start
+    @desc Creates a private session directory and starts the bundled interpreter without showing a console.
+    !]]
+    local function start(sSet)
+        local sGame = ProcSys.GetActiveGame().GetUUID();
+        local pGame = FS.Game.GetRoot(sGame);
+        local sPlatform = _Bin:match("([^/\\]+)$");
+        local pLua = _Bin..(sPlatform == "WIN" and "/lua.exe" or "/lua");
+        local pScript = _Scripts.."/Windows/Architect/PreviewWorker.lua";
+        assert(wx.wxFileExists(pLua) and wx.wxFileExists(pScript));
+        assert(sGame:match("^[%x%-]+$") and sSet:match("^[%x%-]+$"));
+        assert(not (pGame..pLua..pScript..APP_PATH):find('["%c]'));
+        local oFile = wx.wxFile();
+        local pMarker = wx.wxFileName.CreateTempFileName("cfs-builder-",oFile);
+        oFile:Close();
+        assert(pMarker and pMarker ~= "");
+        wx.wxRemoveFile(pMarker);
+        local p = pMarker:gsub("\\","/")..".dir";
+        assert(not p:find('["%c]') and wx.wxMkdir(p));
+        local oEvents = wx.wxEvtHandler();
+        local nID = wx.wxNewId();
+        local t = {path=p,set=sSet,cache={},order={},timer=wx.wxTimer(oEvents,wx.wxNewId())};
+        t.process = wx.wxProcess(oEvents,nID);
+
+        --[[!
+        @fqxn CFS.Windows.Architect.DeckPreview.builder.finish
+        @desc Releases only the private directory created for this worker after the process exits.
+        !]]
+        local function finish()
+            t.timer:Stop();
+            t.process:delete();
+            tRunning[oEvents] = nil;
+            wx.wxFileName.Rmdir(p,wx.wxRMDIR_RECURSIVE or 2);
+            if (tSession == t) then
+                tSession = nil;
+                if (tSelected) then tSelected.pending = false; end
+                if (not bClosed) then fRefresh(); end
+            end
+        end
+
+        --[[!
+        @fqxn CFS.Windows.Architect.DeckPreview.builder.receive
+        @desc Collects a completed front, limits retained images and starts the newest pending request.
+        !]]
+        local function receive()
+            if (tSession ~= t or not t.active) then return; end
+            local pImage = p.."/ready.png";
+            local v = t.active;
+            if (wx.wxFileExists(pImage)) then
+                local image = wx.wxImage(pImage,wx.wxBITMAP_TYPE_PNG);
+                wx.wxRemoveFile(pImage);
+                if (image:IsOk()) then
+                    v.front = image;
+                    t.cache[v.row] = v;
+                    t.order[#t.order+1] = v.row;
+                    if (#t.order > 8) then t.cache[table.remove(t.order,1)] = nil; end
+                else
+                    image:delete();
+                end
+            elseif (wx.wxFileExists(p.."/failed")) then
+                wx.wxRemoveFile(p.."/failed");
+            else
+                return;
+            end
+            t.timer:Stop();
+            t.active,v.pending = nil,false;
+            if (tSelected == v) then fRefresh(); end
+            request(t);
+        end
+        oEvents:Connect(t.timer:GetId(),wx.wxEVT_TIMER,receive);
+        oEvents:Connect(nID,wx.wxEVT_END_PROCESS,finish);
+        local sCommand = string.format('"%s" "%s" "%s" %s "%s" %s %s "%s" %d',
+            pLua,pScript,APP_PATH,sPlatform,pGame,sGame,sSet,p,wx.wxGetProcessId());
+        local nFlags = wx.wxEXEC_ASYNC;
+        if (sPlatform == "WIN") then nFlags = nFlags+(wx.wxEXEC_HIDE_CONSOLE or 32); end
+        local h = io.open(p.."/open","wb");
+        if (h) then h:close(); end
+        if (not h or wx.wxExecute(sCommand,nFlags,t.process) <= 0) then finish(); return; end
+        tRunning[oEvents] = t;
+        return t;
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Architect.DeckPreview.builder.selectRow
+    @desc Resolves identity within the saved set even when two rows have the same name.
+    !]]
+    local function selectRow(tSet,tRow)
+        if (bClosed) then return; end
+        if (tSession and tSession.set ~= tSet.id) then stop(); end
+        tSelected = nil;
+        if (tRow) then
+            if (not tSession) then
+                local ok,t = pcall(start,tSet.id);
+                if (ok) then tSession = t; end
+            end
+            local t = tSession;
+            tSelected = {pending=false};
+            if (t) then
+                for i,v in ipairs(tSet.rows) do
+                    if (v == tRow) then
+                        tSelected = t.cache[i] or (t.active and t.active.row == i and t.active) or {row=i,pending=true};
+                        request(t);
+                        break;
+                    end
+                end
+            end
+        end
+        fRefresh();
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Architect.DeckPreview.builder.current
+    @desc Returns the current front or its pending state to the shared painter.
+    !]]
+    local function current()
+        return tSelected;
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Architect.DeckPreview.builder.close
+    @desc Detaches the UI before stopping a pending render.
+    !]]
+    local function close()
+        bClosed,tSelected,fRefresh = true,nil,nil;
+        stop();
+    end
+    return {selectRow=selectRow,current=current,close=close};
+end
+
+--[[!
 @fqxn CFS.Windows.Architect.DeckPreview.cut
 @desc Applies only the profile trim to a scaled copy of the face. The safe area, game data and source alpha remain independent.
 !]]
@@ -120,7 +291,7 @@ function Preview.create(tLayout, fRefresh)
             end
         end
         assert(pCLI,"CLI unavailable.");
-        local tCatalog = Decks.catalog();
+        local tCatalog = tLayout.session.catalog;
         local oDeck, tSources = Decks.build(t.recipe,tCatalog);
         local tSource = assert(tSources[oDeck.peek()]);
         local nRow;
@@ -180,22 +351,25 @@ function Preview.create(tLayout, fRefresh)
         start();
     end
 
+    local tBuilder = not tLayout and builder(fRefresh);
+
     --[[!
     @fqxn CFS.Windows.Architect.DeckPreview.paint
     @desc Fits the chosen face inside the placement and reuses the scaled bitmap during moves.
     !]]
     local function paint(oDC,oZone,x,y,w,h)
-        local t = tCache[tLayout.links[oZone]];
+        local t = tBuilder and tBuilder.current() or (tLayout and tCache[tLayout.links[oZone]]);
         if (not t) then return false; end
-        if (not Decks.format(t.recipe)) then return false,"Missing profile"; end
-        local image = tLayout.display[oZone].up and t.front or t.back;
+        if (tLayout and not Decks.format(t.recipe)) then return false,"Missing profile"; end
+        local image = t.front;
+        if (tLayout and not tLayout.display[oZone].up) then image = t.back; end
         if (not image) then return false, t.pending and "Loading..." or "No preview"; end
         local scale = math.min(w/image:GetWidth(),h/image:GetHeight(),2048/math.max(image:GetWidth(),image:GetHeight()));
         local a,b = math.max(1,math.floor(image:GetWidth()*scale)),math.max(1,math.floor(image:GetHeight()*scale));
         if (t.image ~= image or t.w ~= a or t.h ~= b) then
             if (t.bitmap) then t.bitmap:delete(); end
             local scaled = image:Scale(a,b,wx.wxIMAGE_QUALITY_HIGH);
-            local format = Decks.format(t.recipe);
+            local format = tLayout and Decks.format(t.recipe);
             if (format and format.profile) then Preview.cut(scaled,format.profile); end
             t.bitmap = wx.wxBitmap(scaled);
             scaled:delete();
@@ -212,6 +386,10 @@ function Preview.create(tLayout, fRefresh)
     local function close()
         bClosed = true;
         fRefresh,tCache,tQueue = nil,{}, {};
+    end
+    if (tBuilder) then
+        tBuilder.paint = paint;
+        return tBuilder;
     end
     return {sync=sync,paint=paint,close=close};
 end

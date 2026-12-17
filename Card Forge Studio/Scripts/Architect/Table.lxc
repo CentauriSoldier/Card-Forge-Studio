@@ -1,0 +1,32 @@
+--[[!
+@fqxn CFS.Architect.Table
+@desc One game-wide area without player slots or a required player hierarchy.
+!]]
+namespace CFS.Architect
+{
+    class Table
+    {
+        private final Root = null;
+
+        --[[!
+        @fqxn CFS.Architect.Table.Table
+        @desc Starts with a single shared root at the standard build size.
+        !]]
+        public Table()
+        {
+            this.Root = CFS.Architect.Zone("Table Zone", "Shared play area.", 0, 0, 1600, 1000);
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Table.getName
+        @desc Returns the editor label independently of the editable zone name.
+        !]]
+        public getName() { return "Shared Table"; }
+
+        --[[!
+        @fqxn CFS.Architect.Table.getRoot
+        @desc Returns the root for game-wide placements.
+        !]]
+        public getRoot() { return this.Root; }
+    }
+}

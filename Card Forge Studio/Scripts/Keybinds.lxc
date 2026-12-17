@@ -18,6 +18,7 @@ namespace CFS
             -- -------------------- ARCHITECT --------------------
             ["Architect"] = {
                 {id = "Delete", label = "Delete selected object", chord = "Delete"},
+                {id = "SelectAll", label = "Select all available cards", chord = "Ctrl+A"},
             },
 
             -- -------------------- FORGE --------------------

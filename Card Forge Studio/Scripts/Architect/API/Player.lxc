@@ -1,0 +1,80 @@
+--[[!
+@fqxn CFE.Player
+@pulsarlua class Player
+@desc Participants in this match.
+!]]
+namespace CFE {
+    final class Player {
+        --[[!
+        @fqxn CFE.Player.Player
+        @desc Creates the API for this match.
+        !]]
+        public Player() {
+        }
+
+        --[[!
+        @fqxn CFE.Player.create
+        @pulsarlua function CFE.Player.create
+        @desc Add a player at setup or during play without restarting the match. Gameplay stub. Planned contract.
+        @param Profile oProfile Player profile to use.
+        @ret Player oPlayer Newly added participant.
+        !]]
+        public create(oProfile) {
+            error("CFE.Player.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Player.remove
+        @pulsarlua function CFE.Player.remove
+        @desc Remove a participant. Gameplay stub. Planned contract.
+        @param Player oPlayer Participant to remove.
+        @ret void none No return value.
+        !]]
+        public remove(oPlayer) {
+            error("CFE.Player.remove is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Player.get
+        @pulsarlua function CFE.Player.get
+        @desc Find a participant by ID. Gameplay stub. Planned contract.
+        @param string sID Identifier to look up.
+        @ret Player|nil oPlayer Matching participant, if found.
+        !]]
+        public get(sID) {
+            error("CFE.Player.get is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Player.getAll
+        @pulsarlua function CFE.Player.getAll
+        @desc List participants matching the supplied criteria. Gameplay stub. Planned contract.
+        @param table tFilter Criteria for including players.
+        @ret table tPlayers Matching participants.
+        !]]
+        public getAll(tFilter) {
+            error("CFE.Player.getAll is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Player.current
+        @pulsarlua function CFE.Player.current
+        @desc Get the current turn player. Gameplay stub. Planned contract.
+        @ret Player|nil oPlayer Current turn player, if any.
+        !]]
+        public current() {
+            error("CFE.Player.current is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Player.isCurrent
+        @pulsarlua function CFE.Player.isCurrent
+        @desc Check whether the player is active this turn. Gameplay stub. Planned contract.
+        @param Player oPlayer Participant to check.
+        @ret boolean bCurrent Whether the player is active.
+        !]]
+        public isCurrent(oPlayer) {
+            error("CFE.Player.isCurrent is not implemented.", 2);
+        }
+    }
+}
