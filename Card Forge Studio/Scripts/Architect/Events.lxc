@@ -6,6 +6,7 @@
 namespace CFS.Architect {
     class Events {
         private Scripts = {};
+        private Encoded = {};
         private Orders = {};
         private PhaseIDs = {};
         private Last = 0;
@@ -71,8 +72,87 @@ namespace CFS.Architect {
             for sEvent, sBody in pairs(tDraft or this.Scripts[oZone] or {}) do
                 if (sBody:find("%S")) then tCopy[sEvent] = sBody; end
             end
-            if (tDraft) then this.Scripts[oZone] = tCopy; end
+            if (tDraft) then
+                this.Scripts[oZone] = tCopy;
+                this.Encoded[oZone] = nil;
+            end
             return tCopy;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Events.pack
+        @desc Cache the ordered Base64 records until the next edit.
+        @param any oTarget Placement or phase.
+        @ret table|nil tRows Records for the owning settings.
+        !]]
+        public pack(oTarget) {
+            if (this.Encoded[oTarget]) then return this.Encoded[oTarget]; end
+            local tScripts = this.Scripts[oTarget];
+            if (not tScripts or not next(tScripts)) then return nil; end
+            local tNames, tRows = {}, {};
+            for sKey in pairs(tScripts) do tNames[#tNames+1] = sKey; end
+            table.sort(tNames);
+            local tCodec = require("Plugins.LuaEx.lib.base64");
+            for i, sKey in ipairs(tNames) do
+                local sEvent, sID = sKey:match("^([%a]+):(%d+)$");
+                local sText = tCodec.enc(tScripts[sKey]);
+                local tParts = {};
+                for n = 1, #sText, 4096 do
+                    tParts[#tParts+1] = {Base64=sText:sub(n,n+4095)};
+                end
+                tRows[i] = {Event=sEvent or sKey, PhaseID=tonumber(sID), Body=tParts};
+            end
+            this.Encoded[oTarget] = tRows;
+            return tRows;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Events.restore
+        @desc Decode the owner's scripts without executing them.
+        @param any oTarget Placement or phase.
+        @param table tRows Saved callbacks.
+        @ret void none No return value.
+        !]]
+        public restore(oTarget, tRows) {
+            local tCodec = require("Plugins.LuaEx.lib.base64");
+            local tDraft = {};
+            for _, tRow in ipairs(tRows) do
+                local sKey = tRow.Event;
+                if (tRow.PhaseID) then
+                    local bKnown = false;
+                    for _, nID in pairs(this.PhaseIDs) do
+                        if (nID == tRow.PhaseID) then bKnown = true; break; end
+                    end
+                    assert(bKnown, "Unknown callback phase.");
+                    sKey = sKey..":"..tRow.PhaseID;
+                end
+                local tParts = {};
+                for i, tPart in ipairs(tRow.Body) do
+                    tParts[i] = assert(tPart.Base64, "Missing Base64 callback.");
+                end
+                tDraft[sKey] = tCodec.dec(table.concat(tParts));
+            end
+            this.handlers(oTarget, tDraft);
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Events.removePhase
+        @desc Remove phase-specific callbacks and ordering without recycling the ID.
+        @param Phase oPhase Removed phase.
+        @ret void none No return value.
+        !]]
+        public removePhase(oPhase) {
+            local sSuffix = ":"..this.phaseID(oPhase);
+            this.Scripts[oPhase], this.Encoded[oPhase], this.PhaseIDs[oPhase] = nil, nil, nil;
+            for _, sEvent in ipairs({"OnPhaseStart", "OnPhaseEnd"}) do
+                local sKey = sEvent..sSuffix;
+                this.Orders[sKey] = nil;
+                for oTarget, tScripts in pairs(this.Scripts) do
+                    if (tScripts[sKey]) then
+                        tScripts[sKey], this.Encoded[oTarget] = nil, nil;
+                    end
+                end
+            end
         }
 
         --[[!
@@ -134,13 +214,6 @@ namespace CFS.Architect {
             end
             if (tData) then
                 local tObjects = this.objects(tAreas);
-                for _, t in ipairs(tData.Handlers) do
-                    local o = tObjects[t.Object].object;
-                    local tParts = {};
-                    for i, tPart in ipairs(t.Body) do tParts[i] = tPart.Text; end
-                    this.Scripts[o] = this.Scripts[o] or {};
-                    this.Scripts[o][t.Event] = table.concat(tParts);
-                end
                 for _, t in ipairs(tData.Orders) do
                     local tOrder = {};
                     for i, tEntry in ipairs(t.List) do tOrder[i] = tObjects[tEntry.Object].object; end
@@ -151,35 +224,22 @@ namespace CFS.Architect {
 
         --[[!
         @fqxn CFS.Architect.Events.encode
-        @desc Serialize in layout order. Split long code at UTF-8 boundaries for the data reader.
+        @desc Save stable phase IDs and game-wide ordering separately from code.
         @param table tAreas Current layout collection.
         @param table tPhases Current phases.
         @ret table|nil tSaved Event records when customized.
         !]]
         public encode(tAreas, tPhases) {
-            local tData = {Last=this.Last, Phases={}, Handlers={}, Orders={}};
+            local tData = {Last=this.Last, Phases={}, Orders={}};
             local tIDs, tActive, tKeys = {}, {}, {};
             for i, oPhase in ipairs(tPhases) do
                 local nID = this.phaseID(oPhase);
                 tData.Phases[i], tActive[nID] = {ID=nID}, true;
             end
             tData.Last = this.Last;
-            if (not next(this.Scripts) and not next(this.Orders) and this.Last == #tPhases) then return nil; end
+            if (not next(this.Orders) and this.Last == #tPhases) then return nil; end
             for i, t in ipairs(this.objects(tAreas)) do
                 tIDs[t.object] = i;
-                local tScripts, tNames = this.Scripts[t.object] or {}, {};
-                for sName in pairs(tScripts) do tNames[#tNames+1] = sName; end
-                table.sort(tNames);
-                for _, sName in ipairs(tNames) do
-                    local sBody, tParts, nStart = tScripts[sName], {}, 1;
-                    while (nStart <= #sBody) do
-                        local nNext = math.min(#sBody+1, nStart+4096);
-                        if (nNext <= #sBody) then nNext = utf8.offset(sBody, 0, nNext); end
-                        tParts[#tParts+1] = {Text=sBody:sub(nStart, nNext-1)};
-                        nStart = nNext;
-                    end
-                    tData.Handlers[#tData.Handlers+1] = {Object=i, Event=sName, Body=tParts};
-                end
             end
             for sKey in pairs(this.Orders) do
                 local nID = tonumber(sKey:match(":(%d+)$"));
@@ -193,7 +253,7 @@ namespace CFS.Architect {
                 end
                 tData.Orders[#tData.Orders+1] = {Key=sKey, List=tList};
             end
-            if (#tData.Handlers + #tData.Orders > 0 or this.Last ~= #tPhases) then return {tData}; end
+            if (#tData.Orders > 0 or this.Last ~= #tPhases) then return {tData}; end
         }
     }
 }

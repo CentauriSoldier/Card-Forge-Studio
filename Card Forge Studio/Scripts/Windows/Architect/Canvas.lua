@@ -521,13 +521,14 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             local x, y, w, h = table.unpack(tRects[i].bounds);
             if (not tRects[i].zone.isLocked() and nX >= x and nY >= y and nX < x+w and nY < y+h) then
                 dCanvas:SetFocus();
-                tLayout.context(dCanvas, tRects[i].zone);
+                tLayout.context(dCanvas, tRects[i].zone, oEvent:GetEventType() == wx.wxEVT_LEFT_DCLICK);
                 return;
             end
         end
     end
 
     dCanvas:Connect(wx.wxEVT_RIGHT_UP, context);
+    dCanvas:Connect(wx.wxEVT_LEFT_DCLICK, context);
     dCanvas:Connect(wx.wxEVT_MOUSEWHEEL, wheel);
     dCanvas:Connect(wx.wxEVT_PAINT, draw);
     dCanvas:Connect(wx.wxEVT_SIZE, resize);

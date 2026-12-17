@@ -9,7 +9,7 @@ local EnvironmentReference = {};
 
 WindowState.register("EnvironmentReference", {savePosition = true, saveSize = true, saveVisible = false,});
 
-function EnvironmentReference.create(dParent)
+function EnvironmentReference.create(dParent, tSource)
     local dWindow = wx.wxFrame(dParent, wx.wxID_ANY, "Environment Reference", wx.wxDefaultPosition, wx.wxSize(900, 620), wx.wxDEFAULT_FRAME_STYLE);
     dWindow:CentreOnParent();
     local oState = WindowState.bind(dWindow, "EnvironmentReference");
@@ -43,7 +43,7 @@ function EnvironmentReference.create(dParent)
         INIFile.SetValue(FS.AppCFG, "EnvironmentReference", "DividerPosition", tostring(oSplitter:GetSashPosition()));
         oEvent:Skip();
     end);
-    Autocomplete.Watch(dWindow);
+    if (not tSource) then Autocomplete.Watch(dWindow); end
     local tItems, tDocs = {}, {};
     local sPrevious;
     local function describe()
@@ -55,7 +55,7 @@ function EnvironmentReference.create(dParent)
         local tSettings = require("Windows.EditorSettings").get();
         oList:SetFont(wx.wxFont(tSettings.referenceUseEditorFontSize and tSettings.size or tSettings.referenceListFontSize, wx.wxFONTFAMILY_MODERN, wx.wxFONTSTYLE_NORMAL, wx.wxFONTWEIGHT_NORMAL));
         oDescription:SetFont(wx.wxFont(tSettings.referenceUseEditorFontSize and tSettings.size or tSettings.referenceDescriptionFontSize, wx.wxFONTFAMILY_MODERN, wx.wxFONTSTYLE_NORMAL, wx.wxFONTWEIGHT_NORMAL));
-        local tAll = Autocomplete.Read();
+        local tAll = tSource and tSource.items or Autocomplete.Read();
         local tKeys = {};
         for _, tItem in ipairs(tAll) do tKeys[#tKeys + 1] = tItem.name..":"..tItem.kind; end
         local sFilter = oSearch:GetValue():lower();
@@ -63,7 +63,7 @@ function EnvironmentReference.create(dParent)
         if (not bForce and sCurrent == sPrevious) then return; end
         sPrevious = sCurrent;
         local sSelected = oList:GetStringSelection();
-        tItems = {}; oList:Clear(); tDocs = Autocomplete.Documentation();
+        tItems = {}; oList:Clear(); tDocs = tSource and tSource.docs or Autocomplete.Documentation();
         local nSelected = 0;
         for _, tItem in ipairs(tAll) do
             if (tItem.name:lower():find(sFilter, 1, true)) then
@@ -84,8 +84,8 @@ function EnvironmentReference.create(dParent)
     return {window = dWindow, search = oSearch, list = oList, description = oDescription, splitter = oSplitter, refresh = refresh};
 end
 
-function EnvironmentReference.show(dParent)
-    local tWindow = EnvironmentReference.create(dParent);
+function EnvironmentReference.show(dParent, tSource)
+    local tWindow = EnvironmentReference.create(dParent, tSource);
     tWindow.window:Show();
     return tWindow;
 end

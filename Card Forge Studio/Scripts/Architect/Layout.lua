@@ -270,7 +270,7 @@ local function create(oProfile, tObjects, tDecks, tGrid, tAreas)
     @fqxn CFS.Architect.Layout.encode
     @desc Records the object hierarchy in parent-first order with local references to other placements.
     !]]
-    local function encode()
+    local function encode(oEvents)
         local tRows = {};
         for i, oZone in ipairs(tZones) do
             local t = oZone.getBounds();
@@ -306,6 +306,11 @@ local function create(oProfile, tObjects, tDecks, tGrid, tAreas)
                 tRow.Settings = tRow.Settings or {{}};
                 if (oZone.isPinned()) then tRow.Settings[1].Pinned = 1; end
                 if (oZone.isLocked()) then tRow.Settings[1].Locked = 1; end
+            end
+            local tHandlers = oEvents and oEvents.pack(oZone);
+            if (tHandlers) then
+                tRow.Settings = tRow.Settings or {{}};
+                tRow.Settings[1].Handlers = tHandlers;
             end
             tRows[i] = tRow;
         end
@@ -358,13 +363,17 @@ local function create(oProfile, tObjects, tDecks, tGrid, tAreas)
     @fqxn CFS.Architect.Layout.resolveSources
     @desc Binds local sources and profile hand references after object creation, then releases the saved records.
     !]]
-    local function resolveSources()
+    local function resolveSources(oEvents)
         if (not tObjects) then return; end
         local tSources = {};
         for _, oZone in ipairs(tZones) do
             tSources[oZone] = tDisplay[oZone] or tKinds[oZone] == "Fan" or tKinds[oZone] == "Hand";
         end
         for i, oZone in ipairs(tZones) do
+            local tSettings = tObjects[i].Settings;
+            if (oEvents and tSettings and tSettings[1].Handlers) then
+                oEvents.restore(oZone, tSettings[1].Handlers);
+            end
             if (tDisplay[oZone]) then
                 Decks.decode(oZone, tObjects[i].Settings, tDecks, tZones, tLinks, tSources, resolveHand);
                 tDisplay[oZone] = tSources[oZone];
@@ -523,6 +532,7 @@ function Layout.open(pArchitect)
     !]]
     local function removePhase(nIndex)
         assert(tPhases[nIndex] and not tPhases[nIndex].isSetup(), "Setup is required.");
+        oEvents.removePhase(tPhases[nIndex]);
         table.remove(tPhases, nIndex);
     end
 
@@ -597,14 +607,14 @@ function Layout.open(pArchitect)
         local tRecipes, tProfiles, tSchedule = {}, {}, {};
         for i, oPhase in ipairs(tPhases) do
             tSchedule[i] = {Name = oPhase.getName(), Timing = oPhase.isSetup() and "BeforeFirstTurn" or "EachTurn",
-                Notes = oPhase.getNotes()};
+                Notes = oPhase.getNotes(), Handlers = oEvents.pack(oPhase)};
         end
         for i, oRecipe in ipairs(tDecks) do tRecipes[i] = oRecipe.draft(); end
         for i, tLayout in ipairs(tLayouts) do
             local nLow, nHigh = tLayout.profile.limits();
-            tProfiles[i] = {Name = tLayout.profile.getName(), Minimum = nLow, Maximum = nHigh, Objects = tLayout.encode()};
+            tProfiles[i] = {Name = tLayout.profile.getName(), Minimum = nLow, Maximum = nHigh, Objects = tLayout.encode(oEvents)};
         end
-        return Storage.encode({Version = 1, Events = oEvents.encode(tLayouts, tPhases), Table = tLayouts[0].encode(), Decks = tRecipes, Profiles = tProfiles,
+        return Storage.encode({Version = 1, Events = oEvents.encode(tLayouts, tPhases), Table = tLayouts[0].encode(oEvents), Decks = tRecipes, Profiles = tProfiles,
             Grid = {{Visible = tGrid.visible and 1 or 0, Snap = tGrid.snap and 1 or 0,
                 Spacing = tGrid.spacing, ZoomRate = tGrid.zoomRate}}, Phases = tSchedule});
     end
@@ -804,9 +814,12 @@ function Layout.open(pArchitect)
     end
     assert(#tLayouts > 0 and limits() <= 99, "Invalid player profile limits.");
     oEvents = CFS.Architect.Events(tLayouts, tPhases, tData.Events);
+    for i, tPhase in ipairs(tData.Phases) do
+        if (tPhase.Handlers) then oEvents.restore(tPhases[i], tPhase.Handlers); end
+    end
     for _, tLayout in pairs(tLayouts) do
         tLayout.events = oEvents;
-        tLayout.resolveSources();
+        tLayout.resolveSources(oEvents);
     end
     profileReferences();
     sOriginal = encodeGame();

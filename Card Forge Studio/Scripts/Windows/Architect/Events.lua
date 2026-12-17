@@ -36,7 +36,7 @@ local function dialog(dParent, sTitle, fBuild)
         wx.wxSize(920,620), wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER);
     d:SetMinSize(wx.wxSize(680,440));
     local oBody = wx.wxBoxSizer(wx.wxVERTICAL);
-    local fApply = fBuild(d, oBody);
+    local fApply, fCleanup = fBuild(d, oBody);
     local oButtons = d:CreateButtonSizer(wx.wxOK + wx.wxCANCEL);
     oBody:Add(oButtons, 0, wx.wxEXPAND + wx.wxALL, 10);
     d:SetSizer(oBody);
@@ -45,75 +45,130 @@ local function dialog(dParent, sTitle, fBuild)
         if (fApply()) then d:EndModal(wx.wxID_OK); end
     end);
     local bOK = WindowState.showModal(d) == wx.wxID_OK;
+    if (fCleanup) then fCleanup(); end
     d:Destroy();
     return bOK;
 end
 
 --[[!
-@fqxn CFS.Windows.Architect.Events.edit
-@pulsarlua function Events.edit
-@desc Edit one placement's event bodies with gameplay autocomplete.
+@fqxn CFS.Windows.Architect.Events.editor
+@desc Share one code control across ordered phase tabs and the object's general events.
 @param any dParent Architect frame.
-@param table tLayout Active profile or table.
-@param Zone oZone Selected placement.
-@ret boolean bApplied Whether the draft was accepted.
+@param table tLayout Current area.
+@param Zone oZone Optional placement. Omit to edit the phases themselves.
+@param number nInitial One-based phase index for the phase editor.
+@ret boolean bApplied Whether the drafts were accepted.
 !]]
-function Events.edit(dParent, tLayout, oZone)
+local function editor(dParent, tLayout, oZone, nInitial)
     local oEvents = tLayout.events;
-    local tDraft = oEvents.handlers(oZone);
-    local sKind = tLayout.dice[oZone] and "Die" or tLayout.kinds[oZone] or "Zone";
-    local tNames = {};
-    for _, sName in ipairs(tCommon) do tNames[#tNames+1] = sName; end
-    if (sKind ~= "Die" and sKind ~= "DMZ") then
-        for _, sName in ipairs(tPile) do tNames[#tNames+1] = sName; end
-    end
-    for _, sName in ipairs(tExtra[sKind] or {}) do tNames[#tNames+1] = sName; end
-    local sTitle = "Edit Code - "..tLayout.profile.getName().." / "..oZone.getName();
+    local sTitle = oZone and "Edit Code - "..tLayout.profile.getName().." / "..oZone.getName() or "Phase Editor";
     return dialog(dParent, sTitle, function(d, oBody)
+        d:SetSize(wx.wxSize(1080,720));
+        d:SetMinSize(wx.wxSize(880,520));
         local tSource = Source.completion(tLayout.session.env);
-        local tPhaseNames = {};
+        local tTabs, tDraft = {}, oZone and oEvents.handlers(oZone);
+        local oBook = wx.wxNotebook(d, wx.wxID_ANY);
+        local tPhaseEvents = {"OnPhaseStart", "OnPhaseEnd"};
+
+        --[[!
+        @fqxn CFS.Windows.Architect.Events.editor.addTab
+        @desc Add one scope in schedule order and retain its selected event.
+        @param string sName Tab title.
+        @param string sInfo Timing or scope.
+        @param table tNames Available callbacks.
+        @param Phase oPhase Optional phase.
+        @ret void none No return value.
+        !]]
+        local function addTab(sName, sInfo, tNames, oPhase)
+            local dPage = wx.wxPanel(oBook, wx.wxID_ANY);
+            local oRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
+            oRow:Add(wx.wxStaticText(dPage, wx.wxID_ANY, sInfo), 1, wx.wxALL, 6);
+            dPage:SetSizer(oRow);
+            tTabs[#tTabs+1] = {names=tNames, phase=oPhase, index=1, name=sName,
+                draft=tDraft or oEvents.handlers(oPhase), notes=oPhase and oPhase.getNotes(),
+                suffix=oZone and oPhase and ":"..oEvents.phaseID(oPhase) or ""};
+            oBook:AddPage(dPage, sName);
+        end
+
+        if (oZone) then
+            local sKind = tLayout.dice[oZone] and "Die" or tLayout.kinds[oZone] or "Zone";
+            local tNames = {};
+            for _, sName in ipairs(tCommon) do tNames[#tNames+1] = sName; end
+            if (sKind ~= "Die" and sKind ~= "DMZ") then
+                for _, sName in ipairs(tPile) do tNames[#tNames+1] = sName; end
+            end
+            for _, sName in ipairs(tExtra[sKind] or {}) do tNames[#tNames+1] = sName; end
+            addTab("General", sKind.." events and default handlers for all phases", tNames);
+        end
         for _, oPhase in ipairs(tLayout.phases) do
             local sID = tostring(oEvents.phaseID(oPhase));
             local sName = "PhaseID.ID"..sID;
-            tPhaseNames[#tPhaseNames+1] = oPhase.getName().." = "..sID;
-            tSource.items[#tSource.items+1] = {name=sName, kind="number"};
+            local sTiming = oPhase.isSetup() and "Once before the first turn" or "Every turn";
+            addTab(oPhase.getName(), sTiming.."   /   "..sName, tPhaseEvents, oPhase);
+            if (not tSource.docs[sName]) then tSource.items[#tSource.items+1] = {name=sName, kind="number"}; end
             tSource.docs[sName] = {parameters={}, description="Phase ID "..sID.." for "..oPhase.getName().."."};
         end
         local nCommon = #tSource.items;
         local oSplit = wx.wxBoxSizer(wx.wxHORIZONTAL);
-        local oList = wx.wxListBox(d, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(176,-1), tNames);
+        local oList = wx.wxListBox(d, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(176,-1));
         local oRight = wx.wxBoxSizer(wx.wxVERTICAL);
         local oSignature = wx.wxStaticText(d, wx.wxID_ANY, "");
         local oHint = wx.wxStaticText(d, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxSize(360,-1));
         local oCode = wxstc.wxStyledTextCtrl(d, wx.wxID_ANY);
-        require("Windows.EditorSettings").configure(oCode, "lua");
+        local EditorSettings = require("Windows.EditorSettings");
+        local tFind = EditorSettings.findBar(d, function() return oCode; end);
+        EditorSettings.configure(oCode, "lua", tFind.focus);
         require("Autocomplete").Attach(oCode, false, tSource);
+        local oBar, oTheme, oSize, fUnregister = EditorSettings.bar(d, {oCode}, tFind, tSource);
+        oBody:Add(oBar, 0, wx.wxEXPAND + wx.wxALL, 10);
+        oBody:Add(oBook, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 10);
         oRight:Add(oSignature, 0, wx.wxEXPAND + wx.wxBOTTOM, 6);
         oRight:Add(oHint, 0, wx.wxEXPAND + wx.wxBOTTOM, 8);
         oRight:Add(oCode, 1, wx.wxEXPAND);
         oSplit:Add(oList, 0, wx.wxEXPAND + wx.wxRIGHT, 10);
         oSplit:Add(oRight, 1, wx.wxEXPAND);
         oBody:Add(oSplit, 1, wx.wxEXPAND + wx.wxALL, 10);
-        local nActive;
+        local oNotes;
+        if (not oZone) then
+            oNotes = wx.wxTextCtrl(d, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxSize(-1,80), wx.wxTE_MULTILINE);
+            oBody:Add(wx.wxStaticText(d, wx.wxID_ANY, "Designer notes"), 0, wx.wxLEFT, 10);
+            oBody:Add(oNotes, 0, wx.wxEXPAND + wx.wxALL, 10);
+        end
+        local tActive, sKey;
         --[[!
-        @fqxn CFS.Windows.Architect.Events.edit.select
-        @desc Preserve the current draft before switching callbacks.
-        @param number nIndex One-based event index.
+        @fqxn CFS.Windows.Architect.Events.editor.capture
+        @desc Keep the current draft until OK or Cancel.
         @ret void none No return value.
         !]]
-        local function selectEvent(nIndex)
-            if (nActive) then
-                tDraft[tNames[nActive]] = oCode:GetText();
-                if (nIndex == nActive) then return; end
-            end
-            nActive = nIndex;
-            local sActive = tNames[nIndex];
-            for i, sName in ipairs(tNames) do
-                oList:SetString(i-1, sName..((tDraft[sName] or ""):find("%S") and "  *" or ""));
+        local function capture()
+            if (not tActive) then return; end
+            tActive.draft[sKey] = oCode:GetText();
+            if (oNotes) then tActive.notes = oNotes:GetValue(); end
+        end
+
+        --[[!
+        @fqxn CFS.Windows.Architect.Events.editor.selectEvent
+        @desc Refresh code and argument help for one event without running it.
+        @param number nTab One-based scope index.
+        @param number nIndex Optional one-based event index.
+        @ret void none No return value.
+        !]]
+        local function selectEvent(nTab, nIndex)
+            local tTab = tTabs[nTab];
+            if (not tTab) then return; end
+            nIndex = nIndex or tTab.index;
+            if (tActive == tTab and tTab.index == nIndex) then return; end
+            capture();
+            tActive, tTab.index = tTab, nIndex;
+            local sActive = tTab.names[nIndex];
+            sKey = sActive..tTab.suffix;
+            oList:Clear();
+            for _, sName in ipairs(tTab.names) do
+                oList:Append(sName..((tTab.draft[sName..tTab.suffix] or ""):find("%S") and "  *" or ""));
             end
             oList:SetSelection(nIndex-1);
             local sAction = sActive:gsub("^Before",""):gsub("^On","");
-            local sArgs = tArguments[sActive] or tArguments[sAction];
+            local sArgs = oZone and (tArguments[sActive] or tArguments[sAction]) or "nPhaseID, oPlayer";
             oSignature:SetLabel(sActive.."("..sArgs..")");
             for i = #tSource.items, nCommon+1, -1 do
                 tSource.docs[tSource.items[i].name] = nil;
@@ -127,34 +182,85 @@ function Events.edit(dParent, tLayout, oZone)
             local sHint = sActive:find("^Before") and "Return false to prevent the action." or "Runs after the action.";
             if (sActive == "OnSetup") then sHint = "Runs once before the first turn, after all objects are created.";
             elseif (sActive == "OnCreate") then sHint = "Runs when this instance is created.";
-            elseif (sActive:find("^OnPhase")) then sHint = "Phase IDs   "..table.concat(tPhaseNames, "   /   "); end
+            elseif (sActive:find("^OnPhase")) then
+                sHint = not oZone and "Phase callback for "..tTab.name or tTab.phase
+                    and "Leave blank to use the General handler for this event." or "Applies unless a phase has its own handler.";
+            end
             oHint:SetLabel(sHint);
             oHint:SetToolTip(sHint);
-            oCode:SetText(tDraft[sActive] or "");
+            if (oNotes) then oNotes:ChangeValue(tTab.notes); end
+            oCode:SetText(tTab.draft[sKey] or "");
             oCode:EmptyUndoBuffer();
             d:Layout();
         end
-        selectEvent(1);
+        oBook:ChangeSelection((nInitial or 1)-1);
+        selectEvent(nInitial or 1);
+        oBook:Connect(wx.wxEVT_COMMAND_NOTEBOOK_PAGE_CHANGED, function(oEvent)
+            selectEvent(oBook:GetSelection()+1);
+            oEvent:Skip();
+        end);
         oList:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function()
-            if (oList:GetSelection() >= 0) then selectEvent(oList:GetSelection()+1); end
+            if (oList:GetSelection() >= 0) then selectEvent(oBook:GetSelection()+1, oList:GetSelection()+1); end
         end);
         return function()
-            selectEvent(nActive);
-            for i, sName in ipairs(tNames) do
-                local sBody = tDraft[sName];
-                if (sBody and sBody:find("%S")) then
-                    local fChunk, sError = load(sBody, "="..sName, "t", {});
-                    if (not fChunk) then
-                        selectEvent(i);
-                        wx.wxMessageBox(sError, "Check event code", wx.wxOK + wx.wxICON_WARNING, d);
-                        return false;
+            capture();
+            for i, tTab in ipairs(tTabs) do
+                if (oNotes and #tTab.notes > 4096) then
+                    oBook:ChangeSelection(i-1);
+                    selectEvent(i);
+                    oNotes:SetFocus();
+                    wx.wxMessageBox("Phase notes must fit in 4096 bytes.", "Designer notes", wx.wxOK + wx.wxICON_WARNING, d);
+                    return false;
+                end
+                for j, sName in ipairs(tTab.names) do
+                    local sBody = tTab.draft[sName..tTab.suffix];
+                    if (sBody and sBody:find("%S")) then
+                        local fChunk, sError = load(sBody, "="..tTab.name.." / "..sName, "t", {});
+                        if (not fChunk) then
+                            oBook:ChangeSelection(i-1);
+                            selectEvent(i,j);
+                            wx.wxMessageBox(sError, "Check event code", wx.wxOK + wx.wxICON_WARNING, d);
+                            return false;
+                        end
                     end
                 end
             end
-            oEvents.handlers(oZone, tDraft);
+            if (oZone) then
+                oEvents.handlers(oZone, tDraft);
+            else
+                for _, tTab in ipairs(tTabs) do
+                    tTab.phase.setNotes(tTab.notes);
+                    oEvents.handlers(tTab.phase, tTab.draft);
+                end
+            end
             return true;
-        end;
+        end, fUnregister;
     end);
+end
+
+--[[!
+@fqxn CFS.Windows.Architect.Events.phase
+@desc Open the phase editor at the selected schedule entry.
+@param any dParent Architect frame.
+@param table tLayout Active layout.
+@param number nIndex One-based phase index.
+@ret boolean bApplied Whether edits were accepted.
+!]]
+function Events.phase(dParent, tLayout, nIndex)
+    return editor(dParent, tLayout, nil, nIndex);
+end
+
+--[[!
+@fqxn CFS.Windows.Architect.Events.edit
+@pulsarlua function Events.edit
+@desc Edit one placement's event bodies with gameplay autocomplete.
+@param any dParent Architect frame.
+@param table tLayout Active profile or table.
+@param Zone oZone Selected placement.
+@ret boolean bApplied Whether the draft was accepted.
+!]]
+function Events.edit(dParent, tLayout, oZone)
+    return editor(dParent, tLayout, oZone);
 end
 
 --[[!

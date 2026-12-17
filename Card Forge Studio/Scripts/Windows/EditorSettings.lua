@@ -408,8 +408,11 @@ end
 @desc Builds the theme, font-size, Reference, and Options toolbar, optionally sharing its row with a flexible Find bar; returns its controls and unregister callback.
 @param any dParent Parent window.
 @param any tControls Controls.
+@param table tFindBar Optional Find controls.
+@param table tSource Optional editor-specific reference entries and docs.
+@ret any oBar Toolbar sizer, theme, font size and unregister callback.
 !]]
-function EditorSettings.bar(dParent, tControls, tFindBar)
+function EditorSettings.bar(dParent, tControls, tFindBar, tSource)
     local oBar = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local tNames, tSizes = {}, {};
     for _, tTheme in ipairs(_tThemes) do tNames[#tNames + 1] = tTheme.name; end
@@ -445,7 +448,7 @@ function EditorSettings.bar(dParent, tControls, tFindBar)
     end);
     local oReference = wx.wxButton(dParent, wx.wxID_ANY, "Reference...");
     oReference:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
-        local bOK, sError = pcall(function() require("Windows.EnvironmentReference").show(dParent); end);
+        local bOK, sError = pcall(function() require("Windows.EnvironmentReference").show(dParent, tSource); end);
         if (not bOK) then require("Errors").report(sError); end
     end);
     oBar:Add(oReference, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT, 8);

@@ -22,7 +22,9 @@ In LuaEx classes, place the opening brace on the same line as its declaration. T
 
 ## Object events
 
-- Right-click a placement in the tree or on the canvas and choose Edit Code. The left list includes common lifecycle callbacks and actions specific to the placement. An asterisk marks a handler with code. Enter the callback body using the parameters displayed above it.
+- Double-click an unlocked placement on the canvas or choose Edit Code from the tree or canvas context menu. The left list includes common lifecycle callbacks and actions specific to the placement. An asterisk marks a handler with code. Enter the callback body using the parameters displayed above it.
+- General holds the object’s callbacks. Tabs follow the phase schedule from left to right. A phase-specific start or end handler takes precedence over the corresponding General handler. Clear it to inherit General again.
+- Each placement stores its own Settings[1].Handlers sorted by event key. Each entry has Event, an optional PhaseID, and an ordered Body of Base64 chunks up to 4096 characters each. Phase definitions hold their own Handlers. Omit empty handler lists, including on the starter layout. Only phase identity and execution order belong in the global Events record.
 - OK checks Lua syntax and applies all drafts to the layout. Cancel discards the dialog edits. Save Layout persists code and execution order together. Opening, checking and saving code never invokes it.
 - Edit > Event Order lists shared objects first, followed by each profile in saved order and its placements in layout order. Drag to change Default or an individual lifecycle event. Phase start and end can each override this order for one phase. Reset to Default removes only the selected override. A phase inherits its event order, an event inherits Default, and Default inherits layout order.
 - Placements keep their handlers across renames and moves. Each profile entry represents all its live instances in seat order. A shared placement has one instance. Deleted objects drop out. Newly added objects follow existing explicitly ordered entries.
@@ -36,6 +38,8 @@ In LuaEx classes, place the opening brace on the same line as its declaration. T
 - Break every phase into one or more ordered stages. Provide authoring for both phase code and stage code.
 - Plan OnStageStart and OnStageEnd with the stage ID. Consider a phase-level OnStageChanged callback. Decide the final names, callback owners, arguments and ordering before implementing them.
 - The first playable milestone is to load a game, create players and card instances, run Setup and draw cards into hands.
+
+Double-click a phase to open the Phase Editor at its tab. Each phase has designer notes and OnPhaseStart and OnPhaseEnd bodies receiving nPhaseID and oPlayer. Both code dialogs share Find, Theme, Font size, Options and the Architect Reference. OK accepts all tabs together. Removing a phase drops its own code and all placement overrides for its ID.
 
 ### Existing phase rules
 

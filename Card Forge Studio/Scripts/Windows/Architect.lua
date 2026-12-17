@@ -352,7 +352,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local oAddPhase = tool("New", "New turn phase", false, oPhaseBar, dPhases);
     local oRenamePhase = tool("Rename", "Rename phase", false, oPhaseBar, dPhases);
     local oRemovePhase = tool("Delete", "Delete phase", false, oPhaseBar, dPhases);
-    local oEditPhase = tool("Architect/EditRecipe", "Edit phase notes", false, oPhaseBar, dPhases);
+    local oEditPhase = tool("Architect/EditRecipe", "Edit phase code and notes", false, oPhaseBar, dPhases);
     oPhasePane:Add(oPhases, 1, wx.wxEXPAND + wx.wxALL, 5);
     oPhasePane:Add(oPhaseBar, 0, wx.wxEXPAND + wx.wxALL, 5);
     dPhases:SetSizer(oPhasePane);
@@ -960,10 +960,11 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @fqxn CFS.Windows.Architect.context
     @desc Selects the clicked object before opening the shared popup.
     !]]
-    local function context(dOwner, oZone)
+    local function context(dOwner, oZone, bCode)
         if (not oZone or not tItems[oZone] or oRoll:IsChecked() or oMoving) then return; end
         if (dOwner ~= oTree and oZone.isLocked()) then return; end
         selectZone(oZone);
+        if (bCode) then tActions.code(); return; end
         ObjectMenu.show(dOwner, tActions, tButtons.Zone:IsEnabled(), oDeleteItem:IsEnabled(), oZone, dOwner == oTree, not tLayout.dice[oZone] and tLayout.kinds[oZone] ~= "DMZ");
     end
 
@@ -1127,8 +1128,8 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         oRenamePhase:Enable(not not bRegular);
         oRemovePhase:Enable(not not bRegular);
         oEditPhase:Enable(oPhase ~= nil);
-        oPhases:SetToolTip(bRegular and "Runs each turn. Double-click to edit notes." or
-            "Setup is required and runs once before the first turn, even when empty. Double-click to edit notes.");
+        oPhases:SetToolTip(bRegular and "Runs each turn. Double-click to edit code and notes." or
+            "Setup is required and runs once before the first turn, even when empty. Double-click to edit code and notes.");
     end
 
     --[[!
@@ -1151,14 +1152,11 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
                 bOK, sReason = pcall(tLayout.phaseName, sName, i);
             end
         elseif (nID == oRemovePhase:GetId()) then
-            if (oPhase.isSetup() or not confirmRemoval("Delete phase "..oPhase.getName().."?")) then return; end
+            if (oPhase.isSetup() or not confirmRemoval("Delete phase "..oPhase.getName().." and all its phase-specific code?")) then return; end
             tLayout.removePhase(i);
             i = math.min(i, #tLayout.phases);
         else
-            local dNotes = wx.wxTextEntryDialog(dFrame, "Designer notes", oPhase.getName(), oPhase.getNotes(),
-                wx.wxOK + wx.wxCANCEL + wx.wxTE_MULTILINE);
-            if (dNotes:ShowModal() == wx.wxID_OK) then bOK, sReason = pcall(oPhase.setNotes, dNotes:GetValue()); end
-            dNotes:Destroy();
+            if (not require("Windows.Architect.Events").phase(dFrame, tLayout, i)) then return; end
         end
         if (not bOK) then wx.wxMessageBox(tostring(sReason), "Phase", wx.wxOK + wx.wxICON_WARNING, dFrame); return; end
         tLayout.events.publish(tLayout.phases, tLayout.session.update);
