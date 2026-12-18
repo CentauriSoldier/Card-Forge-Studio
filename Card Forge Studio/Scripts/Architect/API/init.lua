@@ -18,6 +18,7 @@ function API.create()
         Alliance    = CFE.Alliance(),
         Turn        = CFE.Turn(),
         Phase       = CFE.Phase(),
+        Time        = CFE.Time(),
         Event       = CFE.Event(),
         Table       = CFE.Table(),
         Zone        = CFE.Zone(),

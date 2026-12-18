@@ -301,7 +301,7 @@ function Common.create(dParent, tFiles, sTitle, tOptions)
         tPages[nIndex] = {book = oBook, index = oBook:GetPageCount(), panel = dPage};
         oBook:AddPage(dPage, tFile.name);
     end
-    local oBar, oTheme, oFontSize, unregister = EditorSettings.bar(dPanel, tEditors, tFindBar);
+    local oBar, oTheme, oFontSize, unregister = EditorSettings.bar(dPanel, tEditors, tFindBar, tOptions.completion);
     oLayout:Add(oBar, 0, wx.wxEXPAND + wx.wxALL, 8);
     --[[!
     @fqxn CFS.Windows.Editors.Common.Private.Functions.ensurePage

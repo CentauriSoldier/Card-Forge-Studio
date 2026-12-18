@@ -37,6 +37,7 @@ local function loadSession(dParent, sGame, pArchitect)
         local tLayout = Layout.open(pArchitect);
         tLayout.session = require("Architect.Session").open(progress);
         tLayout.events.publish(tLayout.phases, tLayout.session.update);
+        require("Architect.EngineScripts").prepare(FS.Game.Scripts);
         dProgress:Update(100, "Ready");
         return tLayout;
     end
@@ -88,6 +89,9 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local oOrderItem = oObjectMenu:Append(wx.wxID_ANY, "Event &Order...");
     oMenuBar:Append(oObjectMenu, "&Edit");
     oMenuBar:Append(oView, "&View");
+    local oHelp = wx.wxMenu();
+    local oGuide = oHelp:Append(wx.wxID_ANY, "Architect &Guide");
+    oMenuBar:Append(oHelp, "&Help");
     dFrame:SetMenuBar(oMenuBar);
     dFrame:CreateStatusBar();
 
@@ -98,6 +102,28 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local pIcons = assert(debug.getinfo(1, "S").source:match("^@(.+[/\\])")).."../../Images/Controls/";
     local tButtons = {};
 
+    local tToolHelp = {
+        ["Architect/Grid"] = "Show or hide the grid while you arrange the table (Ctrl+G).\nUse the magnet beside it to turn snapping on or off.",
+        ["Architect/Snap"] = "Line up objects with the grid as you move or resize them (Ctrl+Shift+G).\nTurn snapping off to place an edge between grid lines.",
+        ["Architect/Zone"] = "Add a play area inside the selected zone. For example, make a space\non the Shared Table for a draw deck and its discard pile.",
+        ["Architect/DMZ"] = "Mark part of the selected zone as off limits. Players cannot select,\ntarget or drop cards in the marked area, even if another object overlaps it.",
+        ["Architect/Deck"] = "Add a deck to the selected zone. Choose a starting recipe in Properties\nto fill it, then choose which cards players can put back.",
+        ["Architect/Discard"] = "Add a discard pile. It starts empty. In Properties, choose where discards\ncan come from and which cards the pile accepts.",
+        ["Architect/Fan"] = "Spread cards face up so players can choose from them.\nUse a fan for a temporary offer, such as three cards to pick from.",
+        ["Architect/Hand"] = "Give a player a place to keep cards between turns. By default, only\nthe owner can see the cards. Add it to a profile to give each player their own hand.",
+        ["Architect/Clock"] = "Set the clock and calendar for the whole game. Preview the display\nand write code for events such as the start of a new day.",
+        ["Architect/DeckGroup"] = "Deck group (unavailable)\nKeep related decks together, such as a set of supply piles.",
+        ["Architect/Card"] = "Single card (unavailable)\nPlace one card on the table, such as a reference card for everyone.",
+        ["Architect/Counter"] = "Number counter (unavailable)\nTrack a changing value, such as a score or remaining health.",
+        ["Architect/Coin"] = "Coin (unavailable)\nFlip for heads or tails to decide between two outcomes.",
+        EditCode = "Engine Scripts opens game-wide rules, shared definitions and custom Lua files.\nTo edit an object's events, double-click it on the canvas.",
+        ["Architect/PlayGlobal"] = "Preview the whole table. See all seats together or switch between\nplayers to compare what each one can see.",
+        ["Architect/Play"] = "Preview the game from one player's seat. Check what that player\ncan see in their own area and on the Shared Table.",
+        Save = "Save the entire layout for "..sGame.." (Ctrl+S).\nThis includes the Shared Table, every profile, recipes, phases and event code.",
+        ExportAll = "Export game (unavailable)\nThis tool is reserved for packaging the game for players.",
+        Options = "Open Architect options to adjust the design grid, snapping and zoom.",
+    };
+
     --[[!
     @fqxn CFS.Windows.Architect.tool
     @desc Loads the PNG companion of a toolbar SVG and assigns its tooltip.
@@ -107,7 +133,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         local oButton = (bToggle and wx.wxBitmapToggleButton or wx.wxBitmapButton)(dOwner or dPanel,
             wx.wxID_ANY, oBitmap, wx.wxDefaultPosition, wx.wxSize(30, 30));
         oButton:SetName(sHint);
-        oButton:SetToolTip(sHint);
+        oButton:SetToolTip((not oBar and tToolHelp[sName]) or sHint);
         local oTarget = oBar or oTools;
         oTarget:Add(oButton, 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxLEFT, 1);
         return oButton;
@@ -138,20 +164,26 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     tButtons.Fan = tool("Architect/Fan", "Add a Fan inside the selected zone");
     tButtons.Hand = tool("Architect/Hand", "Add a Hand inside the selected zone");
     divider();
+    local oClock = tool("Architect/Clock", "Time and Calendar - game-wide settings and events");
+    divider();
     tool("Architect/DeckGroup", "Deck group"):Enable(false);
     tool("Architect/Card", "Card"):Enable(false);
     divider();
     for _, sShape in ipairs({"Round", "Square", "Diamond", "Hex", "Triangle"}) do
+        tToolHelp["Architect/"..sShape.."Token"] = sShape.." token (unavailable)\nUse a marker to show whose turn it is or which card has a bonus.";
         tool("Architect/"..sShape.."Token", sShape.." token"):Enable(false);
     end
     tool("Architect/Counter", "Number counter"):Enable(false);
     divider();
     for _, nSides in ipairs({4, 6, 8, 10, 12, 16, 20, 24, 100}) do
+        tToolHelp["Architect/D"..nSides] = "Add a die with "..nSides.." sides to the selected zone.\nChoose its colors in Properties. Use View > Roll Dice to try it out.";
         tButtons["D"..nSides] = tool("Architect/D"..nSides, "Add a "..nSides.."-sided die. Use View > Roll Dice to throw it.");
     end
     tool("Architect/Coin", "Flip a coin"):Enable(false);
     divider();
-    local oSource = tool("EditCode", "Architect Source Editor");
+    local oSource = tool("EditCode", "Engine Scripts");
+    divider();
+    local oTableView = tool("Architect/TableView", "Table View\nChange the player count to see how seats fit around the Shared Table.\nClick a seat to look closer without starting a game.");
     divider();
     local oGlobal = tool("Architect/PlayGlobal", "Global preview - view all seats or switch players");
     local oPlayer = tool("Architect/Play", "Player preview - stay in one seat");
@@ -254,6 +286,9 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local function play(oEvent)
         require("Windows.Architect.Play").show(dFrame, tLayout, oEvent:GetId() == oGlobal:GetId());
     end
+    oTableView:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+        require("Windows.Architect.Play").tableView(dFrame, tLayout);
+    end);
     oGlobal:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, play);
     oPlayer:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, play);
     oOptions:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, showOptions);
@@ -323,6 +358,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oProfilePane:Add(oTotals, 0, wx.wxALL, 7);
     dProfiles:SetSizer(oProfilePane);
     oTabs:AddPage(dProfiles, "Profiles", true);
+    oTabs:SetPageToolTip(0, "Choose the Shared Table for things everyone uses, like a common draw pile.\n"
+        .."A profile gives each player who uses it a separate copy of that layout.\n"
+        .."For example, three players using one profile each get their own hand.\n"
+        .."Set the minimum and maximum to control how many players can use it.");
 
     local dDecks = wx.wxPanel(oTabs, wx.wxID_ANY);
     local oSide = wx.wxBoxSizer(wx.wxVERTICAL);
@@ -346,6 +385,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oSide:Add(tPile.list,1,wx.wxEXPAND+wx.wxALL,5);
     dDecks:SetSizer(oSide);
     oTabs:AddPage(dDecks, "Decks", false);
+    oTabs:SetPageToolTip(1, "A recipe lists the cards a deck starts with. A placement is the actual pile\n"
+        .."on the table. You can use one recipe for several separate decks.\n"
+        .."Double-click a recipe to edit it, or select a placement to find it on the table.\n"
+        .."An acceptance recipe controls which cards can go into a deck or discard pile.");
     local dPhases = wx.wxPanel(oTabs, wx.wxID_ANY);
     local oPhasePane, oPhaseBar = wx.wxBoxSizer(wx.wxVERTICAL), wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oPhases = wx.wxListBox(dPhases, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, {}, wx.wxLB_HSCROLL);
@@ -357,6 +400,9 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oPhasePane:Add(oPhaseBar, 0, wx.wxEXPAND + wx.wxALL, 5);
     dPhases:SetSizer(oPhasePane);
     oTabs:AddPage(dPhases, "Phases", false);
+    oTabs:SetPageToolTip(2, "Phases tell players what happens when. Setup runs once before the first turn.\n"
+        .."The other phases repeat each turn in the order shown, like Draw, Play and Discard.\n"
+        .."Double-click a phase to add notes or write code that runs when it starts or ends.");
     local oLeft = wx.wxSplitterWindow(oSplit, wx.wxID_ANY);
     local dObjects = wx.wxPanel(oLeft, wx.wxID_ANY);
     local dProperties = wx.wxScrolledWindow(oLeft, wx.wxID_ANY);
@@ -1450,6 +1496,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
                 return;
             end
         end
+        if (tWindow.guide) then tWindow.guide.close(); end
         bClosed = true;
         if (oModal) then oModal:delete(); oModal = nil; end
         tLayout.session = nil;
@@ -1490,6 +1537,21 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         end);
         if (bOK) then tWindow.sourceEditor = vEditor; else require("Errors").report(vEditor); end
     end
+    oClock:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+        local bOK, vSaved = pcall(require("Windows.Architect.Events").clock, dFrame, tLayout);
+        if (not bOK) then require("Errors").report(vSaved);
+        elseif (vSaved) then update(); end
+    end);
+    dFrame:Connect(oGuide:GetId(), wx.wxEVT_COMMAND_MENU_SELECTED, function()
+        if (tWindow.guide) then tWindow.guide.show(); return; end
+        local bOK, vGuide = pcall(function()
+            return require("Windows.ManualGuide").create(dFrame, {
+                architect = true,
+                onClose = function() tWindow.guide = nil; end,
+            });
+        end);
+        if (bOK) then tWindow.guide = vGuide; else require("Errors").report(vGuide); end
+    end);
     oSource:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, openSource);
     oSave:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, save);
     oGrid:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED, grid);
@@ -1511,7 +1573,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     end
     tWindow = {heading = oHeading, phases = oPhases, newPhase = oAddPhase, renamePhase = oRenamePhase, deletePhase = oRemovePhase,
         editPhase = oEditPhase, deleteProfile = oRemoveProfile, editProfile = oEditProfile, renameDeck = oRenameDeck,
-        source = oSource, globalPlay = oGlobal, playerPlay = oPlayer, export = oExport,
+        clock = oClock, source = oSource, tableView = oTableView, globalPlay = oGlobal, playerPlay = oPlayer, export = oExport,
         deleteDeck = oRemoveDeck, editDeck = oEditRecipe, newDeck = oCreate, profiles = oProfile, newProfile = oAddProfile, renameProfile = oRename, totals = oTotals, profileMin = oRoleMin, profileMax = oRoleMax, deleteObject = oDeleteItem, frame = dFrame, tabs = oTabs, recipes = oList, assign = oAssign, placements = tPile.list, acceptance = tPile.choice, newAcceptance = tPile.new, editAcceptance = tPile.edit, sources = oSources, sourceTitle = oSourceTitle, face = oFace, name = oName, recipe = oChoice, objects = tButtons, roll = oRoll, colors = tColors, number = oNumber, ink = oInk, defaultInk = oDefault, material = oMaterial, options = oOptions, settings = dSettings, categories = oCategories, grid = oGrid, snap = oSnap, spacing = oSpacing, zoomRate = oRate, tree = oTree, fields = tFields, canvas = tCanvas.panel, layout = tLayout,
         show = show, close = close, save = save, selectZone = selectZone};
     oModal = wx.wxWindowDisabler(dFrame);

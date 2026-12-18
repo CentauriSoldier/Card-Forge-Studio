@@ -1,5 +1,6 @@
 'use strict';
 (() => {
+    const guideTitle = document.title;
     const pages = [...document.querySelectorAll('section[data-topic]')];
     const links = [...document.querySelectorAll('nav a')];
     const search = document.getElementById('search');
@@ -19,7 +20,7 @@
         if (position > 0) { previous.href = '#' + pages[position - 1].id; previous.textContent = '← ' + pages[position - 1].dataset.topic; }
         if (position < pages.length - 1) { next.href = '#' + pages[position + 1].id; next.textContent = pages[position + 1].dataset.topic + ' →'; }
         document.querySelector('footer').hidden = false;
-        document.title = page.dataset.topic + ' · Manual Editor Guide';
+        document.title = page.dataset.topic + ' · ' + guideTitle;
         window.scrollTo(0, 0);
     }
     search.addEventListener('input', () => {
@@ -35,7 +36,7 @@
             const start = Math.max(0, match - 65); excerpt.textContent = (start ? '…' : '') + entry.text.slice(start, start + 210) + '…';
             link.append(title, excerpt); results.append(link);
         }
-        status.textContent = results.children.length ? results.children.length + ' matching topics' : 'No matching topics. Try “styles”, “table”, “glossary”, or “export”.';
+        status.textContent = results.children.length ? results.children.length + ' matching topics' : search.dataset.empty || 'No matching topics. Try “styles”, “table”, “glossary”, or “export”.';
     });
     document.addEventListener('click', event => {
         const link = event.target.closest('a[href^="#"]');

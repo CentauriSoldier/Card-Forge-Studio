@@ -6,6 +6,27 @@ local wx = require("wx");
 local WindowState = require("Windows.WindowState");
 local Source = require("Windows.Architect.SourceEditor");
 local Events = {};
+local tClockHints = {
+    OnTick = "Runs once per clock tick, even when one tick advances several game seconds.",
+    OnSecond = "Runs for each game second crossed. Time jump settings can combine or skip repeated events.",
+    OnMinute = "Runs when a new game minute begins, using the calendar's seconds per minute.",
+    OnHour = "Runs at the start of each game hour, even when hours are hidden on the clock.",
+    OnDay = "Runs when the clock rolls over to the next day, including the first day of a new month.",
+    OnWeek = "Runs when a new game week begins. A week can span two months.",
+    OnMonth = "Runs on the first day of a new month, after the previous month's final day or leap day.",
+    OnYear = "Runs when the calendar reaches the first day of a new game year.",
+    OnCentury = "Runs when a new century begins, using the calendar's years per century.",
+    OnMillennium = "Runs when a new millennium begins, using the calendar's centuries per millennium.",
+    OnStart = "Runs when the game clock starts. Use OnResume when a paused clock continues.",
+    OnPause = "Runs when the clock enters a paused state. Hiding the clock alone does not pause it.",
+    OnResume = "Runs when a paused clock continues from its current game time.",
+    OnReset = "Runs when the clock returns to the configured starting date and time.",
+    OnSpeedChanged = "Runs when the amount of game time advanced per real second changes.",
+    OnTimeSet = "Runs when a script sets the date or time directly. Skipped intervals do not fire.",
+    OnAdvance = "Runs after a time advance. Use interval events to react to individual boundaries crossed.",
+    OnAlarm = "Runs when a scheduled alarm reaches its target time, including each repeat.",
+    OnTimerExpired = "Runs when a countdown reaches zero on its selected game-time or real-time clock.",
+};
 local tCommon = {"OnCreate", "OnSetup", "OnPhaseStart", "OnPhaseEnd", "OnTurnStart", "OnTurnEnd"};
 local tArguments = {
     OnCreate="oObject", OnSetup="oObject", OnPhaseStart="oObject, nPhaseID, oPlayer",
@@ -25,26 +46,35 @@ local tExtra = {
 
 --[[!
 @fqxn CFS.Windows.Architect.Events.dialog
-@desc Host a cancellable draft. Only OK commits to the unsaved layout.
+@desc Host a modal editor. Use standard OK and Cancel when the builder supplies an apply callback.
 @param any dParent Architect frame.
 @param string sTitle Window title.
-@param function fBuild Populate the dialog and return its commit callback.
-@ret boolean bApplied Whether edits were accepted.
+@param function fBuild Populate the dialog and optionally return an apply callback and cleanup.
+@param string sState Optional window settings key for a script editor.
+@ret boolean bApplied Whether changes were accepted or saved.
 !]]
-local function dialog(dParent, sTitle, fBuild)
+local function dialog(dParent, sTitle, fBuild, sState)
     local d = wx.wxDialog(dParent, wx.wxID_ANY, sTitle, wx.wxDefaultPosition,
         wx.wxSize(920,620), wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER);
     d:SetMinSize(wx.wxSize(680,440));
     local oBody = wx.wxBoxSizer(wx.wxVERTICAL);
     local fApply, fCleanup = fBuild(d, oBody);
-    local oButtons = d:CreateButtonSizer(wx.wxOK + wx.wxCANCEL);
-    oBody:Add(oButtons, 0, wx.wxEXPAND + wx.wxALL, 10);
+    if (fApply) then
+        local oButtons = d:CreateButtonSizer(wx.wxOK + wx.wxCANCEL);
+        oBody:Add(oButtons, 0, wx.wxEXPAND + wx.wxALL, 10);
+        d:Connect(wx.wxID_OK, wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+            if (fApply()) then d:EndModal(wx.wxID_OK); end
+        end);
+    end
     d:SetSizer(oBody);
     d:CentreOnParent();
-    d:Connect(wx.wxID_OK, wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
-        if (fApply()) then d:EndModal(wx.wxID_OK); end
-    end);
+    local oState;
+    if (sState) then
+        WindowState.register(sState, {savePosition=true, saveSize=true, saveVisible=false});
+        oState = WindowState.bind(d, sState);
+    end
     local bOK = WindowState.showModal(d) == wx.wxID_OK;
+    if (oState) then oState.close(); end
     if (fCleanup) then fCleanup(); end
     d:Destroy();
     return bOK;
@@ -55,19 +85,23 @@ end
 @desc Share one code control across ordered phase tabs and the object's general events.
 @param any dParent Architect frame.
 @param table tLayout Current area.
-@param Zone oZone Optional placement. Omit to edit the phases themselves.
+@param boolean bClock Open the game-wide clock settings and events.
+@param any oZone Optional placement. Omit to edit the phases themselves.
 @param number nInitial One-based phase index for the phase editor.
 @ret boolean bApplied Whether the drafts were accepted.
 !]]
-local function editor(dParent, tLayout, oZone, nInitial)
+local function editor(dParent, tLayout, oZone, nInitial, bClock)
     local oEvents = tLayout.events;
-    local sTitle = oZone and "Edit Code - "..tLayout.profile.getName().." / "..oZone.getName() or "Phase Editor";
+    local sTitle = bClock and "Time and Calendar" or oZone and "Edit Code - "..tLayout.profile.getName().." / "..oZone.getName() or "Phase Editor";
     return dialog(dParent, sTitle, function(d, oBody)
         d:SetSize(wx.wxSize(1080,720));
         d:SetMinSize(wx.wxSize(880,520));
         local tSource = Source.completion(tLayout.session.env);
         local tTabs, tDraft = {}, oZone and oEvents.handlers(oZone);
-        local oBook = wx.wxNotebook(d, wx.wxID_ANY);
+        local tClock = bClock and require("Windows.Architect.Clock").build(d, oBody, oZone);
+        local dEditor = tClock and tClock.panel or d;
+        local oEditor = tClock and tClock.body or oBody;
+        local oBook = not bClock and wx.wxNotebook(d, wx.wxID_ANY);
         local tPhaseEvents = {"OnPhaseStart", "OnPhaseEnd"};
 
         --[[!
@@ -90,7 +124,9 @@ local function editor(dParent, tLayout, oZone, nInitial)
             oBook:AddPage(dPage, sName);
         end
 
-        if (oZone) then
+        if (bClock) then
+            tTabs[1] = {names=oZone.callbacks(), name="Events", index=1, draft=tDraft, suffix=""};
+        elseif (oZone) then
             local sKind = tLayout.dice[oZone] and "Die" or tLayout.kinds[oZone] or "Zone";
             local tNames = {};
             for _, sName in ipairs(tCommon) do tNames[#tNames+1] = sName; end
@@ -98,36 +134,41 @@ local function editor(dParent, tLayout, oZone, nInitial)
                 for _, sName in ipairs(tPile) do tNames[#tNames+1] = sName; end
             end
             for _, sName in ipairs(tExtra[sKind] or {}) do tNames[#tNames+1] = sName; end
-            addTab("General", sKind.." events and default handlers for all phases", tNames);
+            addTab("General", sKind.." events for this object", tNames);
         end
         for _, oPhase in ipairs(tLayout.phases) do
             local sID = tostring(oEvents.phaseID(oPhase));
             local sName = "PhaseID.ID"..sID;
             local sTiming = oPhase.isSetup() and "Once before the first turn" or "Every turn";
-            addTab(oPhase.getName(), sTiming.."   /   "..sName, tPhaseEvents, oPhase);
+            -- Keep old phase bodies accessible until their author clears them.
+            local bSaved = oZone and not bClock and ((tDraft["OnPhaseStart:"..sID] or ""):find("%S")
+                or (tDraft["OnPhaseEnd:"..sID] or ""):find("%S"));
+            if (not oZone or bSaved) then
+                addTab(oPhase.getName(), sTiming.."   /   "..sName, tPhaseEvents, oPhase);
+            end
             if (not tSource.docs[sName]) then tSource.items[#tSource.items+1] = {name=sName, kind="number"}; end
             tSource.docs[sName] = {parameters={}, description="Phase ID "..sID.." for "..oPhase.getName().."."};
         end
         local nCommon = #tSource.items;
         local oSplit = wx.wxBoxSizer(wx.wxHORIZONTAL);
-        local oList = wx.wxListBox(d, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(176,-1));
+        local oList = wx.wxListBox(dEditor, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(176,-1));
         local oRight = wx.wxBoxSizer(wx.wxVERTICAL);
-        local oSignature = wx.wxStaticText(d, wx.wxID_ANY, "");
-        local oHint = wx.wxStaticText(d, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxSize(360,-1));
-        local oCode = wxstc.wxStyledTextCtrl(d, wx.wxID_ANY);
+        local oSignature = wx.wxStaticText(dEditor, wx.wxID_ANY, "");
+        local oHint = wx.wxStaticText(dEditor, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxSize(360,-1));
+        local oCode = wxstc.wxStyledTextCtrl(dEditor, wx.wxID_ANY);
         local EditorSettings = require("Windows.EditorSettings");
-        local tFind = EditorSettings.findBar(d, function() return oCode; end);
+        local tFind = EditorSettings.findBar(dEditor, function() return oCode; end);
         EditorSettings.configure(oCode, "lua", tFind.focus);
         require("Autocomplete").Attach(oCode, false, tSource);
-        local oBar, oTheme, oSize, fUnregister = EditorSettings.bar(d, {oCode}, tFind, tSource);
-        oBody:Add(oBar, 0, wx.wxEXPAND + wx.wxALL, 10);
-        oBody:Add(oBook, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 10);
+        local oBar, oTheme, oSize, fUnregister = EditorSettings.bar(dEditor, {oCode}, tFind, tSource);
+        oEditor:Add(oBar, 0, wx.wxEXPAND + wx.wxALL, 10);
+        if (oBook) then oEditor:Add(oBook, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 10); end
         oRight:Add(oSignature, 0, wx.wxEXPAND + wx.wxBOTTOM, 6);
         oRight:Add(oHint, 0, wx.wxEXPAND + wx.wxBOTTOM, 8);
         oRight:Add(oCode, 1, wx.wxEXPAND);
         oSplit:Add(oList, 0, wx.wxEXPAND + wx.wxRIGHT, 10);
         oSplit:Add(oRight, 1, wx.wxEXPAND);
-        oBody:Add(oSplit, 1, wx.wxEXPAND + wx.wxALL, 10);
+        oEditor:Add(oSplit, 1, wx.wxEXPAND + wx.wxALL, 10);
         local oNotes;
         if (not oZone) then
             oNotes = wx.wxTextCtrl(d, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxSize(-1,80), wx.wxTE_MULTILINE);
@@ -137,7 +178,7 @@ local function editor(dParent, tLayout, oZone, nInitial)
         local tActive, sKey;
         --[[!
         @fqxn CFS.Windows.Architect.Events.editor.capture
-        @desc Keep the current draft until OK or Cancel.
+        @desc Keep the current draft in memory across tab changes.
         @ret void none No return value.
         !]]
         local function capture()
@@ -168,8 +209,13 @@ local function editor(dParent, tLayout, oZone, nInitial)
             end
             oList:SetSelection(nIndex-1);
             local sAction = sActive:gsub("^Before",""):gsub("^On","");
-            local sArgs = oZone and (tArguments[sActive] or tArguments[sAction]) or "nPhaseID, oPlayer";
-            oSignature:SetLabel(sActive.."("..sArgs..")");
+            local sArgs = bClock and "tTime, tEvent" or oZone and (tArguments[sActive] or tArguments[sAction]) or "nPhaseID, oPlayer";
+            local sSignature = sActive.."("..sArgs..")";
+            if (bClock) then
+                sSignature = sSignature.."    tTime holds the game date and time. tEvent holds details of this clock event.";
+                oSignature:SetToolTip(sSignature);
+            end
+            oSignature:SetLabel(sSignature);
             for i = #tSource.items, nCommon+1, -1 do
                 tSource.docs[tSource.items[i].name] = nil;
                 tSource.items[i] = nil;
@@ -179,30 +225,121 @@ local function editor(dParent, tLayout, oZone, nInitial)
                 tSource.items[#tSource.items+1] = {name=sParam, kind=sKind};
                 tSource.docs[sParam] = {parameters={}, description="Parameter of "..sActive.."."};
             end
+            local sHelp;
             local sHint = sActive:find("^Before") and "Return false to prevent the action." or "Runs after the action.";
             if (sActive == "OnSetup") then sHint = "Runs once before the first turn, after all objects are created.";
             elseif (sActive == "OnCreate") then sHint = "Runs when this instance is created.";
             elseif (sActive:find("^OnPhase")) then
-                sHint = not oZone and "Phase callback for "..tTab.name or tTab.phase
-                    and "Leave blank to use the General handler for this event." or "Applies unless a phase has its own handler.";
+                local sOrder = "Planned order for "..sActive..":\n1. Engine Scripts > Game for every phase.\n"
+                    .."2. The current phase's own handler.\n3. Each object in Edit > Event Order.\n\n";
+                if (not oZone) then
+                    sHint = "For this phase only. Runs after the global handler and before the objects.";
+                    sHelp = sOrder.."This code belongs to the "..tTab.name.." phase. It runs once each time this phase reaches this event.";
+                elseif (tTab.phase) then
+                    sHint = "For this object in this phase only. Leave blank to use General.";
+                    sHelp = sOrder.."For "..tTab.name..", code here replaces this object's General "..sActive
+                        ..".\nClear it to use General again. The phase's own handler still runs.";
+                else
+                    sHint = "Use nPhaseID to respond to a particular phase for this object.";
+                    sHelp = sOrder.."Only this object uses this code. If a saved phase tab contains a matching "
+                        ..sActive.." handler, that one runs instead.";
+                end
             end
+            if (bClock) then sHint = tClockHints[sActive]; end
             oHint:SetLabel(sHint);
-            oHint:SetToolTip(sHint);
+            oHint:SetToolTip(sHelp or sHint);
+            if (not bClock) then oSignature:SetToolTip(sHelp or sHint); end
             if (oNotes) then oNotes:ChangeValue(tTab.notes); end
             oCode:SetText(tTab.draft[sKey] or "");
             oCode:EmptyUndoBuffer();
             d:Layout();
         end
-        oBook:ChangeSelection((nInitial or 1)-1);
+        if (oBook) then oBook:ChangeSelection((nInitial or 1)-1); end
         selectEvent(nInitial or 1);
-        oBook:Connect(wx.wxEVT_COMMAND_NOTEBOOK_PAGE_CHANGED, function(oEvent)
-            selectEvent(oBook:GetSelection()+1);
-            oEvent:Skip();
-        end);
+        if (oBook) then
+            oBook:Connect(wx.wxEVT_COMMAND_NOTEBOOK_PAGE_CHANGED, function(oEvent)
+                selectEvent(oBook:GetSelection()+1);
+                oEvent:Skip();
+            end);
+        end
         oList:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, function()
-            if (oList:GetSelection() >= 0) then selectEvent(oBook:GetSelection()+1, oList:GetSelection()+1); end
+            if (oList:GetSelection() >= 0) then selectEvent(oBook and oBook:GetSelection()+1 or 1, oList:GetSelection()+1); end
         end);
-        return function()
+        local oButtons = wx.wxBoxSizer(wx.wxHORIZONTAL);
+        local oSave = wx.wxButton(d, wx.wxID_SAVE, "Save");
+        local oClose = wx.wxButton(d, wx.wxID_CANCEL, "Close");
+        oButtons:Add(wx.wxStaticText(d, wx.wxID_ANY, "Save writes all pending layout changes."), 0, wx.wxALIGN_CENTER_VERTICAL);
+        oButtons:AddStretchSpacer(1);
+        oButtons:Add(oSave, 0, wx.wxALL, 4);
+        oButtons:Add(oClose, 0, wx.wxALL, 4);
+        oBody:Add(oButtons, 0, wx.wxEXPAND + wx.wxALL, 6);
+        local bSaved = false;
+
+        --[[!
+        @fqxn CFS.Windows.Architect.Events.editor.refresh
+        @desc Compare every callback and note with the last accepted layout values.
+        @ret boolean bDirty Whether this editor has outstanding edits.
+        !]]
+        local function refresh()
+            local bDirty = tClock and tClock.dirty() or false;
+            for _, tTab in ipairs(tTabs) do
+                if (oNotes and (tTab == tActive and oNotes:GetValue() or tTab.notes) ~= tTab.originalNotes) then
+                    bDirty = true;
+                end
+                for _, sName in ipairs(tTab.names) do
+                    local sEvent = sName..tTab.suffix;
+                    local sText = tTab == tActive and sEvent == sKey and oCode:GetText() or tTab.draft[sEvent] or "";
+                    if ((sText:find("%S") and sText or "") ~= (tTab.original[sEvent] or "")) then bDirty = true; end
+                end
+            end
+            oSave:Enable(bDirty);
+            return bDirty;
+        end
+
+        --[[!
+        @fqxn CFS.Windows.Architect.Events.editor.snapshot
+        @desc Keep a separate baseline for comparison and recovery after a failed layout save.
+        @ret void none No return value.
+        !]]
+        local function snapshot()
+            local tOriginal = oZone and oEvents.handlers(oZone);
+            for _, tTab in ipairs(tTabs) do
+                tTab.original = tOriginal or oEvents.handlers(tTab.phase);
+                tTab.originalNotes = tTab.notes;
+            end
+            if (tClock) then tClock.snapshot(); end
+            refresh();
+        end
+        snapshot();
+        if (tClock) then tClock.onChange = refresh; end
+        oCode:Connect(wxstc.wxEVT_STC_CHANGE, refresh);
+        if (oNotes) then oNotes:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED, refresh); end
+
+        --[[!
+        @fqxn CFS.Windows.Architect.Events.editor.apply
+        @desc Install the drafts or restore the previous handlers and notes.
+        @param boolean bRestore Restore the last snapshot.
+        @ret void none No return value.
+        !]]
+        local function apply(bRestore)
+            if (tClock) then tClock.apply(bRestore); end
+            if (oZone) then
+                oEvents.handlers(oZone, bRestore and tTabs[1].original or tDraft);
+            else
+                for _, tTab in ipairs(tTabs) do
+                    tTab.phase.setNotes(bRestore and tTab.originalNotes or tTab.notes);
+                    oEvents.handlers(tTab.phase, bRestore and tTab.original or tTab.draft);
+                end
+            end
+        end
+
+        --[[!
+        @fqxn CFS.Windows.Architect.Events.editor.save
+        @desc Check all tabs and save through the current layout. Retain edits on failure.
+        @ret boolean bOK Whether no unsaved editor changes remain.
+        !]]
+        local function save()
+            if (not refresh()) then return true; end
             capture();
             for i, tTab in ipairs(tTabs) do
                 if (oNotes and #tTab.notes > 4096) then
@@ -217,7 +354,7 @@ local function editor(dParent, tLayout, oZone, nInitial)
                     if (sBody and sBody:find("%S")) then
                         local fChunk, sError = load(sBody, "="..tTab.name.." / "..sName, "t", {});
                         if (not fChunk) then
-                            oBook:ChangeSelection(i-1);
+                            if (tClock) then tClock.showEvents(); else oBook:ChangeSelection(i-1); end
                             selectEvent(i,j);
                             wx.wxMessageBox(sError, "Check event code", wx.wxOK + wx.wxICON_WARNING, d);
                             return false;
@@ -225,17 +362,59 @@ local function editor(dParent, tLayout, oZone, nInitial)
                     end
                 end
             end
-            if (oZone) then
-                oEvents.handlers(oZone, tDraft);
-            else
-                for _, tTab in ipairs(tTabs) do
-                    tTab.phase.setNotes(tTab.notes);
-                    oEvents.handlers(tTab.phase, tTab.draft);
-                end
+            local bOK, sError = pcall(function()
+                apply(false);
+                tLayout.save();
+            end);
+            if (not bOK) then
+                apply(true);
+                wx.wxMessageBox(tostring(sError), "Cannot save layout", wx.wxOK + wx.wxICON_ERROR, d);
+                return false;
             end
+            bSaved = true;
+            snapshot();
             return true;
-        end, fUnregister;
-    end);
+        end
+
+        --[[!
+        @fqxn CFS.Windows.Architect.Events.editor.close
+        @desc Offer to save, discard only unsaved edits or continue editing.
+        @ret boolean bClosed Whether the editor closed.
+        !]]
+        local function close()
+            if (refresh()) then
+                local nAnswer = wx.wxMessageBox("Save changes to the layout? No discards unsaved editor changes.",
+                    sTitle, wx.wxYES_NO + wx.wxCANCEL + wx.wxICON_QUESTION, d);
+                if (nAnswer == wx.wxCANCEL or (nAnswer == wx.wxYES and not save())) then return false; end
+            end
+            d:EndModal(bSaved and wx.wxID_OK or wx.wxID_CANCEL);
+            return true;
+        end
+        oSave:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, save);
+        d:Connect(wx.wxEVT_CHAR_HOOK, function(oEvent)
+            if (CFS.Keybinds.Matches("Script Editor", "Save", oEvent)) then save();
+            else oEvent:Skip(); end
+        end);
+        d:Connect(wx.wxID_CANCEL, wx.wxEVT_COMMAND_BUTTON_CLICKED, close);
+        d:Connect(wx.wxEVT_CLOSE_WINDOW, function(oEvent)
+            if (not close() and oEvent:CanVeto()) then oEvent:Veto(); end
+        end);
+        return nil, function()
+            if (tClock) then tClock.stop(); end
+            if (fUnregister) then fUnregister(); end
+        end;
+    end, bClock and "ArchitectClockEditor" or oZone and "ArchitectObjectEditor" or "ArchitectPhaseEditor");
+end
+
+--[[!
+@fqxn CFS.Windows.Architect.Events.clock
+@desc Edit global clock settings and callbacks together.
+@param any dParent Architect window.
+@param table tLayout Current layout.
+@ret boolean bSaved Whether the layout was saved.
+!]]
+function Events.clock(dParent, tLayout)
+    return editor(dParent, tLayout, tLayout.clock, nil, true);
 end
 
 --[[!

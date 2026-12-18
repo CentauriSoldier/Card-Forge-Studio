@@ -1,0 +1,296 @@
+--[[!
+@fqxn CFE.Time
+@pulsarlua class Time
+@desc Game clock, calendar, interval events and named timers. Planned gameplay API.
+!]]
+namespace CFE {
+    final class Time {
+        --[[!
+        @fqxn CFE.Time.Time
+        @desc Creates the clock API for this match.
+        !]]
+        public Time() {
+        }
+
+        --[[!
+        @fqxn CFE.Time.start
+        @pulsarlua function CFE.Time.start
+        @desc Start the game clock at its current time. Gameplay stub. Planned contract.
+        @ret void none No return value.
+        !]]
+        public start() {
+            error("CFE.Time.start is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.pause
+        @pulsarlua function CFE.Time.pause
+        @desc Suspend automatic ticks while allowing explicit advances. Gameplay stub. Planned contract.
+        @ret void none No return value.
+        !]]
+        public pause() {
+            error("CFE.Time.pause is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.resume
+        @pulsarlua function CFE.Time.resume
+        @desc Continue automatic ticks from the paused time. Gameplay stub. Planned contract.
+        @ret void none No return value.
+        !]]
+        public resume() {
+            error("CFE.Time.resume is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.reset
+        @pulsarlua function CFE.Time.reset
+        @desc Restore the starting date and time without replaying interval events. Gameplay stub. Planned contract.
+        @ret void none No return value.
+        !]]
+        public reset() {
+            error("CFE.Time.reset is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.isEnabled
+        @pulsarlua function CFE.Time.isEnabled
+        @desc Check whether this game uses the clock. Gameplay stub. Planned contract.
+        @ret boolean bEnabled Whether the clock is enabled.
+        !]]
+        public isEnabled() {
+            error("CFE.Time.isEnabled is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.isRunning
+        @pulsarlua function CFE.Time.isRunning
+        @desc Check whether the clock is running. Gameplay stub. Planned contract.
+        @ret boolean bRunning Whether the clock is running.
+        !]]
+        public isRunning() {
+            error("CFE.Time.isRunning is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.isPaused
+        @pulsarlua function CFE.Time.isPaused
+        @desc Check whether automatic ticks are paused. Gameplay stub. Planned contract.
+        @ret boolean bPaused Whether the clock is paused.
+        !]]
+        public isPaused() {
+            error("CFE.Time.isPaused is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.getTime
+        @pulsarlua function CFE.Time.getTime
+        @desc Read the current game date and time. Gameplay stub. Planned contract.
+        @ret table tTime Snapshot of the current calendar and time fields.
+        !]]
+        public getTime() {
+            error("CFE.Time.getTime is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.setTime
+        @pulsarlua function CFE.Time.setTime
+        @desc Set the date and time without firing crossed interval events. Gameplay stub. Planned contract.
+        @param table tTime Date and time in the configured calendar.
+        @ret void none No return value.
+        !]]
+        public setTime(tTime) {
+            error("CFE.Time.setTime is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.getInterval
+        @pulsarlua function CFE.Time.getInterval
+        @desc Read one current calendar or clock field, including hidden fields. Gameplay stub. Planned contract.
+        @param string sUnit Interval name, such as Hour or Year.
+        @ret number nValue Current value of the requested field.
+        !]]
+        public getInterval(sUnit) {
+            error("CFE.Time.getInterval is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.getCalendar
+        @pulsarlua function CFE.Time.getCalendar
+        @desc Read the configured calendar rules. Gameplay stub. Planned contract.
+        @ret table tCalendar Unit lengths, names and leap rules.
+        !]]
+        public getCalendar() {
+            error("CFE.Time.getCalendar is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.getSpeed
+        @pulsarlua function CFE.Time.getSpeed
+        @desc Read the game time advanced per real second. Gameplay stub. Planned contract.
+        @ret table tSpeed Amount and game unit per real second.
+        !]]
+        public getSpeed() {
+            error("CFE.Time.getSpeed is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.setSpeed
+        @pulsarlua function CFE.Time.setSpeed
+        @desc Change the tick rate while preserving calendar rules. Gameplay stub. Planned contract.
+        @param number nAmount Game units per real second.
+        @param string sUnit Game unit, such as Second or Month.
+        @ret void none No return value.
+        !]]
+        public setSpeed(nAmount, sUnit) {
+            error("CFE.Time.setSpeed is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.advance
+        @pulsarlua function CFE.Time.advance
+        @desc Advance time through the configured override and event policy. Gameplay stub. Planned contract.
+        @param number nAmount Number of units to advance.
+        @param string sUnit Game unit, such as Minute or Day.
+        @ret void none No return value.
+        !]]
+        public advance(nAmount, sUnit) {
+            error("CFE.Time.advance is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.advanceDefault
+        @pulsarlua function CFE.Time.advanceDefault
+        @desc Advance with normal rollover and events, bypassing the override. Gameplay stub. Planned contract.
+        @param number nAmount Number of units to advance.
+        @param string sUnit Game unit, such as Minute or Day.
+        @ret void none No return value.
+        !]]
+        public advanceDefault(nAmount, sUnit) {
+            error("CFE.Time.advanceDefault is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.setAdvanceOverride
+        @pulsarlua function CFE.Time.setAdvanceOverride
+        @desc Replace the advance handler. Call advanceDefault from the handler to apply an advance. Gameplay stub. Planned contract.
+        @param function fHandler Receives the amount and unit. Return without advancing to skip.
+        @ret void none No return value.
+        !]]
+        public setAdvanceOverride(fHandler) {
+            error("CFE.Time.setAdvanceOverride is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.clearAdvanceOverride
+        @pulsarlua function CFE.Time.clearAdvanceOverride
+        @desc Restore the built-in advance handler. Gameplay stub. Planned contract.
+        @ret void none No return value.
+        !]]
+        public clearAdvanceOverride() {
+            error("CFE.Time.clearAdvanceOverride is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.isVisible
+        @pulsarlua function CFE.Time.isVisible
+        @desc Read clock visibility independently of ticking. Gameplay stub. Planned contract.
+        @ret boolean bVisible Whether the clock is displayed.
+        !]]
+        public isVisible() {
+            error("CFE.Time.isVisible is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.setVisible
+        @pulsarlua function CFE.Time.setVisible
+        @desc Show or hide the clock without changing its running state. Gameplay stub. Planned contract.
+        @param boolean bVisible Show the clock when true.
+        @ret void none No return value.
+        !]]
+        public setVisible(bVisible) {
+            error("CFE.Time.setVisible is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.on
+        @pulsarlua function CFE.Time.on
+        @desc Register a clock callback. Gameplay stub. Planned contract.
+        @param string sEvent Clock event name, such as OnTick or OnMonth.
+        @param function fHandler Callback receiving tTime and tEvent.
+        @ret number nID Registration identifier for removal.
+        !]]
+        public on(sEvent, fHandler) {
+            error("CFE.Time.on is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.off
+        @pulsarlua function CFE.Time.off
+        @desc Remove a registered clock callback. Gameplay stub. Planned contract.
+        @param number nID Registration identifier returned by on.
+        @ret void none No return value.
+        !]]
+        public off(nID) {
+            error("CFE.Time.off is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.startCountdown
+        @pulsarlua function CFE.Time.startCountdown
+        @desc Start a named countdown. Gameplay stub. Planned contract.
+        @param string sName Unique timer name.
+        @param table tOptions Duration, game or real time source, visibility and callback.
+        @ret void none No return value.
+        !]]
+        public startCountdown(sName, tOptions) {
+            error("CFE.Time.startCountdown is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.startStopwatch
+        @pulsarlua function CFE.Time.startStopwatch
+        @desc Start a named stopwatch. Gameplay stub. Planned contract.
+        @param string sName Unique timer name.
+        @param table tOptions  game or real time source, visibility and callback.
+        @ret void none No return value.
+        !]]
+        public startStopwatch(sName, tOptions) {
+            error("CFE.Time.startStopwatch is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.startAlarm
+        @pulsarlua function CFE.Time.startAlarm
+        @desc Schedule a one-time or recurring alarm. Gameplay stub. Planned contract.
+        @param string sName Unique timer name.
+        @param table tOptions Target time, optional repeat interval, game or real time source, visibility and callback.
+        @ret void none No return value.
+        !]]
+        public startAlarm(sName, tOptions) {
+            error("CFE.Time.startAlarm is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.getTimer
+        @pulsarlua function CFE.Time.getTimer
+        @desc Read a named countdown, stopwatch or alarm. Gameplay stub. Planned contract.
+        @param string sName Name of the timer.
+        @ret table tTimer Current state and timing details.
+        !]]
+        public getTimer(sName) {
+            error("CFE.Time.getTimer is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Time.cancelTimer
+        @pulsarlua function CFE.Time.cancelTimer
+        @desc Cancel a named countdown, stopwatch or alarm. Gameplay stub. Planned contract.
+        @param string sName Name of the timer.
+        @ret void none No return value.
+        !]]
+        public cancelTimer(sName) {
+            error("CFE.Time.cancelTimer is not implemented.", 2);
+        }
+    }
+}

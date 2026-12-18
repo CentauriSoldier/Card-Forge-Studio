@@ -2,6 +2,10 @@
 
 Architect opens from Studio's Game menu for the active game. It provides a visual editor for card games. A print-only project can leave the layout unset.
 
+## Maintaining Architect Help
+
+For every change, check **Help > Architect Guide**, the affected tooltips, and these notes. Update affected explanations, examples, shortcuts, defaults and limitations in the same change. If the behavior stays the same, record that the review found no help changes necessary in the verification report. Keep the offline guide in `Scripts/Architect/Help/index.html`. Check topic links and search, and keep proposed Engine behavior distinct from features a designer can use today.
+
 ## Coding conventions
 
 In LuaEx classes, place the opening brace on the same line as its declaration. This applies to namespaces, classes, constructors, methods and any other brace-delimited declaration.
@@ -23,23 +27,40 @@ In LuaEx classes, place the opening brace on the same line as its declaration. T
 ## Object events
 
 - Double-click an unlocked placement on the canvas or choose Edit Code from the tree or canvas context menu. The left list includes common lifecycle callbacks and actions specific to the placement. An asterisk marks a handler with code. Enter the callback body using the parameters displayed above it.
-- General holds the object’s callbacks. Tabs follow the phase schedule from left to right. A phase-specific start or end handler takes precedence over the corresponding General handler. Clear it to inherit General again.
+- General holds the object’s callbacks, including OnSetup. Use nPhaseID in OnPhaseStart or OnPhaseEnd to target one phase. Only show a phase tab for previously saved object code. Clearing both bodies and saving removes the tab on reopening.
 - Each placement stores its own Settings[1].Handlers sorted by event key. Each entry has Event, an optional PhaseID, and an ordered Body of Base64 chunks up to 4096 characters each. Phase definitions hold their own Handlers. Omit empty handler lists, including on the starter layout. Only phase identity and execution order belong in the global Events record.
-- OK checks Lua syntax and applies all drafts to the layout. Cancel discards the dialog edits. Save Layout persists code and execution order together. Opening, checking and saving code never invokes it.
+- Switching tabs keeps drafts in memory. Save or the configured Save shortcut (Ctrl+S by default) checks syntax and saves the entire layout. Close prompts about remaining edits. Saving and checking callback bodies never runs them.
 - Edit > Event Order lists shared objects first, followed by each profile in saved order and its placements in layout order. Drag to change Default or an individual lifecycle event. Phase start and end can each override this order for one phase. Reset to Default removes only the selected override. A phase inherits its event order, an event inherits Default, and Default inherits layout order.
 - Placements keep their handlers across renames and moves. Each profile entry represents all its live instances in seat order. A shared placement has one instance. Deleted objects drop out. Newly added objects follow existing explicitly ordered entries.
 - Planned runtime behavior creates all initial instances before dispatching OnCreate, then runs OnSetup once per instance before turn one. Mid-game creation fires OnCreate without restarting Setup. Before callbacks may return false to reject an action. On callbacks observe completed actions. Engine dispatch remains pending.
 - OnPhaseStart and OnPhaseEnd receive the object, persistent numeric phase ID and active player. PhaseID.ID1 identifies the initial Setup phase. Renaming a phase preserves its ID.
 
+## Engine Scripts and event sequence
+
+- Engine Scripts opens the Engine Script Editor. Architect restores missing built-ins as empty Lua files under the game's Scripts/Engine folder. Names and order are fixed. Save writes script drafts separately from the layout. Custom file actions take effect immediately. Store custom files in Custom and their order in LoadOrder.lua. Older Scripts/Architect files stay on disk outside this editor.
+- Planned Engine startup will load Definitions (Constants, Globals, Functions), Engine, Game, Players and Session in fixed order, then Custom Scripts in the designer's saved order. Register callbacks during loading. Invoke OnStartup only after loading finishes. Expose game start, end, win, loss and draw separately from individual player outcomes. Include join, leave, disconnect, reconnect, elimination, pause, resume, save, load and shutdown hooks. Turn and phase boundaries also have global callbacks.
+- At each OnPhaseStart and OnPhaseEnd, dispatch the global handler first, the current phase handler second and object handlers third. Object order follows Edit > Event Order. For each object use the phase-specific override if present, otherwise General. Never run both object bodies for one boundary. This order is the design contract. Engine dispatch is pending.
+- Example: at the start of Draw, update a global turn log, then run the Draw phase rule, then let objects react. A deck can check nPhaseID in General to react only to Draw. OnSetup and the Setup phase's OnPhaseStart are separate events.
+
+## Table View and previews
+
+Use the standalone Table View to test seat counts and footprints without drawing card faces. The map fits the shared contents with padding and omits an empty shared area. Home, Back, Overview and seat focus move the camera. The two preview buttons keep their separate player setup and detailed grid.
+
+## Left off here — rounds (next session)
+
+- Add game-wide `OnRoundStart` and `OnRoundEnd` events under Engine Scripts > Game. Fire each once per round.
+- Let the designer choose which profiles take turns, in what order, and how many players in each profile must finish their turns. Include an **all players in this profile** option that uses the actual player count for the match.
+- In Run Bun!, every Bun takes a turn, then every Dog takes a turn. The round ends when the last Dog finishes. Three Buns and one Dog take four turns per round. Seven Buns and one Dog take eight.
+
 ## Phases
 
-### Left off here — stages (next session)
+### Planned stages
 
 - Break every phase into one or more ordered stages. Provide authoring for both phase code and stage code.
 - Plan OnStageStart and OnStageEnd with the stage ID. Consider a phase-level OnStageChanged callback. Decide the final names, callback owners, arguments and ordering before implementing them.
 - The first playable milestone is to load a game, create players and card instances, run Setup and draw cards into hands.
 
-Double-click a phase to open the Phase Editor at its tab. Each phase has designer notes and OnPhaseStart and OnPhaseEnd bodies receiving nPhaseID and oPlayer. Both code dialogs share Find, Theme, Font size, Options and the Architect Reference. OK accepts all tabs together. Removing a phase drops its own code and all placement overrides for its ID.
+Double-click a phase to open the Phase Editor at its tab. Each phase has designer notes and OnPhaseStart and OnPhaseEnd bodies receiving nPhaseID and oPlayer. Both code dialogs share Find, Theme, Font size, Options and the Architect Reference. Save checks all tabs together and writes the layout. Close prompts if drafts remain. Removing a phase drops its own code and all placement overrides for its ID.
 
 ### Existing phase rules
 
@@ -47,6 +68,30 @@ Double-click a phase to open the Phase Editor at its tab. Each phase has designe
 - Setup stays first. Its name and timing are fixed. Designers can edit its notes. Other phases follow in creation order and recur each turn. Notes are descriptive only.
 - Use SVG action buttons with tooltips and accessible names on Profiles, Decks and Phases. Standard dialog confirmations may keep text. Show the active profile in brackets above the object tree.
 - Confirm deletions. Keep at least one profile and block removal of recipes assigned in any profile.
+
+## Time and Calendar
+
+Open **Time and Calendar** with the toolbar clock. The clock starts disabled for new games. Architect saves settings and event bodies and shows a running sample. Timers, automatic advances and runtime event dispatch below describe planned Engine behavior.
+
+### Clock and calendar settings
+
+- Choose **Automatic** to start with play, **Manual** to wait for a script to start the clock, or **Turn-based** to advance only on explicit instructions or configured game events.
+- Set the starting date and time. Choose how much game time one real second advances. The game second is the base unit. Changing the tick rate does not redefine the calendar.
+- Default to **Gregorian** with standard time, continuous weeks, variable month lengths and leap years. **Custom** lets designers define unit names and rollover counts from seconds through centuries, including decimal divisions. A minute can contain 15 game seconds.
+- In Custom, configure days per week, weekday and month names, months per year, years per century and optional leap rules. Choose fixed weeks per month or set each month's length in days and let weeks cross month boundaries.
+- Configure automatic pauses independently for menus, suspension, animations, player decisions and specific phases. Visibility is independent of ticking and pausing.
+
+### Events and timers
+
+Offer a callback for every interval change, including hidden units. Use **Event Order** for optional ordering of simultaneous changes. **Reset to Default** restores smallest interval first. Let designers choose how to handle jumps through multiple intervals. Default to firing every crossed event in order, with options to combine repeats or skip them.
+
+Allow automatic advances at the start or end of a turn, phase or stage. Specify an amount and unit for each advance. Expose the same operation to scripts through `CFE.Time.advance`, including an optional designer override.
+
+Support multiple named countdowns, stopwatches, one-time alarms and recurring alarms. Give each its own game-time or real-time source, callbacks and optional display.
+
+### Display and preview
+
+Show any combination of units in any order, or hide the entire display. Offer custom labels, separators, leading zeros, suppression of zero values and 12- or 24-hour formatting. Limit the font picker to the current game's Fonts folder. Provide size, color and a live preview in Architect.
 
 ## Shared Table
 - Select Shared Table in the Profiles tab to edit the single Table Zone. It has no seats, player limits or required child zones. Its placements exist once per game, even if a player profile has no seats in the preview.

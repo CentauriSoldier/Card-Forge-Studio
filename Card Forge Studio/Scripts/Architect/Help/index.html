@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Architect Guide</title>
+<link rel="stylesheet" href="../../../Docs/Manual%20Editor%20Guide/guide.css">
+<script src="../../../Docs/Manual%20Editor%20Guide/guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to guide</a>
+<div class="shell">
+<aside>
+<div class="brand"><div class="emblem" aria-hidden="true">&#9671;</div><div><strong>CARD FORGE</strong><small>Architect / Guide</small></div></div>
+<label for="search">Find an answer</label>
+<input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-controls="results" data-empty="No matching topics. Try deck, Setup, clock or access.">
+<nav aria-label="Guide topics">
+<a href="#start"><span>01</span>Start here</a>
+<a href="#profiles"><span>02</span>Profiles and seats</a>
+<a href="#layout"><span>03</span>Layout and controls</a>
+<a href="#zones"><span>04</span>Zones, hands and fans</a>
+<a href="#recipes"><span>05</span>Decks and recipes</a>
+<a href="#discard"><span>06</span>Discards and acceptance</a>
+<a href="#access"><span>07</span>Access and targeting</a>
+<a href="#dice"><span>08</span>Dice and tools</a>
+<a href="#table"><span>09</span>Table View</a>
+<a href="#preview"><span>10</span>Preview and visibility</a>
+<a href="#phases"><span>11</span>Phases and Setup</a>
+<a href="#events"><span>12</span>Callback order</a>
+<a href="#objects"><span>13</span>Object scripts</a>
+<a href="#scripts"><span>14</span>Engine Scripts and API</a>
+<a href="#clock"><span>15</span>Time and Calendar</a>
+<a href="#save"><span>16</span>Saving and troubleshooting</a>
+</nav>
+</aside>
+<main id="main">
+<section id="start" data-topic="Start here">
+<header class="hero"><p class="eyebrow">Architect Guide / 01</p>
+<h1>Build a shared draw pile</h1><p class="lead">Give each player a private hand and let everyone with the same role draw from one deck.</p></header>
+<ol class="steps">
+<li>In Studio, save your card sets. Open <b>Game &gt; Architect</b>. Architect reads the saved sets each time you open it.</li>
+<li>In <a href="#profiles">Profiles</a>, rename the first profile Bun. Select its Game Zone, add a <b>Hand</b> and name it Bun Hand.</li>
+<li>Choose <b>Shared Table</b>. Select Table Zone, add a Zone and call it Bun Area. Select Bun Area and add a Deck and a Discard.</li>
+<li>In <a href="#recipes">Decks</a>, create a starting recipe. Pick your saved set, choose the Type column, enter Bun and click <b>Add Filter</b>. Apply it and assign the recipe to the deck.</li>
+<li>Right-click the deck, open <a href="#access">Access and targeting</a> and set <b>Draw from</b> to Profiles. Check Bun. In the discard's Properties, check Bun Hand under <b>Accept cards from</b>.</li>
+<li>Save the layout. Open <a href="#table">Table View</a> and try three Buns. Look for three player areas and one shared pile of each kind.</li></ol>
+<div class="callout"><strong>What you can check now</strong><p>Architect lets you arrange objects, preview cards and write rules. Engine gameplay, including dealing from scripts, is still in development.</p></div>
+<p>Use <kbd>Ctrl+F</kbd> to search this guide. Try <a href="#events">Setup</a>, <a href="#clock">clock</a> or <a href="#save">saving</a>.</p>
+</section>
+
+<section id="profiles" data-topic="Profiles and seats" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 02</p>
+<h1>Who gets a copy?</h1><p class="lead">A profile describes one role. A seat is one player using that role.</p></header>
+<p>Use one profile when everyone has the same layout. Create another when a role needs different hands, piles, dice or permissions. Each seat gets its own player area. Choose <b>Shared Table</b> for something that should appear only once for everyone.</p>
+<h2>Set player limits</h2><p>Choose a profile and set the fewest and most players who can use it. A minimum of zero makes the role optional. Use one to one for a required, unique role or a single-player game.</p>
+<table><tr><th>Role</th><th>Minimum</th><th>Maximum</th></tr><tr><td>Captain</td><td>1</td><td>1</td></tr><tr><td>Pilot</td><td>1</td><td>2</td></tr><tr><td>Crew</td><td>1</td><td>5</td></tr><tr><td>Total</td><td>3</td><td>8</td></tr></table>
+<p>The total stays within 1 to 99 seats. The Shared Table never counts as a player. Try the mix in <a href="#table">Table View</a>.</p>
+<p>Double-click a profile to rename it. Shared Table stays first and profiles sort by name. Renaming keeps profile permissions linked. Remove any references before deleting a profile. Keep at least one profile.</p>
+</section>
+
+<section id="layout" data-topic="Layout and controls" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 03</p>
+<h1>Arrange the play area</h1><p class="lead">Select an object in the tree or on the canvas. Properties shows the same selection.</p></header>
+<p>Each player starts with a Player Zone containing a Game Zone and an Out of Game Zone. These three areas stay anchored. Select a container before adding an object. Its child coordinates are measured from its upper-left corner.</p>
+<ul><li>Drag the move grip near the upper right. Drag an edge or corner to resize a resizable object. Use Properties for exact coordinates.</li><li>Drag a tree entry onto a zone to move it with its children. It must fit the new parent. Drop it on its current parent to move it to the end.</li><li>Double-click a tree label to rename. Double-click an unlocked object on the canvas to edit its events. Right-click for more actions.</li><li>To delete a placement, move its children out first. Check the warning if a pile would lose its last source restriction. Its recipe stays available.</li></ul>
+<h2>Pin or lock?</h2><p><b>Pin</b> keeps size and position fixed relative to the parent. Moving the parent still moves its children. <b>Lock</b> lets clicks pass through to objects underneath. Use the tree to unlock a covered object. You can use both settings together.</p>
+<table><tr><th>Action</th><th>Control</th></tr><tr><td>Show grid / snap to grid</td><td>Ctrl+G / Ctrl+Shift+G</td></tr><tr><td>Scroll vertically / horizontally</td><td>Wheel / Shift+wheel</td></tr><tr><td>Zoom around pointer</td><td>Ctrl+wheel</td></tr><tr><td>Fit Area</td><td>Ctrl+0</td></tr></table><p>Use Architect Options to adjust grid spacing and zoom rate. A physical inch corresponds to 64 table units. Dice and decks have fixed footprints.</p>
+</section>
+
+<section id="zones" data-topic="Zones, hands and fans" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 04</p>
+<h1>Choose a place for cards</h1><p class="lead">Start with a Zone for grouping objects, a Hand for cards a player keeps, or a Fan for a temporary choice.</p></header>
+<dl><dt><b>Zone</b></dt><dd>Group related objects. Put a draw deck and discard in a single zone to move them as a pair.</dd><dt><b>DMZ</b></dt><dd>A hatched area reserved against play. The intended rule blocks drops, selection and targeting even over another placement. It cannot contain objects. Resize it in Architect to cover the area you want to keep clear.</dd><dt><b>Fan</b></dt><dd>Lay out a spread, such as three face-up cards to choose from. Set the arrangement, spacing, facing, lifetime, capacity and selection limits. Zero capacity means unlimited.</dd><dt><b>Hand</b></dt><dd>A persistent spread with private defaults. Put one on a profile so each player using it gets a hand. Review <a href="#access">visibility</a> before revealing cards.</dd></dl><p>Spread previews use placeholders. An empty-looking hand can still be a valid source for a discard.</p>
+</section>
+
+<section id="recipes" data-topic="Decks and recipes" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 05</p>
+<h1>Build a deck from saved cards</h1><p class="lead">A recipe describes the cards. A placement is the pile you put on the table. Several piles can share a recipe.</p></header>
+<p>In <b>Decks</b>, create a recipe or double-click an existing one. Choose the saved set and narrow the list by column and value. Click a card to inspect the artwork.</p>
+<table><tr><th>Button</th><th>When to use it</th></tr><tr><td>Add Selected</td><td>Choose individual names. Ctrl-click toggles a card, Shift-click selects a range and Ctrl+A selects the filtered list. Quantity applies to each selected card.</td></tr><tr><td>Add Filter</td><td>Include every match, including future matches. No selection is needed. Matching cards enter a starting recipe in random order.</td></tr><tr><td>Add Random</td><td>Draw a fixed quantity from the filtered pool. Allow repeats permits another copy in that draw. Each line draws independently.</td></tr></table>
+<div class="callout"><strong>48 Buns today, 58 tomorrow</strong><p>Use Add Filter with Type equal to Bun. Save the ten new Buns in Studio and reopen Architect. The next build includes all 58. Ctrl+A followed by Add Selected would keep the original names.</p></div>
+<p>Double-click a quantity line to edit it. Preview Draw tries a temporary build. Click Apply, select the deck placement and assign its starting recipe. Save Layout to keep it. Editing a shared recipe affects every linked pile.</p>
+<p>A deck uses the dimensions of the largest card by pixel area. Keep portrait and landscape in separate recipes. Square cards work with either. Unpin the pile if an assignment needs to resize it.</p>
+</section>
+
+<section id="discard" data-topic="Discards and acceptance" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 06</p>
+<h1>Control what goes into a pile</h1><p class="lead">A Deck may start with a recipe. A Discard always starts empty. Either can have rules for incoming cards.</p></header>
+<h2>Make a vehicle graveyard</h2><ol><li>Add a Discard. In Properties, choose face up or face down.</li><li>Under <b>Accept cards from</b>, check the allowed hands or decks. A hand under a profile covers each seat using that profile.</li><li>Create an acceptance recipe. Choose the relevant set, set Type to Vehicle, then click Add Filter. Apply it and check the assignment.</li></ol><p>A Monster from the correct hand still fails the Vehicle filter. A Vehicle from the wrong hand also fails. The player needs permission to place the card as well.</p><p>Any one recipe line can qualify a card. An unassigned acceptance recipe allows any card type. A filter with no matches qualifies nothing. An empty source checklist allows every source.</p><p>The last source deck you check sets the discard size. Checking a hand leaves that size alone. A source list and an acceptance recipe do not fill the pile. Use the Decks tab's placements list to find empty piles.</p>
+</section>
+
+<section id="access" data-topic="Access and targeting" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 07</p>
+<h1>Who can see or move a card?</h1><p class="lead">Right-click the placement and choose Access and targeting. Set each permission separately.</p></header>
+<table><tr><th>Permission</th><th>What it allows</th></tr><tr><td>See face-up cards</td><td>See faces automatically when the cards are face up.</td></tr><tr><td>Peek face-down</td><td>Look privately without turning the card over for others.</td></tr><tr><td>Draw from</td><td>Take cards from this area. Drawing need not reveal the next card.</td></tr><tr><td>Place into</td><td>Put cards here, subject to the pile's source and acceptance rules.</td></tr><tr><td>Select in</td><td>Choose a card here. A hidden card can be chosen by position.</td></tr></table>
+<p>Choose Profiles for roles that stay the same as players change seats. For explicit seats, counting begins at 1 and ranges include both ends. To make a hand blind even to its owner, set both viewing permissions to Nobody.</p>
+<p>Scope determines how many instances exist. Owner and controller can differ. A targeting rule gives a particular card or ability permission for one action against matching targets. Check target type, relationship, random selection and consent. Leaving the target type blank allows any type.</p><p>Inspecting one target does not grant permanent access. Architect records these rules. The Engine will check costs, timing, destination rules and permissions when actions resolve.</p>
+</section>
+
+<section id="dice" data-topic="Dice and tools" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 08</p>
+<h1>Try a roll without moving the saved die</h1><p class="lead">Choose a zone and click the die with the number of sides you need.</p></header>
+<p>The toolbar offers D4, D6, D8, D10, D12, D16, D20, D24 and D100. Select a die to change the material, body and marks. Choose a number or pip pattern to give it a different color. Use the default button to restore the Marks color for that face.</p><ol><li>Choose <b>View &gt; Roll Dice</b>.</li><li>Drag and release a die. A pinned die can roll temporarily. Unlock a locked die in the tree before picking it up.</li><li>Turn Roll Dice off to resume editing. A throw leaves the saved position alone. Decks stay still and do not block a roll.</li></ol><p>Dimmed toolbar tools such as deck groups, loose cards, tokens, counters, coins and game export are unavailable in this build.</p>
+</section>
+
+<section id="table" data-topic="Table View" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 09</p>
+<h1>Check the whole table</h1><p class="lead">Click the circular table icon just left of the preview buttons. Use this map to check space and seating before inspecting card faces.</p></header>
+<p>Drag the player slider to change the total. Fine-tune the count beside each profile to choose the mix. If only one total is legal the slider stays fixed. A one-player layout works with or without shared objects.</p><p>Seats face the center. Three players sit 120 degrees apart. The shared area fits the outer bounds of its objects plus a margin. Empty Shared Tables disappear from the map. An oversized shared zone will make the center large even if its deck is small.</p>
+<table><tr><th>Control</th><th>Result</th></tr><tr><td>Home seat</td><td>Choose the seat at the bottom of the overview. North points forward from that seat.</td></tr><tr><td>Seat or numbered marker</td><td>Focus that player's area. The dropdown also reaches seats when the compass is crowded.</td></tr><tr><td>Drag / wheel</td><td>Pan / zoom at the pointer.</td></tr><tr><td>Home or compass center</td><td>Return to the home seat.</td></tr><tr><td>Back / Overview</td><td>Return to the previous view / fit the whole table.</td></tr></table><p>The map shows footprints. Camera movement never changes permissions. Close the map to return to the layout. For artwork and visibility, open a <a href="#preview">preview</a>.</p>
+</section>
+
+<section id="preview" data-topic="Preview and visibility" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 10</p>
+<h1>Check each seat</h1><p class="lead">Use Global Preview to compare seats. Use Player Preview to keep one point of view.</p></header>
+<ol><li>Choose the player counts. For Player Preview, choose the seat to play as.</li><li>Click <b>Start preview</b>. Each seat gets a separate area in the grid. The shared area appears once when used.</li><li>In Global Preview, use <b>View as</b> to switch from All seats to a particular seat. Compare the visible faces against the placement's View settings.</li></ol><p>Ctrl+wheel zooms. Drag a die to roll it. Close the preview to discard temporary changes.</p>
+<div class="callout warm"><strong>What the grid proves</strong><p>All seats is a designer view. Always check an individual seat before drawing conclusions about privacy. The grid uses sample cards and spread placeholders. It does not run a match, enforce every permission or run your Setup code.</p></div>
+<p>Artwork comes from saved game data. Generating artwork can run the game's drawing scripts. A missing renderer or failed draw can leave a labeled placeholder. Placements sharing one recipe can show the same sample.</p>
+</section>
+
+<section id="phases" data-topic="Phases and Setup" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 11</p>
+<h1>Define a turn</h1><p class="lead">Open Phases and double-click a phase to edit its notes and code. The tabs follow the game schedule.</p></header>
+<p><b>Setup</b> stays first and occurs once before the first turn. Its name and timing are fixed. Add recurring phases in play order, for example Draw, Play, then Discard. Designer notes are reminders. Put rules in the start or end callback.</p><p>The phase receives its ID and active player. The editor shows the ID above the code. Renaming a phase keeps the ID. Deleting it removes its specific callbacks, including object overrides for that phase.</p>
+<h2>Three meanings of Setup</h2><table><tr><th>Where you are</th><th>What the code belongs to</th></tr><tr><td>Object &gt; General &gt; OnSetup</td><td>One instance preparing for play. A shared Bun deck could deal five cards to each Bun hand here.</td></tr><tr><td>Phases &gt; Setup &gt; OnPhaseStart</td><td>The Setup phase itself. Use it for a rule that should happen once for the whole phase.</td></tr><tr><td>Engine Scripts &gt; Game &gt; OnPhaseStart</td><td>The whole game responds to every phase, including Setup. Check the phase ID to limit a rule to Setup.</td></tr></table><p>These are separate hooks. Putting the same deal in several places risks dealing twice. See <a href="#events">callback order</a>. Stages within phases are planned.</p>
+</section>
+
+<section id="events" data-topic="Callback order" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 12</p>
+<h1>Which code runs first?</h1><p class="lead">Architect saves the handlers today. The order below describes how the Engine is intended to call them.</p></header>
+<h2>At the start or end of a phase</h2><ol class="steps"><li><b>Global handler.</b> Runs for every phase. Edit it under Engine Scripts &gt; Game.</li><li><b>Phase handler.</b> Runs only for this phase. Edit it under Phases.</li><li><b>Object handlers.</b> Run in the order set under Edit &gt; Event Order. Each object uses its override for this phase if present. Otherwise it uses General.</li></ol>
+<div class="callout"><strong>Example: Draw begins</strong><p>The global rule logs the phase change. Draw's own rule updates the draw allowance. A discard pile refills the deck before the deck checks whether it is empty. Put the discard ahead of the deck for this event.</p></div>
+<h2>Change just one order</h2><ol><li>Open <b>Edit &gt; Event Order</b>. Choose OnPhaseStart and Draw.</li><li>Drag the discard above the draw deck. Confirm, then save the layout.</li><li>To undo only this exception, choose the same event and phase and click <b>Reset to Default</b>.</li></ol><p>A phase uses the order for All phases unless overridden. An event uses Default unless overridden. Default starts with shared placements, then profile placements in layout order. A profile entry represents its instances in seat order. Resetting an order leaves scripts intact.</p>
+<p>At match creation, all initial objects should exist before OnCreate runs. OnSetup follows once per instance before turn one. Creating an object mid-game should trigger OnCreate without repeating setup.</p>
+</section>
+
+<section id="objects" data-topic="Object scripts" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 13</p>
+<h1>Write a rule for one object</h1><p class="lead">Double-click an unlocked placement on the canvas or right-click it and choose Edit Code. Select a callback on the left.</p></header>
+<p>An asterisk beside an event means it contains code. The signature shows the arguments available to the body. Hover over the signature or description for phase scope and order. Enter the body directly. The editor supplies the event name.</p>
+<p>For an object's General OnPhaseStart, the arguments are the object, the phase ID and the active player. This example exits early outside Setup. Use the ID displayed in your phase editor.</p><pre><code>if nPhaseID ~= PhaseID.ID1 then
+    return
+end
+-- Put this object's Setup reaction here.</code></pre>
+<p>General covers OnCreate, OnSetup, turn and phase boundaries, plus actions for this object. A deck can react to drawing, searching and shuffling. Piles can react to placement, removal, becoming empty or full. A die has roll events.</p><p>In the planned Engine, a Before handler may return false to reject an action. An On handler reacts after the action. For a standing restriction like Vehicles only, prefer an <a href="#discard">acceptance recipe</a>.</p>
+<p>Use nPhaseID in General to limit a reaction to one phase. A phase tab only appears for older object code saved there. Clear both handlers and save to retire that tab when you reopen the editor. The phase's own code is independent. Switching tabs keeps drafts in memory. See <a href="#save">what Save writes</a>.</p>
+</section>
+
+<section id="scripts" data-topic="Engine Scripts and API" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 14</p>
+<h1>Find a script or API method</h1><p class="lead">Click Engine Scripts on the toolbar to open the Engine Script Editor. Use it for rules the whole game shares.</p></header>
+<p>Choose a group across the top, then a file. <b>Definitions</b> holds constants, shared values and functions. <b>Engine</b> handles startup and shutdown. <b>Game</b> covers match results, turns and phases. <b>Players</b> covers individual players joining, disconnecting or winning. <b>Session</b> covers pause, resume, save and load. Hover over a file tab for its purpose.</p>
+<p>You can edit the contents of these files. Their names and order are fixed. When Architect opens, it creates any missing built-in file empty. It cannot recover deleted code.</p>
+<h2>Add a custom file</h2><p>Choose <b>Custom Scripts &gt; Add File</b>, enter a name and write your Lua code. Save or Ctrl+S writes your drafts. With two or more files, choose <b>Load Order</b>, select a file, move it up or down and click OK. Adding, renaming, deleting and confirming an order change take effect immediately.</p>
+<p>Files live under <code>Scripts/Engine</code> in the game folder. If you used the old Source Editor, your files remain under <code>Scripts/Architect</code>. Copy the code you want into new custom files. For one deck's events use <a href="#objects">Edit Code</a> on the deck.</p>
+<h2>Look up a method</h2><p>Open <b>Reference</b> and search for Time. In the code editor type <code>CFE.Time.</code> to see the clock methods. Autocomplete matches the beginning of a name, so typing <code>Time</code> alone misses the namespace. Check Options if suggestions are off.</p>
+<p>Read the parameters and return values before using a method. A method marked <b>Gameplay stub</b> describes a planned operation. Calling it raises an error. The presence of an entry in Reference does not mean gameplay is implemented.</p><p>Architect uses its own gameplay suggestions, including documented game Config and Env names. Close Architect to edit those in Studio, save, then reopen Architect.</p>
+<div class="callout warm"><strong>Planned playback</strong><p>The Engine will load built-ins first, then custom files in your chosen order, then call OnStartup. Architect checks syntax without running the game. See <a href="#events">phase event order</a>.</p></div>
+</section>
+
+<section id="clock" data-topic="Time and Calendar" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 15</p>
+<h1>Set the pace of the game</h1><p class="lead">Open the clock after the Hand tool. The clock belongs to the entire game. Its sample runs even when the game clock is disabled.</p></header>
+<h2>Clock and Calendar</h2><p>Enable clock controls ticking. Show during play controls visibility. Choose Automatic, Manual or Turn-based, set the starting date and time and choose how much game time passes per real second. Select which pauses apply to menus, suspension, animations and player decisions.</p>
+<p>Gregorian uses the familiar calendar. In Custom, set the number of seconds per minute, minutes per hour, hours per day and days per week. Enter names separated by commas. Set fixed weeks per month to zero to use individual month lengths. For variable months, choose a leap interval and the month receiving the extra day.</p>
+<h2>Display</h2><p>Choose a position for each unit or hide it. Taking an occupied position swaps the two units. For 1700, use numerical hours, put Hour first and Minute second, hide the rest, enable leading zeros and clear the separator.</p><p>Split day uses equal halves, so the day needs an even number of hours. Edit AM and PM or turn them off. Year labels have their own BC and AD switch. The sample goes from 1 BC to 1 AD. Choose a font from the game's Fonts folder, a size and a color such as <code>#243447</code>.</p>
+<h2>Events and Event Order</h2><p>OnTick is one tick of the clock. OnSecond marks a game second. At five game seconds per tick, Every event means one OnTick and five OnSecond calls. Crossing a minute also triggers OnMinute. Hidden units still count.</p><p>Set how jumps handle repeated events. Order simultaneous intervals from Second through Millennium or change their order and reset it later. The Events tab also covers start, pause, resume, reset, speed, direct time changes, advances, alarms and timer expiration.</p><p>The sample never calls scripts. Runtime ticking, timers, alarms and multiplayer synchronization are planned Engine features.</p>
+</section>
+
+<section id="save" data-topic="Saving and troubleshooting" hidden>
+<header class="hero"><p class="eyebrow">Architect Guide / 16</p>
+<h1>Know what you saved</h1><p class="lead">Use File &gt; Save Layout or Ctrl+S for the game layout. The Engine Script Editor saves its Lua files separately.</p></header>
+<table><tr><th>Where you edited</th><th>How to keep it</th></tr><tr><td>Canvas, profiles, recipes, Event Order</td><td>Apply or confirm the dialog, then Save Layout. The game root's Architect.lua holds the layout across profiles.</td></tr><tr><td>Object, phase or clock editor</td><td>Save or Ctrl+S checks Lua syntax and writes the whole pending layout. Switching tabs keeps drafts in memory. Close offers a choice for unsaved edits.</td></tr><tr><td>Engine Script Editor</td><td>Save the script files here. Save Layout is separate.</td></tr><tr><td>Table View or previews</td><td>Counts, focus, rolls and zoom are temporary.</td></tr></table>
+<h2>When something looks wrong</h2><ul><li><b>A placement will not move.</b> Turn off Roll Dice. Check Pin and Lock in the tree. Hold Shift while dragging to bypass edge alignment and grid snapping. The object still has to fit.</li><li><b>Cards are missing.</b> Save the set in Studio and reopen Architect. Check the filter, exact names and any renamed or duplicate cards.</li><li><b>A pile accepts too much.</b> An empty source list permits any source. Check the acceptance assignment and Place into permission as well.</li><li><b>An event did not run.</b> The editors check syntax. Layout previews do not execute gameplay handlers.</li><li><b>The file changed outside Architect.</b> Save checks for a conflict. Keep a copy of your pending code before closing and reopening to read external edits.</li></ul>
+</section>
+<section id="search-view" hidden><p class="eyebrow">Architect Guide</p><h1>Search results</h1>
+<p id="status" role="status" aria-live="polite"></p><div id="results"></div></section>
+<footer aria-label="Topic navigation"><a id="previous" href="#start">Previous</a><a id="next" href="#profiles">Next</a></footer>
+</main>
+</div>
+</body>
+</html>

@@ -1,5 +1,6 @@
 return {
     Version = 1,
+    Clock = {},
     Grid = {
         { Visible = 1, Snap = 0, Spacing = 40, ZoomRate = 25 },
     },

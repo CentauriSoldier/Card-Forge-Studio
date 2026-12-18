@@ -7,27 +7,49 @@ local Layout = require("Architect.Layout");
 local Canvas = require("Windows.Architect.Canvas");
 local Preview = require("Windows.Architect.DeckPreview");
 local WindowState = require("Windows.WindowState");
+local TableLayout = require("Architect.TableLayout");
+local TableView = require("Windows.Architect.TableView");
 local Play = {};
 
 --[[!
 @fqxn CFS.Windows.Architect.Play.configure
-@desc Collects legal counts and binds the player preview to a single seat before any cards are drawn.
+@desc Share player counts between the table map and preview setup.
+@param any dParent Architect frame.
+@param table tLayout Active layout.
+@param boolean bGlobal Allow all seats in a global preview.
+@param boolean bMap Show the standalone map instead of starting a preview.
+@ret table tSeats Selected layouts when starting a preview.
+@ret table tNames Seat labels.
+@ret number nViewer Selected player or zero for all seats.
 !]]
-local function configure(dParent, tLayout, bGlobal)
-    local d = wx.wxDialog(dParent, wx.wxID_ANY, bGlobal and "Global preview" or "Player preview",
-        wx.wxDefaultPosition, wx.wxSize(480, 420), wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER);
-    d:SetMinSize(wx.wxSize(400, 330));
+local function configure(dParent, tLayout, bGlobal, bMap)
+    local sTitle = bMap and "Table View" or bGlobal and "Global preview" or "Player preview";
+    local d = wx.wxDialog(dParent, wx.wxID_ANY, sTitle, wx.wxDefaultPosition,
+        bMap and wx.wxSize(1120, 720) or wx.wxSize(480, 420), wx.wxDEFAULT_DIALOG_STYLE + wx.wxRESIZE_BORDER);
+    d:SetMinSize(bMap and wx.wxSize(940, 500) or wx.wxSize(400, 330));
+    local oMain = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    local oRight = bMap and wx.wxBoxSizer(wx.wxVERTICAL);
+    local tMap = bMap and TableView.create(d, oRight);
+    local tShared = bMap and tLayout.selectProfile(0);
+    local tLimits = {};
+    local nLow,nHigh = tLayout.limits();
+    local bAdjust = false;
     local oBody = wx.wxBoxSizer(wx.wxVERTICAL);
     oBody:Add(wx.wxStaticText(d, wx.wxID_ANY, "Players per profile"), 0, wx.wxALL, 12);
     local dList = wx.wxScrolledWindow(d, wx.wxID_ANY);
     dList:SetScrollRate(0, 16);
     local oRows = wx.wxBoxSizer(wx.wxVERTICAL);
     local tCounts, tSeats, tNames = {}, {}, {};
-    local nFree = 99 - tLayout.limits();
+    local nFree = 99;
+    for i in ipairs(tLayout.profileNames()) do
+        local nMin,nMax = tLayout.selectProfile(i).profile.limits();
+        tLimits[i] = {nMin,nMax};
+        nFree = nFree-nMin;
+    end
     for i, sName in ipairs(tLayout.profileNames()) do
         local nMin, nMax = tLayout.selectProfile(i).profile.limits();
         local nValue = nMin;
-        if (nMin == 0 and nFree > 0) then nValue, nFree = 1, nFree-1; end
+        if (nMin == 0 and nMax > 0 and nFree > 0) then nValue, nFree = 1, nFree-1; end
         local oRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
         local oLabel = wx.wxStaticText(dList, wx.wxID_ANY, sName.." ("..nMin.." - "..nMax..")");
         oLabel:SetMinSize(wx.wxSize(1,-1));
@@ -43,24 +65,36 @@ local function configure(dParent, tLayout, bGlobal)
     end
     dList:SetSizer(oRows);
     oBody:Add(dList, 1, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 12);
+    local oSlider = wx.wxSlider(d, wx.wxID_ANY, nLow, nLow, math.max(nLow+1,nHigh));
+    oSlider:SetToolTip("Change the total player count. Adjust individual profiles above to choose the mix.");
+    oSlider:Enable(nLow ~= nHigh);
+    oBody:Add(oSlider,0,wx.wxEXPAND + wx.wxALL,12);
     local oTotal = wx.wxStaticText(d, wx.wxID_ANY, "");
     oBody:Add(oTotal, 0, wx.wxALL, 12);
     local oSeat = wx.wxChoice(d, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, {});
-    oSeat:SetName("Play as");
+    if (bMap) then oBody:Add(wx.wxStaticText(d, wx.wxID_ANY, "Home seat"), 0, wx.wxLEFT + wx.wxBOTTOM, 12); end
+    oSeat:SetName(bMap and "Home seat" or "Play as");
     oSeat:Show(not bGlobal);
     oBody:Add(oSeat, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT, 12);
     local oButtons = wx.wxBoxSizer(wx.wxHORIZONTAL);
-    local oOK = wx.wxButton(d, wx.wxID_OK, "Start preview");
-    oButtons:Add(oOK, 0, wx.wxRIGHT, 8);
-    oButtons:Add(wx.wxButton(d, wx.wxID_CANCEL, "Cancel"), 0);
+    local oOK;
+    if (not bMap) then
+        oOK = wx.wxButton(d, wx.wxID_OK, "Start preview");
+        oButtons:Add(oOK, 0, wx.wxRIGHT, 8);
+    end
+    oButtons:Add(wx.wxButton(d, wx.wxID_CANCEL, bMap and "Close" or "Cancel"), 0);
     oBody:Add(oButtons, 0, wx.wxALL + wx.wxALIGN_RIGHT, 12);
-    d:SetSizer(oBody);
+    dList:SetMinSize(wx.wxSize(265,120));
+    oMain:Add(oBody,bMap and 0 or 1,wx.wxEXPAND);
+    if (bMap) then oMain:Add(oRight,1,wx.wxEXPAND + wx.wxALL,12); end
+    d:SetSizer(oMain);
 
     --[[!
     @fqxn CFS.Windows.Architect.Play.update
     @desc Rebuilds the seat list in profile order and enforces the overall player limit.
     !]]
     local function update()
+        if (bAdjust) then return; end
         local nSelected = math.max(0, oSeat:GetSelection());
         oSeat:Clear();
         tSeats, tNames = {}, {};
@@ -76,10 +110,24 @@ local function configure(dParent, tLayout, bGlobal)
         end
         if (#tSeats > 0) then oSeat:SetSelection(math.min(nSelected, #tSeats-1)); end
         local bValid = nTotal >= 1 and nTotal <= 99;
-        oOK:Enable(bValid);
-        oTotal:SetLabel(not bValid and "Choose 1 to 99 players." or
-            (bGlobal and "All seats and individual views" or "Play as one player for this preview"));
+        if (oOK) then oOK:Enable(bValid); end
+        oSlider:SetValue(math.max(nLow,math.min(nHigh,nTotal)));
+        oTotal:SetLabel(bValid and ("Players: "..nTotal.."   (allowed: "..nLow.." - "..nHigh..")")
+            or "Choose 1 to 99 players.");
+        if (tMap) then tMap.update(bValid and tSeats or {}, tShared, oSeat:GetSelection()+1); end
     end
+    oSlider:Connect(wx.wxEVT_COMMAND_SLIDER_UPDATED,function()
+        local tValues = {};
+        for i,o in ipairs(tCounts) do tValues[i] = o:GetValue(); end
+        local tNew = TableLayout.distribute(tValues,tLimits,oSlider:GetValue());
+        bAdjust = true;
+        for i,n in ipairs(tNew) do tCounts[i]:SetValue(n); end
+        bAdjust = false;
+        update();
+    end);
+    oSeat:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,function()
+        if (tMap and oSeat:GetSelection() >= 0) then tMap.update(tSeats,tShared,oSeat:GetSelection()+1); end
+    end);
     for _, oCount in ipairs(tCounts) do
         oCount:Connect(wx.wxEVT_COMMAND_SPINCTRL_UPDATED, update);
         oCount:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED, update);
@@ -87,11 +135,23 @@ local function configure(dParent, tLayout, bGlobal)
     update();
     d:CentreOnParent();
     local nResult = WindowState.showModal(d);
+    if (bMap) then d:Destroy(); return; end
     update();
     local nViewer = bGlobal and 0 or oSeat:GetSelection()+1;
     local bStart = nResult == wx.wxID_OK and oOK:IsEnabled() and (bGlobal or nViewer > 0);
     d:Destroy();
     if (bStart) then return tSeats, tNames, nViewer; end
+end
+
+--[[!
+@fqxn CFS.Windows.Architect.Play.tableView
+@desc Inspect the seating plan without starting a preview or loading card art.
+@param any dParent Architect frame.
+@param table tLayout Current layout.
+@ret void none No return value.
+!]]
+function Play.tableView(dParent, tLayout)
+    configure(dParent, tLayout, false, true);
 end
 
 --[[!

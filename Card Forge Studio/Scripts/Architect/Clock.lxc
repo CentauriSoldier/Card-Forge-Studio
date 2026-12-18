@@ -1,0 +1,218 @@
+--[[!
+@fqxn CFS.Architect.Clock
+@desc Game-wide time settings. Preview arithmetic never runs gameplay callbacks.
+!]]
+namespace CFS.Architect {
+    class Clock {
+        private Defaults = null;
+        private Data = null;
+        private Units = {"Second","Minute","Hour","Day","Week","Month","Year","Century","Millennium"};
+
+        --[[!
+        @fqxn CFS.Architect.Clock.Clock
+        @desc Initialize one clock shared across all layout areas.
+        @param table tRows Optional stored settings.
+        !]]
+        public Clock(tRows) {
+            local t = {
+                Enabled=0, Visible=1, Mode="Automatic", Rate=1, Unit="Second", Jump="Every event",
+                Menu=1, Suspend=1, Animation=0, Decision=0, Calendar="Gregorian",
+                Year=1, Month=1, Day=1, Hour=0, Minute=0, Second=0,
+                Seconds=60, Minutes=60, Hours=24, Days=7, Years=100, Centuries=10,
+                Weeks=0, Leap=0, LeapMonth=2,
+                Lengths="31,28,31,30,31,30,31,31,30,31,30,31",
+                Months="January,February,March,April,May,June,July,August,September,October,November,December",
+                Weekdays="Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday",
+                Order=table.concat(this.Units,","), Separator=":", Font="", Size=22, Color="#243447",
+                Pad=1, HideZero=0, ShowPeriod=1, ShowEra=0, Before=0, BC="BC", AD="AD", AM="AM", PM="PM", Twelve=0, Names=0,
+            };
+            for i, sUnit in ipairs(this.Units) do
+                t["Label"..sUnit] = "";
+                t["Position"..sUnit] = i <= 3 and 4-i or 0;
+            end
+            this.Defaults = clone(t);
+            for _, tRow in ipairs(tRows or {}) do
+                assert(type(t[tRow.Key]) == type(tRow.Value), "Invalid clock setting.");
+                t[tRow.Key] = tRow.Value;
+            end
+            this.apply(t);
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Clock.draft
+        @desc Copy the clock without sharing pending edits.
+        @ret table tDraft Clock settings.
+        !]]
+        public draft() { return clone(this.Data); }
+
+        --[[!
+        @fqxn CFS.Architect.Clock.units
+        @desc List interval keys in default dispatch order.
+        @ret table tNames Interval keys.
+        !]]
+        public units() { return clone(this.Units); }
+
+        --[[!
+        @fqxn CFS.Architect.Clock.callbacks
+        @desc List the events available in the clock editor.
+        @ret table tNames Event keys.
+        !]]
+        public callbacks() {
+            local tNames = {"OnTick"};
+            for _, sUnit in ipairs(this.Units) do tNames[#tNames+1] = "On"..sUnit; end
+            for _, sName in ipairs({"OnStart","OnPause","OnResume","OnReset","OnSpeedChanged",
+                "OnTimeSet","OnAdvance","OnAlarm","OnTimerExpired"}) do
+                tNames[#tNames+1] = sName;
+            end
+            return tNames;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Clock.encode
+        @desc Store settings in stable key order alongside the shared event codec's output.
+        @param table tHandlers Optional encoded handlers.
+        @ret table tClock Layout records.
+        !]]
+        public encode(tHandlers) {
+            local tRows = {};
+            for sKey, vValue in pairs(this.Data) do
+                if (this.Defaults[sKey] ~= vValue) then tRows[#tRows+1] = {Key=sKey, Value=vValue}; end
+            end
+            if (#tRows == 0 and not tHandlers) then return {}; end
+            table.sort(tRows, function(tLeft,tRight) return tLeft.Key < tRight.Key; end);
+            return {{Settings=tRows, Handlers=tHandlers}};
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Clock.apply
+        @desc Validate the calendar and display before replacing the saved settings.
+        @param table tDraft Candidate clock values.
+        @ret void none No return value.
+        !]]
+        public apply(tDraft) {
+            this.preview(tDraft, 0);
+            this.Data = clone(tDraft);
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Clock.preview
+        @desc Format a detached sample at the selected rate. Years and months advance by calendar boundaries.
+        @param table t Draft settings.
+        @param number nTicks Whole preview ticks since the last edit.
+        @ret string sText Formatted sample.
+        !]]
+        public preview(t, nTicks) {
+            assert(t.Color:match("^#%x%x%x%x%x%x$"), "Enter a color such as #243447.");
+            assert(t.Font == "" or (not t.Font:find("[/\\:]") and t.Font:lower():match("%.[ot]tf$")),
+                "Choose a game font.");
+            assert(t.Size >= 6 and t.Size <= 36, "Invalid font size.");
+            local bCustom = t.Calendar == "Custom";
+            local nSeconds = bCustom and t.Seconds or 60;
+            local nMinutes = bCustom and t.Minutes or 60;
+            local nHours = bCustom and t.Hours or 24;
+            local nDays = bCustom and t.Days or 7;
+            local nYears = bCustom and t.Years or 100;
+            local nCenturies = bCustom and t.Centuries or 10;
+            for _, n in ipairs({nSeconds,nMinutes,nHours,nDays,nYears,nCenturies,t.Rate,t.Year,t.Day,t.Month}) do
+                assert(n >= 1, "Unit lengths, date and rate must be positive.");
+            end
+            assert(t.Second < nSeconds and t.Minute < nMinutes and t.Hour < nHours, "Start time exceeds the selected clock units.");
+            assert(t.Twelve == 0 or nHours%2 == 0, "Split time needs an even number of hours per day.");
+            local nHalf = nHours//2;
+            local tLengths, tMonths, tWeekdays = {}, {}, {};
+            local fList = function(sText)
+                local tValues = {};
+                for sValue in (sText..","):gmatch("(.-),") do
+                    tValues[#tValues+1] = sValue:match("^%s*(.-)%s*$");
+                end
+                return tValues;
+            end;
+            tMonths = fList(bCustom and t.Months or "January,February,March,April,May,June,July,August,September,October,November,December");
+            tWeekdays = fList(bCustom and t.Weekdays or "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday");
+            local tValues = fList(bCustom and t.Lengths or "31,28,31,30,31,30,31,31,30,31,30,31");
+            local nTotal = 0;
+            local bFixed = bCustom and t.Weeks > 0;
+            local nCount = bFixed and #tMonths or #tValues;
+            for i = 1, nCount do
+                local n = bFixed and t.Weeks*nDays or tonumber(tValues[i]);
+                assert(n and math.tointeger(n) and n >= 1 and n <= 1000000, "Enter positive whole days per month.");
+                tLengths[i], nTotal = math.tointeger(n), nTotal+math.tointeger(n);
+            end
+            assert(t.Month <= nCount, "Starting month does not exist.");
+            assert(not bCustom or t.Leap == 0 or (not bFixed and t.LeapMonth >= 1 and t.LeapMonth <= nCount),
+                "Leap days require a valid month and variable month lengths.");
+            local fLeapCount = function(n)
+                if (bCustom) then return t.Leap > 0 and n//t.Leap or 0; end
+                return n//4 - n//100 + n//400;
+            end;
+            local fLength = function(nYear,nMonth)
+                if (nMonth == (bCustom and t.LeapMonth or 2)) then
+                    return tLengths[nMonth]+fLeapCount(nYear)-fLeapCount(nYear-1);
+                end
+                return tLengths[nMonth];
+            end;
+            local y,m,d = t.Before == 1 and 1-t.Year or t.Year,t.Month,t.Day;
+            assert(d <= fLength(y,m), "Starting day does not exist in this month.");
+            local nStep = nTicks*t.Rate;
+            local sUnit = t.Unit;
+            local s = t.Second + (sUnit == "Second" and nStep or 0);
+            local n = t.Minute + s//nSeconds + (sUnit == "Minute" and nStep or 0);
+            local h = t.Hour + n//nMinutes + (sUnit == "Hour" and nStep or 0);
+            local nExtra = h//nHours + (sUnit == "Day" and nStep or sUnit == "Week" and nStep*nDays or 0);
+            if (sUnit == "Month") then m = m+nStep; y = y+(m-1)//nCount; m = (m-1)%nCount+1;
+            elseif (sUnit == "Year") then y = y+nStep;
+            elseif (sUnit == "Century") then y = y+nStep*nYears;
+            elseif (sUnit == "Millennium") then y = y+nStep*nYears*nCenturies; end
+            d = math.min(d,fLength(y,m));
+            assert(math.abs(y) < math.maxinteger//(nTotal+1)-nExtra-2, "Preview exceeds the calendar range.");
+            local nBefore = (y-1)*nTotal+fLeapCount(y-1);
+            local nOrdinal = d-1+nExtra;
+            for i = 1,m-1 do nOrdinal = nOrdinal+fLength(y,i); end
+            local nWeekday = (nBefore+nOrdinal)%nDays+1;
+            local nLow, nHigh = y, y+nExtra//nTotal+2;
+            while (nLow+1 < nHigh) do
+                local nMid = (nLow+nHigh)//2;
+                if ((nMid-1)*nTotal+fLeapCount(nMid-1) <= nBefore+nOrdinal) then nLow=nMid; else nHigh=nMid; end
+            end
+            y = nLow;
+            nOrdinal = nBefore+nOrdinal-((y-1)*nTotal+fLeapCount(y-1));
+            m,d = 1,nOrdinal+1;
+            while (d > fLength(y,m)) do d=d-fLength(y,m); m=m+1; end
+            h = h%nHours;
+            local sEra = y <= 0 and t.BC or t.AD;
+            if (y <= 0) then y = 1-y; end
+            local tClock = {Second=s%nSeconds,Minute=n%nMinutes,Hour=h,Day=d,Week=nOrdinal//nDays+1,
+                Month=m,Year=y,Century=(y-1)//nYears+1,Millennium=(y-1)//nYears//nCenturies+1};
+            local tText, tSeen, tOrder = {}, {}, fList(t.Order);
+            assert(#tOrder == #this.Units, "Include every interval in the event order.");
+            for _, sName in ipairs(tOrder) do
+                assert(tClock[sName] and not tSeen[sName], "Invalid or duplicate interval in event order.");
+                tSeen[sName] = true;
+            end
+            for _, sName in ipairs(this.Units) do
+                local i, v = t["Position"..sName], tClock[sName];
+                if (i > 0) then
+                    assert(not tText[i], "Choose distinct display positions.");
+                    local sValue = t.Pad == 1 and ("%02d"):format(v) or tostring(v);
+                    if (sName == "Hour" and t.Twelve == 1) then
+                        sValue = (t.Pad == 1 and "%02d" or "%d"):format((h-1)%nHalf+1);
+                    elseif (sName == "Month" and t.Names == 1) then sValue = tMonths[m] or sValue;
+                    elseif (sName == "Day" and t.Names == 1 and tWeekdays[nWeekday]) then
+                        sValue = tWeekdays[nWeekday].." "..sValue;
+                    end
+                    if (sName == "Year" and t.ShowEra == 1 and sEra ~= "") then sValue = sValue.." "..sEra; end
+                    tText[i] = (t.HideZero == 1 and v == 0 and not (sName == "Hour" and t.Twelve == 1))
+                        and "" or sValue..t["Label"..sName];
+                end
+            end
+            local tParts = {};
+            for i = 1,#this.Units do
+                if (tText[i] and tText[i] ~= "") then tParts[#tParts+1] = tText[i]; end
+            end
+            local sLabel = h < nHalf and t.AM or t.PM;
+            local sSuffix = t.ShowPeriod == 1 and t.Twelve == 1 and t.PositionHour > 0 and sLabel ~= "" and " "..sLabel or "";
+            return table.concat(tParts,t.Separator)..sSuffix;
+        }
+    }
+}
+

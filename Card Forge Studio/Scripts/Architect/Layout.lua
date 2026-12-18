@@ -509,6 +509,8 @@ end
 function Layout.open(pArchitect)
     local tData, fSave = Storage.open(pArchitect);
     local tPhases, oEvents = {};
+    local tClock = tData.Clock and tData.Clock[1];
+    local oClock = CFS.Architect.Clock(tClock and tClock.Settings);
 
     --[[!
     @fqxn CFS.Architect.Layout.phaseName
@@ -614,7 +616,9 @@ function Layout.open(pArchitect)
             local nLow, nHigh = tLayout.profile.limits();
             tProfiles[i] = {Name = tLayout.profile.getName(), Minimum = nLow, Maximum = nHigh, Objects = tLayout.encode(oEvents)};
         end
-        return Storage.encode({Version = 1, Events = oEvents.encode(tLayouts, tPhases), Table = tLayouts[0].encode(oEvents), Decks = tRecipes, Profiles = tProfiles,
+        local tClockRows = oClock.encode(oEvents.pack(oClock));
+        local tSavedClock = (tData.Clock or #tClockRows > 0) and tClockRows or nil;
+        return Storage.encode({Version = 1, Clock = tSavedClock, Events = oEvents.encode(tLayouts, tPhases), Table = tLayouts[0].encode(oEvents), Decks = tRecipes, Profiles = tProfiles,
             Grid = {{Visible = tGrid.visible and 1 or 0, Snap = tGrid.snap and 1 or 0,
                 Spacing = tGrid.spacing, ZoomRate = tGrid.zoomRate}}, Phases = tSchedule});
     end
@@ -797,6 +801,7 @@ function Layout.open(pArchitect)
         local tLayout = create(oProfile, tObjects, tDecks, tGrid, tLayouts);
         tLayout.phases, tLayout.phaseName, tLayout.removePhase = tPhases, phaseName, removePhase;
         tLayout.events = oEvents;
+        tLayout.clock = oClock;
         tLayout.setAcceptanceRecipe = setAcceptanceRecipe;
         tLayout.removeProfile, tLayout.removeRecipe = removeProfile, removeRecipe;
         tLayout.changed, tLayout.save, tLayout.fitRecipe = changed, save, fitAll;
@@ -814,6 +819,7 @@ function Layout.open(pArchitect)
     end
     assert(#tLayouts > 0 and limits() <= 99, "Invalid player profile limits.");
     oEvents = CFS.Architect.Events(tLayouts, tPhases, tData.Events);
+    if (tClock and tClock.Handlers) then oEvents.restore(oClock, tClock.Handlers); end
     for i, tPhase in ipairs(tData.Phases) do
         if (tPhase.Handlers) then oEvents.restore(tPhases[i], tPhase.Handlers); end
     end

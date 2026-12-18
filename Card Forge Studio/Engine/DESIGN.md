@@ -17,6 +17,7 @@ at the repository root, alongside README.md and LICENSE.
 
 - [Product boundaries and working conventions](#product-boundaries-and-working-conventions)
 - [Decisions and implementation status](#decisions-and-implementation-status)
+- [Game time and calendar](#game-time-and-calendar)
 - [From the Games list to a playable table](#from-the-games-list-to-a-playable-table)
 - [First complete game](#first-complete-game)
 - [Application structure and discovery](#application-structure-and-discovery)
@@ -168,6 +169,32 @@ turn phases, response windows and transactional multi-card behavior remain to be
 specified or implemented. CoG presentation flags alone are not permission-checked
 gameplay operations. Standalone/client/server/hosting export profiles are plans,
 not implemented export capabilities.
+
+## Game time and calendar
+
+Planned runtime contract. [Architect's Time and Calendar editor](../Scripts/Architect/DESIGN.md#time-and-calendar) defines the calendar, initial settings, display and event policies. Each session has its own `CFE.Time` singleton, shared by that session's gameplay scripts and Engine. Separate sessions have independent clocks.
+
+### Clock operations
+
+- Support start, pause, resume, reset, speed changes, interval queries, event registration, direct date and time assignment and explicit advancement. A hidden clock continues to run and dispatch callbacks. A disabled clock does not tick.
+- Use the game second as the base unit. Convert real elapsed time to game time at the configured rate, retaining partial ticks. Apply the selected calendar's rollover rules independently of the rate.
+- Automatic mode starts with play. Manual mode waits for a script to start ticking. Turn-based mode advances only on request. Apply configured pause triggers independently. Pausing stops automatic ticks while allowing explicit advances.
+- The built-in `CFE.Time.advance` accepts an amount and a configured unit. Scripts and scheduled turn, phase and stage advances use the same operation. A designer override may change the amount or unit, suppress the advance or call the default implementation directly without reentering the override. Engine owns rollover, dispatch and synchronization.
+- Reset restores the configured starting date and time. Direct assignment sets a new date and time. Neither replays crossed interval events.
+
+### Interval dispatch and timers
+
+By default an advance visits every crossed boundary in chronological order, just as normal ticking would. At each boundary, update all calendar fields before invoking any handlers. Callbacks for that instant see the same updated timestamp. Fire simultaneous changes from smallest interval to largest unless the designer has reordered them. Apply this to every unit regardless of its display settings. For time jumps, also support combining repeated callbacks or skipping crossed events.
+
+Run named countdowns, stopwatches and one-time or recurring alarms independently. Game-time timers follow the game clock, including its speed and pauses. Real-time timers measure elapsed real time during play independently of the game-time scale. Displaying a timer is optional.
+
+### Saving, readiness and multiplayer
+
+Persist the date and time, partial tick, rate, running or paused state and all pending timer and alarm state. No offline progression occurs. Hold time still while waiting for readiness.
+
+In single-player, wait for **Start**. In multiplayer, show ready and pending players and wait for everyone to confirm. Then release the readiness hold together, respecting the starting mode or restored pause state.
+
+The host or server owns time and fires gameplay callbacks once. Clients display synchronized time. Reconnecting clients receive current clock and timer state without replaying past gameplay events.
 
 ## From the Games list to a playable table
 
