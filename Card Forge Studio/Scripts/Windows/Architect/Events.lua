@@ -29,19 +29,24 @@ local tClockHints = {
 };
 local tCommon = {"OnCreate", "OnSetup", "OnPhaseStart", "OnPhaseEnd", "OnTurnStart", "OnTurnEnd"};
 local tArguments = {
-    OnCreate="oObject", OnSetup="oObject", OnPhaseStart="oObject, nPhaseID, oPlayer",
-    OnPhaseEnd="oObject, nPhaseID, oPlayer", OnTurnStart="oObject, oPlayer", OnTurnEnd="oObject, oPlayer",
-    Draw="oObject, oPlayer, tCards", Shuffle="oObject, oPlayer", Search="oObject, oPlayer, tCriteria",
-    Place="oObject, oPlayer, tCards, oSource", Remove="oObject, oPlayer, tCards, oDestination",
-    Empty="oObject", Full="oObject", Roll="oObject, oPlayer, nFace", Reveal="oObject, tPlayers",
-    Select="oObject, oPlayer, tCards", Discard="oObject, oPlayer, tCards",
+    OnCreate="this", OnSetup="this", OnPhaseStart="this, nPhaseID, oPlayer",
+    OnPhaseEnd="this, nPhaseID, oPlayer", OnTurnStart="this, oPlayer", OnTurnEnd="this, oPlayer",
+    Draw="this, oPlayer, tCards", Shuffle="this, oPlayer", Search="this, oPlayer, tCriteria",
+    Stack="this, oPlayer, oCard, oTarget",
+    Place="this, oPlayer, tCards, oSource", Remove="this, oPlayer, tCards, oDestination",
+    BeforePoolRoll="this, oPlayer, oRoll", OnRerollRequired="this, oRoll, tDice",
+    OnRollComplete="this, oRoll, tResult", OnRollCancelled="this, oRoll", OnReturnToPool="this, oDie",
+    Empty="this", Full="this", Roll="this, oPlayer, nFace", Reveal="this, tPlayers",
+    Select="this, oPlayer, tCards", Discard="this, oPlayer, tCards",
 };
 local tPile = {"BeforePlace","OnPlace","BeforeRemove","OnRemove","OnEmpty","OnFull"};
 local tExtra = {
+    PlayArea={"BeforeStack","OnStack"},
     Deck={"BeforeDraw","OnDraw","BeforeShuffle","OnShuffle","BeforeSearch","OnSearch"},
     Discard={"BeforeDiscard","OnDiscard","BeforeSearch","OnSearch"},
     Fan={"BeforeSelect","OnSelect","OnReveal"}, Hand={"BeforeSelect","OnSelect","OnReveal","OnDiscard"},
-    Die={"BeforeRoll","OnRoll"},
+    Die={"BeforeRoll","OnRoll","OnReturnToPool"},
+    DicePool={"BeforePoolRoll","OnRerollRequired","OnRollComplete","OnRollCancelled","OnReturnToPool"},
 };
 
 --[[!
@@ -96,7 +101,10 @@ local function editor(dParent, tLayout, oZone, nInitial, bClock)
     return dialog(dParent, sTitle, function(d, oBody)
         d:SetSize(wx.wxSize(1080,720));
         d:SetMinSize(wx.wxSize(880,520));
-        local tSource = Source.completion(tLayout.session.env);
+        local Rules = require("Architect.Rules");
+        local tRules = Rules.decode(tLayout.rules.saved);
+        local tCustom = {};
+        local tSource = Source.completion(tLayout.session.env, tRules);
         local tTabs, tDraft = {}, oZone and oEvents.handlers(oZone);
         local tClock = bClock and require("Windows.Architect.Clock").build(d, oBody, oZone);
         local dEditor = tClock and tClock.panel or d;
@@ -130,16 +138,22 @@ local function editor(dParent, tLayout, oZone, nInitial, bClock)
             local sKind = tLayout.dice[oZone] and "Die" or tLayout.kinds[oZone] or "Zone";
             local tNames = {};
             for _, sName in ipairs(tCommon) do tNames[#tNames+1] = sName; end
-            if (sKind ~= "Die" and sKind ~= "DMZ") then
+            if (sKind ~= "Die" and sKind ~= "DicePool" and sKind ~= "DMZ") then
                 for _, sName in ipairs(tPile) do tNames[#tNames+1] = sName; end
             end
             for _, sName in ipairs(tExtra[sKind] or {}) do tNames[#tNames+1] = sName; end
+            for _, tEvent in ipairs(tRules.Events) do
+                if (not Rules.fixed("Events", tEvent)) then
+                    tNames[#tNames+1] = tEvent.Name;
+                    tCustom[tEvent.Name] = tEvent;
+                end
+            end
             addTab("General", sKind.." events for this object", tNames);
         end
         for _, oPhase in ipairs(tLayout.phases) do
             local sID = tostring(oEvents.phaseID(oPhase));
             local sName = "PhaseID.ID"..sID;
-            local sTiming = oPhase.isSetup() and "Once before the first turn" or "Every turn";
+            local sTiming = oPhase.isSetup() and "Once before the first turn" or "In turns that include this phase";
             -- Keep old phase bodies accessible until their author clears them.
             local bSaved = oZone and not bClock and ((tDraft["OnPhaseStart:"..sID] or ""):find("%S")
                 or (tDraft["OnPhaseEnd:"..sID] or ""):find("%S"));
@@ -209,7 +223,12 @@ local function editor(dParent, tLayout, oZone, nInitial, bClock)
             end
             oList:SetSelection(nIndex-1);
             local sAction = sActive:gsub("^Before",""):gsub("^On","");
-            local sArgs = bClock and "tTime, tEvent" or oZone and (tArguments[sActive] or tArguments[sAction]) or "nPhaseID, oPlayer";
+            local sArgs = bClock and "this, tTime, tEvent" or oZone and (tArguments[sActive] or tArguments[sAction]) or "this, nPhaseID, oPlayer";
+            if (tCustom[sActive]) then
+                local tParams = Rules.signature(tCustom[sActive].Params);
+                table.insert(tParams, 1, "this");
+                sArgs = table.concat(tParams, ", ");
+            end
             local sSignature = sActive.."("..sArgs..")";
             if (bClock) then
                 sSignature = sSignature.."    tTime holds the game date and time. tEvent holds details of this clock event.";
@@ -221,15 +240,20 @@ local function editor(dParent, tLayout, oZone, nInitial, bClock)
                 tSource.items[i] = nil;
             end
             for sParam in sArgs:gmatch("[%w_]+") do
-                local sKind = ({o="object", n="number", t="table"})[sParam:sub(1,1)];
-                tSource.items[#tSource.items+1] = {name=sParam, kind=sKind};
-                tSource.docs[sParam] = {parameters={}, description="Parameter of "..sActive.."."};
+                local sKind = sParam=="this" and "object" or ({o="object", n="number", t="table"})[sParam:sub(1,1)];
+                tSource.items[#tSource.items+1] = {name=sParam, kind=sKind or "value"};
+                tSource.docs[sParam] = {parameters={}, description=sParam=="this" and "The live instance handling this event." or "Parameter of "..sActive.."."};
             end
             local sHelp;
             local sHint = sActive:find("^Before") and "Return false to prevent the action." or "Runs after the action.";
-            if (sActive == "OnSetup") then sHint = "Runs once before the first turn, after all objects are created.";
+            if (sActive == "BeforePoolRoll") then sHint = "Return false to decline this roll before any dice are thrown.";
+            elseif (sActive == "OnRerollRequired") then sHint = "Only the listed dice need another throw. Valid results stay in this roll.";
+            elseif (sActive == "OnRollComplete") then sHint = "Runs once with the final values and total, before temporary dice are released.";
+            elseif (sActive == "OnRollCancelled") then sHint = "The roll ended without a result. Completion will not fire.";
+            elseif (sActive == "OnReturnToPool") then sHint = "A die returned home manually or after its delay. Its result stays visible.";
+            elseif (sActive == "OnSetup") then sHint = "Runs once before the first turn, after all objects are created.";
             elseif (sActive == "OnCreate") then sHint = "Runs when this instance is created.";
-            elseif (sActive:find("^OnPhase")) then
+            elseif (sActive == "OnPhaseStart" or sActive == "OnPhaseEnd") then
                 local sOrder = "Planned order for "..sActive..":\n1. Engine Scripts > Game for every phase.\n"
                     .."2. The current phase's own handler.\n3. Each object in Edit > Event Order.\n\n";
                 if (not oZone) then
@@ -244,6 +268,14 @@ local function editor(dParent, tLayout, oZone, nInitial, bClock)
                     sHelp = sOrder.."Only this object uses this code. If a saved phase tab contains a matching "
                         ..sActive.." handler, that one runs instead.";
                 end
+            end
+            if (tCustom[sActive]) then
+                sHint = tCustom[sActive].Description;
+                sHelp = "This object responds to the custom event. Set its order in Edit > Event Order.";
+            end
+            if (oZone and tLayout.kinds[oZone] ~= "Discard" and not bClock) then
+                if (sActive == "OnEmpty") then sHint = "Fires once when the count falls to or below Minimum Cards. Set -1 to disable.";
+                elseif (sActive == "OnFull") then sHint = "Fires once when the count rises to or above Maximum Cards. Set -1 to disable."; end
             end
             if (bClock) then sHint = tClockHints[sActive]; end
             oHint:SetLabel(sHint);
@@ -457,6 +489,10 @@ function Events.order(dParent, tLayout)
     local tLabels, tEvents, tPhases = {}, {"Default"}, {"All phases"};
     for _, t in ipairs(tObjects) do tLabels[t.object] = t.label; end
     for _, sName in ipairs(tCommon) do tEvents[#tEvents+1] = sName; end
+    local Rules = require("Architect.Rules");
+    for _, tEvent in ipairs(Rules.decode(tLayout.rules.saved).Events) do
+        if (not Rules.fixed("Events", tEvent)) then tEvents[#tEvents+1] = tEvent.Name; end
+    end
     for i, oPhase in ipairs(tLayout.phases) do tPhases[i+1] = oPhase.getName(); end
     return dialog(dParent, "Event Order", function(d, oBody)
         local oRow = wx.wxBoxSizer(wx.wxHORIZONTAL);

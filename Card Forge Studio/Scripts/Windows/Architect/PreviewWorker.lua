@@ -2,12 +2,13 @@
 @fqxn CFS.Windows.Architect.PreviewWorker
 @desc Keeps one saved set loaded in a private Studio process for the lifetime of a builder selection.
 !]]
-local pRoot, sPlatform, pGame, sGame, sSet, pSession, sParent = ...;
+local pRoot, sPlatform, pGame, sGame, sSet, pSession, sParent, sCanvas = ...;
 package.path = pRoot.."/Scripts/?.lua;"..pRoot.."/Scripts/?/init.lua";
 package.cpath = pRoot.."/Bin/"..sPlatform..(sPlatform == "WIN" and "/?.dll" or "/?.so")..";";
 local wx = require("wx");
 local oLog = wx.wxLogNull();
 local nParent = assert(tonumber(sParent));
+local nSharedBack;
 
 --[[!
 @fqxn CFS.Windows.Architect.PreviewWorker.running
@@ -47,17 +48,7 @@ end
 @desc Initializes Studio against a temporary game so loading and processing cannot change the active editor session.
 !]]
 local function prepare()
-    assert(sGame:match("^[%x%-]+$") and sSet:match("^[%x%-]+$"));
-    local pPrivate = pSession.."/Games/"..sGame;
-    assert(wx.wxMkdir(pSession.."/Games"));
-    copyFolder(pGame,pPrivate,false);
-    for _,sFolder in ipairs({"Scripts","Symbols","Fonts","Images"}) do
-        if (wx.wxDirExists(pGame.."/"..sFolder)) then
-            copyFolder(pGame.."/"..sFolder,pPrivate.."/"..sFolder,true);
-        end
-    end
-    for _,sFolder in ipairs({"CSV Backup","Docs","CardSets"}) do assert(wx.wxMkdir(pPrivate.."/"..sFolder)); end
-    copyFolder(pGame.."/CardSets/"..sSet,pPrivate.."/CardSets/"..sSet,true);
+    local idle = sSet=="--idle";
     local tConstants = {
         APP_NAME="Card Forge Studio", APP_CFG="Card Forge Studio.cfg", APP_PATH=pRoot,
         APP_MAJOR_VERSION="v0.", APP_BUILD_VERSION=".alpha", _AppDataLocal=pSession,
@@ -81,6 +72,34 @@ local function prepare()
     end
     setmetatable(_G,{__index=readConstant,__newindex=writeGlobal});
     require("Globals");
+    if (idle) then
+        local path = pSession.."/bind";
+        while (not wx.wxFileExists(path)) do
+            assert(running());
+            wx.wxMilliSleep(15);
+        end
+        local file = assert(io.open(path,"rb"));
+        sSet,sCanvas = file:read("l","l");
+        nParent = assert(tonumber(file:read("l")));
+        nSharedBack = tonumber(file:read("l"));
+        file:close();
+        assert(running());
+    end
+    assert(sGame:match("^[%x%-]+$") and sSet:match("^[%x%-]+$"));
+    local pPrivate = pSession.."/Games/"..sGame;
+    if (not wx.wxDirExists(pSession.."/Games")) then assert(wx.wxMkdir(pSession.."/Games")); end
+    copyFolder(pGame,pPrivate,false);
+    for _,sFolder in ipairs({"Scripts","Symbols","Fonts","Images"}) do
+        if (wx.wxDirExists(pGame.."/"..sFolder)) then
+            copyFolder(pGame.."/"..sFolder,pPrivate.."/"..sFolder,true);
+        end
+    end
+    for _,sFolder in ipairs({"CSV Backup","Docs","CardSets"}) do assert(wx.wxMkdir(pPrivate.."/"..sFolder)); end
+    copyFolder(pGame.."/CardSets/"..sSet,pPrivate.."/CardSets/"..sSet,true);
+    if (sCanvas) then
+        assert(sCanvas:match("^#%x%x%x%x%x%x$"));
+        INIFile.SetValue(pPrivate.."/CardSets/"..sSet.."/Info.ini","SETTINGS","ForgeCanvasColor",sCanvas);
+    end
     CFS.Game.Refresh();
     local oGame = assert(CFS.Game.GetAll()[1]);
     CFS.Game.Activate(oGame);
@@ -96,20 +115,65 @@ local function run()
     local tData = prepare();
     local pRequest = pSession.."/request";
     local pImage = pSession.."/front.png";
+    local sFace = "front";
+    local profile,mask,crop;
+    if (sCanvas) then
+        local id = INIFile.GetValue(FS.CardSet.Info,"SETTINGS","PrintOverlayProfile");
+        if (id~="") then
+            profile = assert(require("Architect.Decks").format({profile=id}),"Unknown set cut.").profile;
+        end
+    end
+
+    -- Keep the trim mask in the worker. Crop away bleed before publishing the texture.
+    local function trim()
+        local image = wx.wxImage(pImage,wx.wxBITMAP_TYPE_PNG);
+        assert(image:IsOk());
+        local w,h = image:GetWidth(),image:GetHeight();
+        if (not crop) then
+            local axes = require("PrintOverlays").measure(profile);
+            local function extent(i,size,full)
+                local edges = axes[i][2];
+                return math.max(0,math.floor(edges[1]*size/full+.5)),
+                    math.min(size,math.floor(edges[2]*size/full+.5));
+            end
+            local x,right = extent(1,w,profile.Image.Width);
+            local y,bottom = extent(2,h,profile.Image.Height);
+            crop = wx.wxRect(x,y,right-x,bottom-y);
+        end
+        local opaque = not image:HasAlpha() or not image:GetAlpha():find("[^\255]");
+        if (mask and opaque) then
+            image:SetAlpha(mask);
+        else
+            require("Windows.Architect.DeckPreview").cut(image,profile);
+            if (opaque) then mask = image:GetAlpha(); end
+        end
+        local result = image:GetSubImage(crop);
+        image:delete();
+        local saved = result:SaveFile(pImage,wx.wxBITMAP_TYPE_PNG);
+        result:delete();
+        assert(saved);
+    end
     --[[!
     @fqxn CFS.Windows.Architect.PreviewWorker.draw
-    @desc Uses the active set's original front draw callback.
+    @desc Uses the active set's requested face callback. A row-only request still selects the front.
     !]]
     local function draw()
-        Forge.ExportPNG("front",pImage,100);
+        Forge.ExportPNG(sFace,pImage,100);
+        if (profile) then trim(); end
+    end
+    if (nSharedBack and running()) then
+        sFace = "back";
+        if (not pcall(tData.withRow,nSharedBack,draw)) then nSharedBack = nil; end
     end
     while (running()) do
         if (wx.wxFileExists(pRequest)) then
             local h = assert(io.open(pRequest,"rb"));
             local nRow = h:read("n");
+            sFace = h:read("a"):match("^%s*back%s*$") and "back" or "front";
             h:close();
             assert(wx.wxRemoveFile(pRequest));
-            local bOK = pcall(tData.withRow,nRow,draw);
+            local bOK = (sFace=="back" and nRow==nSharedBack) or pcall(tData.withRow,nRow,draw);
+            nSharedBack = nil;
             if (bOK) then
                 assert(wx.wxRenameFile(pImage,pSession.."/ready.png",false));
             else

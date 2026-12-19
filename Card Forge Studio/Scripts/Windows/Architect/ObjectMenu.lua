@@ -9,7 +9,7 @@ local ObjectMenu = {};
 @fqxn CFS.Windows.Architect.ObjectMenu.show
 @desc Presents actions for the selected placement. Dispatches after the popup closes.
 !]]
-function ObjectMenu.show(dOwner, tActions, bContainer, bDelete, oZone, bTree, bAccess)
+function ObjectMenu.show(dOwner, tActions, bContainer, bDelete, oZone, bTree)
     local oMenu = wx.wxMenu();
     local fSelected;
 
@@ -37,18 +37,21 @@ function ObjectMenu.show(dOwner, tActions, bContainer, bDelete, oZone, bTree, bA
     if (bTree or not oZone.isLocked()) then
         append(oZone.isLocked() and "Un&lock" or "&Lock", tActions.lock);
     end
-    if (bAccess) then
-        local bSpread = class.isa(oZone, CFS.Architect.Fan);
-        append(bSpread and "&Access, Targeting and Spread..." or "&Access and Targeting...", tActions.access);
-    end
     if (bContainer) then
         oMenu:AppendSeparator();
         append("Add &Zone", tActions.Zone);
         append("Add D&MZ", tActions.DMZ);
         append("Add &Deck", tActions.Deck);
-        append("Add D&iscard", tActions.Discard);
+        append("Add Card Spot", tActions.Discard);
+        append("Add Play Area", tActions.PlayArea);
         append("Add &Fan", tActions.Fan);
         append("Add &Hand", tActions.Hand);
+        append("Add Dice &Pool", tActions.DicePool);
+    elseif (class.isa(oZone, CFS.Architect.DicePool)) then
+        oMenu:AppendSeparator();
+        for _,nSides in ipairs({4,6,8,10,12,16,20,24,100}) do
+            append("Add D"..nSides, tActions["D"..nSides]);
+        end
     end
     oMenu:AppendSeparator();
     append("Delete &Object...", tActions.remove, bDelete);

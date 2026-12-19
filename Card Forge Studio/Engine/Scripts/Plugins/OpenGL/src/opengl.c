@@ -29,7 +29,19 @@ typedef struct Context {
     DWORD thread;
     GLuint vao, buffer;
     Resource *resources;
-    int width, height;
+    int width, height, requested, samples;
+    GLuint frame, color, depth;
+    PFNGLGENFRAMEBUFFERSPROC genFramebuffers;
+    PFNGLBINDFRAMEBUFFERPROC bindFramebuffer;
+    PFNGLDELETEFRAMEBUFFERSPROC deleteFramebuffers;
+    PFNGLGENRENDERBUFFERSPROC genRenderbuffers;
+    PFNGLBINDRENDERBUFFERPROC bindRenderbuffer;
+    PFNGLDELETERENDERBUFFERSPROC deleteRenderbuffers;
+    PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC renderbufferStorageMultisample;
+    PFNGLFRAMEBUFFERRENDERBUFFERPROC framebufferRenderbuffer;
+    PFNGLCHECKFRAMEBUFFERSTATUSPROC checkFramebufferStatus;
+    PFNGLBLITFRAMEBUFFERPROC blitFramebuffer;
+    PFNGLDRAWARRAYSINSTANCEDPROC drawArraysInstanced;
     PFNGLGENVERTEXARRAYSPROC genVertexArrays;
     PFNGLBINDVERTEXARRAYPROC bindVertexArray;
     PFNGLDELETEVERTEXARRAYSPROC deleteVertexArrays;
@@ -72,7 +84,8 @@ static Context *current(lua_State *L) {
     luaL_argcheck(L, c->rc != NULL, 1, "OpenGL context is closed");
     luaL_argcheck(L, c->thread == GetCurrentThreadId(), 1, "Use the creating thread");
     luaL_argcheck(L, IsWindow(c->window), 1, "Host window was destroyed before its context");
-    if (!wglMakeCurrent(c->dc, c->rc)) luaL_error(L, "Cannot make OpenGL context current");
+    if ((wglGetCurrentContext() != c->rc || wglGetCurrentDC() != c->dc) &&
+        !wglMakeCurrent(c->dc, c->rc)) luaL_error(L, "Cannot make OpenGL context current");
     return c;
 }
 static Resource *resource(lua_State *L, Context *c, int index, GLenum kind) {
@@ -93,9 +106,55 @@ static Resource *newResource(lua_State *L, Context *c, GLenum kind) {
     h->owner = c; h->resource = r;
     return r;
 }
+static void releaseTargets(Context *c) {
+    if (c->frame) c->deleteFramebuffers(1, &c->frame);
+    if (c->color) c->deleteRenderbuffers(1, &c->color);
+    if (c->depth) c->deleteRenderbuffers(1, &c->depth);
+    c->frame = c->color = c->depth = 0;
+    c->samples = 0;
+}
+
+static void target(Context *c, int w, int h, int requested) {
+    if (c->width != w || c->height != h || c->requested != requested) {
+        releaseTargets(c);
+        c->width = w; c->height = h; c->requested = requested;
+        GLint limit = 0, size = 0;
+        glGetIntegerv(GL_MAX_SAMPLES, &limit);
+        glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &size);
+        if (requested && limit >= requested && w <= size && h <= size) {
+            c->genFramebuffers(1, &c->frame);
+            c->bindFramebuffer(GL_FRAMEBUFFER, c->frame);
+            c->genRenderbuffers(1, &c->color);
+            c->bindRenderbuffer(GL_RENDERBUFFER, c->color);
+            c->renderbufferStorageMultisample(GL_RENDERBUFFER, requested, GL_RGBA8, w, h);
+            c->framebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, c->color);
+            c->genRenderbuffers(1, &c->depth);
+            c->bindRenderbuffer(GL_RENDERBUFFER, c->depth);
+            c->renderbufferStorageMultisample(GL_RENDERBUFFER, requested, GL_DEPTH_COMPONENT24, w, h);
+            c->framebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, c->depth);
+            c->bindRenderbuffer(GL_RENDERBUFFER, 0);
+            if (c->checkFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE && glGetError() == GL_NO_ERROR) {
+                c->samples = requested;
+            } else {
+                releaseTargets(c);
+                while (glGetError() != GL_NO_ERROR) {}
+            }
+        }
+    }
+    c->bindFramebuffer(GL_FRAMEBUFFER, c->frame);
+}
+
+static void resolve(Context *c) {
+    if (!c->frame) return;
+    c->bindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    c->blitFramebuffer(0, 0, c->width, c->height, 0, 0, c->width, c->height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    c->bindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
 static void closeContext(Context *c) {
     if (c->rc) {
         if (wglMakeCurrent(c->dc, c->rc)) {
+            releaseTargets(c);
             for (Resource *r = c->resources; r; r = r->next) {
                 if (r->id && r->kind == GL_TEXTURE_2D) glDeleteTextures(1, &r->id);
                 if (r->id && r->kind == GL_PROGRAM && c->deleteProgram) c->deleteProgram(r->id);
@@ -155,6 +214,7 @@ static int create(lua_State *L) {
     if (!modern) return failContext(L, c, "Driver refused an OpenGL 3.3 core context");
     wglMakeCurrent(NULL, NULL); wglDeleteContext(c->rc); c->rc = modern;
     if (!wglMakeCurrent(c->dc, c->rc)) return failContext(L, c, "Cannot activate OpenGL 3.3");
+    LOAD(drawArraysInstanced, PFNGLDRAWARRAYSINSTANCEDPROC, "glDrawArraysInstanced");
     LOAD(genVertexArrays, PFNGLGENVERTEXARRAYSPROC, "glGenVertexArrays");
     LOAD(bindVertexArray, PFNGLBINDVERTEXARRAYPROC, "glBindVertexArray");
     LOAD(deleteVertexArrays, PFNGLDELETEVERTEXARRAYSPROC, "glDeleteVertexArrays");
@@ -182,6 +242,16 @@ static int create(lua_State *L) {
     LOAD(uniform4fv, PFNGLUNIFORM4FVPROC, "glUniform4fv");
     LOAD(uniform1i, PFNGLUNIFORM1IPROC, "glUniform1i");
     LOAD(activeTexture, PFNGLACTIVETEXTUREPROC, "glActiveTexture");
+    LOAD(genFramebuffers, PFNGLGENFRAMEBUFFERSPROC, "glGenFramebuffers");
+    LOAD(bindFramebuffer, PFNGLBINDFRAMEBUFFERPROC, "glBindFramebuffer");
+    LOAD(deleteFramebuffers, PFNGLDELETEFRAMEBUFFERSPROC, "glDeleteFramebuffers");
+    LOAD(genRenderbuffers, PFNGLGENRENDERBUFFERSPROC, "glGenRenderbuffers");
+    LOAD(bindRenderbuffer, PFNGLBINDRENDERBUFFERPROC, "glBindRenderbuffer");
+    LOAD(deleteRenderbuffers, PFNGLDELETERENDERBUFFERSPROC, "glDeleteRenderbuffers");
+    LOAD(renderbufferStorageMultisample, PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC, "glRenderbufferStorageMultisample");
+    LOAD(framebufferRenderbuffer, PFNGLFRAMEBUFFERRENDERBUFFERPROC, "glFramebufferRenderbuffer");
+    LOAD(checkFramebufferStatus, PFNGLCHECKFRAMEBUFFERSTATUSPROC, "glCheckFramebufferStatus");
+    LOAD(blitFramebuffer, PFNGLBLITFRAMEBUFFERPROC, "glBlitFramebuffer");
     LOAD(generateMipmap, PFNGLGENERATEMIPMAPPROC, "glGenerateMipmap");
     const GLfloat vertices[] = {
         -.5f,-.5f,0, 0,0,  .5f,-.5f,0, 1,0,  .5f,.5f,0, 1,1,
@@ -201,7 +271,8 @@ static int create(lua_State *L) {
     return 1;
 }
 static int info(lua_State *L) {
-    current(L); lua_newtable(L);
+    Context *c = current(L); lua_newtable(L);
+    lua_pushinteger(L, c->samples); lua_setfield(L, -2, "Samples");
     const GLenum keys[] = {GL_VENDOR, GL_RENDERER, GL_VERSION, GL_SHADING_LANGUAGE_VERSION};
     const char *names[] = {"Vendor", "Renderer", "Version", "ShaderVersion"};
     for (int i = 0; i < 4; ++i) { lua_pushstring(L, (const char *)glGetString(keys[i])); lua_setfield(L, -2, names[i]); }
@@ -285,8 +356,18 @@ static float number(lua_State *L, int index) {
 }
 static int beginFrame(lua_State *L) {
     Context *c = current(L);
-    c->width = dimension(L, 2, 32768); c->height = dimension(L, 3, 32768);
+    int width = dimension(L, 2, 32768), height = dimension(L, 3, 32768);
+    lua_Integer samples = luaL_optinteger(L, 8, 0);
+    luaL_argcheck(L, samples == 0 || samples == 4, 8, "Expected 0 or 4 samples");
     float red = number(L, 4), green = number(L, 5), blue = number(L, 6);
+    if (!lua_isnoneornil(L, 7)) luaL_checktype(L, 7, LUA_TBOOLEAN);
+    if (lua_toboolean(L, 7)) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+    } else {
+        glDisable(GL_DEPTH_TEST);
+    }
+    target(c, width, height, (int)samples);
     glViewport(0, 0, c->width, c->height);
     glClearColor(red, green, blue, 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     return 0;
@@ -297,7 +378,7 @@ static void vector(lua_State *L, int index, GLfloat *values, int count) {
         lua_rawgeti(L, index, i + 1); values[i] = number(L, -1); lua_pop(L, 1);
     }
 }
-static int draw(lua_State *L) {
+static int drawQuads(lua_State *L, int instances) {
     Context *c = current(L);
     Resource *program = resource(L, c, 2, GL_PROGRAM), *texture = resource(L, c, 3, GL_TEXTURE_2D);
     GLfloat matrix[16], tint[4], effect[4] = {0};
@@ -309,11 +390,19 @@ static int draw(lua_State *L) {
     c->uniformMatrix4fv(c->getUniformLocation(program->id, "uTransform"), 1, GL_FALSE, matrix);
     c->uniform4fv(c->getUniformLocation(program->id, "uTint"), 1, tint);
     c->uniform4fv(c->getUniformLocation(program->id, "uEffect"), 1, effect);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    if (instances == 1) glDrawArrays(GL_TRIANGLES, 0, 6);
+    else c->drawArraysInstanced(GL_TRIANGLES, 0, 6, instances);
     return 0;
+}
+static int draw(lua_State *L) {
+    return drawQuads(L, 1);
+}
+static int drawBatch(lua_State *L) {
+    return drawQuads(L, dimension(L, 7, 1048576));
 }
 static int present(lua_State *L) {
     Context *c = current(L);
+    resolve(c);
     GLenum error = glGetError();
     if (error != GL_NO_ERROR) return luaL_error(L, "OpenGL frame error: %d", (int)error);
     if (!SwapBuffers(c->dc)) return luaL_error(L, "OpenGL buffer swap failed");
@@ -325,8 +414,10 @@ static int readPixels(lua_State *L) {
     luaL_argcheck(L, width <= c->width && height <= c->height, 2, "Readback exceeds the current frame");
     size_t size = (size_t)width * height * 4;
     luaL_Buffer buffer; char *pixels = luaL_buffinitsize(L, &buffer, size);
+    resolve(c);
     glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadBuffer(GL_BACK);
     glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    if (c->frame) c->bindFramebuffer(GL_FRAMEBUFFER, c->frame);
     if (glGetError() != GL_NO_ERROR) return luaL_error(L, "OpenGL readback failed");
     luaL_pushresultsize(&buffer, size); return 1;
 }
@@ -339,7 +430,7 @@ __declspec(dllexport) int luaopen_opengl(lua_State *L) {
     luaL_checkversion(L);
     const luaL_Reg methods[] = {
         {"info", info}, {"createProgram", createProgram}, {"createTexture", createTexture},
-        {"release", release}, {"beginFrame", beginFrame}, {"draw", draw}, {"present", present},
+        {"release", release}, {"beginFrame", beginFrame}, {"draw", draw}, {"drawBatch", drawBatch}, {"present", present},
         {"readPixels", readPixels}, {"close", closeRenderer}, {"__gc", collectContext}, {NULL, NULL}
     };
     luaL_newmetatable(L, CONTEXT); luaL_setfuncs(L, methods, 0);

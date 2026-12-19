@@ -8,6 +8,39 @@ namespace CFS.Architect
     {
         private final Sides = null;
         private Face = 1;
+        private final Links = null;
+        private Inherit = true;
+
+        public setName(sName)
+        {
+            type.assert.string(sName, "%S+");
+            this.Name = sName;
+        }
+
+        public getPool() { return this.Links.pool; }
+        public setPool(oPool)
+        {
+            assert(not this.isReserved(), "Die is rolling.");
+            assert(not oPool or class.isa(oPool, CFS.Architect.DicePool), "Expected a dice pool.");
+            this.Links.pool = oPool;
+        }
+        public inherits() { return this.Inherit; }
+        public setInherit(bEnabled)
+        {
+            assert(type(bEnabled) == "boolean", "Expected an inheritance switch.");
+            this.Inherit = bEnabled;
+        }
+        public isReserved() { return this.Links.roll ~= nil; }
+        public reserve(oRoll)
+        {
+            assert(not this.isReserved() and class.isa(oRoll, CFS.Architect.Roll), "Die unavailable.");
+            this.Links.roll = oRoll;
+        }
+        public release(oRoll)
+        {
+            assert(this.Links.roll == oRoll, "Wrong roll.");
+            this.Links.roll = nil;
+        }
         private Material = "Plain";
 
         --[[!
@@ -15,7 +48,11 @@ namespace CFS.Architect
         @desc Returns the surface finish independent of the body and marking colors.
         @ret string sMaterial Saved finish name.
         !]]
-        public getMaterial() { return this.Material; }
+        public getMaterial(bLocal)
+        {
+            if (not bLocal and this.Inherit and this.getPool()) then return this.Links.pool.getStyle().getMaterial(); end
+            return this.Material;
+        }
 
         --[[!
         @fqxn CFS.Architect.Die.setMaterial
@@ -37,8 +74,9 @@ namespace CFS.Architect
         @desc Copies the explicit number colors. Missing entries inherit the current Marks color.
         @ret table tColors Number to HTML color mapping.
         !]]
-        public getMarkOverrides()
+        public getMarkOverrides(bLocal)
         {
+            if (not bLocal and this.Inherit and this.getPool()) then return this.Links.pool.getStyle().getMarkOverrides(); end
             local tColors = {};
             for nValue, sColor in pairs(this.MarkOverrides) do
                 tColors[nValue] = sColor;
@@ -63,7 +101,11 @@ namespace CFS.Architect
         @fqxn CFS.Architect.Die.getColors
         @desc Returns the body and marking colors as HTML hex strings.
         !]]
-        public getColors() { return this.BodyColor, this.MarkColor; }
+        public getColors(bLocal)
+        {
+            if (not bLocal and this.Inherit and this.getPool()) then return this.Links.pool.getStyle().getColors(); end
+            return this.BodyColor, this.MarkColor;
+        }
 
         --[[!
         @fqxn CFS.Architect.Die.setColors
@@ -88,6 +130,7 @@ namespace CFS.Architect
         {
             base(sName or ("D"..tostring(nSides)), "Numbered tabletop die.");
             assert(type(nSides) == "number" and nSides >= 2 and nSides % 1 == 0, "Expected at least two whole sides.");
+            this.Links = {};
             this.Sides = nSides;
             this.MarkOverrides = {};
         }

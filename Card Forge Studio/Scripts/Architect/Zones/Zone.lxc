@@ -13,6 +13,58 @@ namespace CFS.Architect
         private Pinned = false;
         private Locked = false;
         private final Policy = null;
+        private final Presentation = null;
+        private final Surface = null;
+
+        public final getPresentation()
+        {
+            local t = {};
+            for k,v in pairs(this.Presentation) do t[k] = v; end
+            return t;
+        }
+
+        public final setPresentation(t)
+        {
+            local nextStyle = require("Architect.Rules").presentation(t);
+            for k in pairs(this.Presentation) do this.Presentation[k] = nil; end
+            for k,v in pairs(nextStyle) do this.Presentation[k] = v; end
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Zone.getSurface
+        @desc Copy optional surface overrides. Omitted properties use the placement kind's defaults.
+        !]]
+        public final getSurface()
+        {
+            local t = {};
+            for k,v in pairs(this.Surface) do t[k] = v; end
+            return t;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Zone.setSurface
+        @desc Replace overrides atomically. Heights use board units and roughness uses percent.
+            Texture identifies a bundled resource. Die finishes remain on the die.
+        !]]
+        public final setSurface(t)
+        {
+            local tNext = {};
+            for k,v in pairs(t) do
+                if (k=="Material" or k=="Texture") then
+                    assert(type(v)=="string" and v:find("%S") and not v:find("%c"),"Invalid surface name.");
+                elseif (k=="CardFinish") then
+                    assert(v=="Matte" or v=="Satin" or v=="Gloss","Invalid card finish.");
+                elseif (k=="Color") then
+                    assert(type(v)=="string" and v:match("^#%x%x%x%x%x%x$"),"Expected #RRGGBB.");
+                else
+                    local nLimit = ({GlossStrength=100,Roughness=100,Elevation=1000000,Thickness=1000000})[k];
+                    assert(nLimit and type(v)=="number" and v%1==0 and v>=0 and v<=nLimit,"Invalid surface property.");
+                end
+                tNext[k] = v;
+            end
+            for k in pairs(this.Surface) do this.Surface[k] = nil; end
+            for k,v in pairs(tNext) do this.Surface[k] = v; end
+        }
 
         --[[!
         @fqxn CFS.Architect.Zone.getAccess
@@ -77,6 +129,8 @@ namespace CFS.Architect
         {
             base(sName, sDescription);
             this.Policy = CFS.Architect.Access();
+            this.Surface = {};
+            this.Presentation = {};
             this.setBounds(nX, nY, nWidth, nHeight);
         }
 

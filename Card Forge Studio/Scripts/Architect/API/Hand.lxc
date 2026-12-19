@@ -13,6 +13,72 @@ namespace CFE {
         }
 
         --[[!
+        @fqxn CFE.Hand.getCount
+        @pulsarlua function CFE.Hand.getCount
+        @desc Current number of cards. Gameplay stub. Planned contract.
+        @param Hand oHand Hand to inspect.
+        @ret number nValue Current number of cards.
+        !]]
+        public getCount(oHand) {
+            error("CFE.Hand.getCount is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Hand.getMin
+        @pulsarlua function CFE.Hand.getMin
+        @desc Minimum Cards, or -1 when disabled. Gameplay stub. Planned contract.
+        @param Hand oHand Hand to inspect.
+        @ret number nValue Minimum Cards, or -1 when disabled.
+        !]]
+        public getMin(oHand) {
+            error("CFE.Hand.getMin is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Hand.getMax
+        @pulsarlua function CFE.Hand.getMax
+        @desc Maximum Cards, or -1 when disabled. Gameplay stub. Planned contract.
+        @param Hand oHand Hand to inspect.
+        @ret number nValue Maximum Cards, or -1 when disabled.
+        !]]
+        public getMax(oHand) {
+            error("CFE.Hand.getMax is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Hand.isEmpty
+        @pulsarlua function CFE.Hand.isEmpty
+        @desc True only at zero cards, regardless of Minimum Cards. Gameplay stub. Planned contract.
+        @param Hand oHand Hand to inspect.
+        @ret boolean bResult True only at zero cards, regardless of Minimum Cards.
+        !]]
+        public isEmpty(oHand) {
+            error("CFE.Hand.isEmpty is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Hand.isAtMin
+        @pulsarlua function CFE.Hand.isAtMin
+        @desc True at or below an enabled minimum. Gameplay stub. Planned contract.
+        @param Hand oHand Hand to inspect.
+        @ret boolean bResult True at or below an enabled minimum.
+        !]]
+        public isAtMin(oHand) {
+            error("CFE.Hand.isAtMin is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Hand.isFull
+        @pulsarlua function CFE.Hand.isFull
+        @desc True at or above an enabled maximum. Gameplay stub. Planned contract.
+        @param Hand oHand Hand to inspect.
+        @ret boolean bResult True at or above an enabled maximum.
+        !]]
+        public isFull(oHand) {
+            error("CFE.Hand.isFull is not implemented.", 2);
+        }
+
+        --[[!
         @fqxn CFE.Hand.create
         @pulsarlua function CFE.Hand.create
         @desc Create a hand for a player. Gameplay stub. Planned contract.

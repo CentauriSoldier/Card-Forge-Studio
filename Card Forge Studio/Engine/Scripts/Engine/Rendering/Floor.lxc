@@ -1,0 +1,27 @@
+--[[!
+@fqxn CardForgeEngine.Floor
+@desc A tiled floor below the board. Tile dimensions stay constant as seats change.
+!]]
+namespace CardForgeEngine
+{
+    final class Floor
+    {
+        private final Units = null;
+
+        public Floor(nUnitsPerMetre)
+        {
+            assert(type(nUnitsPerMetre)=="number" and nUnitsPerMetre>0,"Invalid floor scale.");
+            this.Units = nUnitsPerMetre;
+        }
+
+        public getGeometry(tPlan)
+        {
+            local k = this.Units;
+            local nPitch = .48*k;
+            local nSpan = math.max(tPlan.maxX-tPlan.minX,tPlan.maxY-tPlan.minY);
+            local nCount = math.ceil((nSpan*.55+1.8*k)/nPitch);
+            return {Y=-.76*k,Pitch=nPitch,Gap=.005*k,Bevel=.003*k,Thickness=.012*k,
+                Count=nCount,Extent=nCount*nPitch};
+        }
+    }
+}

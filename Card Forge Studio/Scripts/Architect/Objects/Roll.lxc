@@ -1,0 +1,90 @@
+--[[!
+@fqxn CFS.Architect.Roll
+@desc One local roll. Only copied numbers and names survive release of its dice.
+!]]
+namespace CFS.Architect
+{
+    class Roll
+    {
+        private Entries = null;
+        private Modifier = 0;
+        private Closed = false;
+        private Delivering = false;
+
+        public Roll(nModifier)
+        {
+            this.Entries = {};
+            this.setModifier(nModifier or 0);
+        }
+
+        public setModifier(nModifier)
+        {
+            assert(not this.Closed and type(nModifier) == "number" and nModifier % 1 == 0, "Expected a whole modifier.");
+            this.Modifier = nModifier;
+        }
+
+        public add(oDie, bTemporary)
+        {
+            assert(not this.Closed, "Roll closed.");
+            oDie.reserve(this);
+            table.insert(this.Entries, {die=oDie, temporary=bTemporary == true, keep=true, adjustment=0});
+        }
+
+        public settle(nIndex, nFace)
+        {
+            local t = assert(this.Entries[nIndex], "Invalid die.");
+            if (nFace) then t.die.recordLanding(nFace); end
+            t.face = nFace;
+        }
+
+        public adjust(nIndex, nAmount)
+        {
+            local t = assert(this.Entries[nIndex], "Invalid die.");
+            assert(type(nAmount) == "number" and nAmount % 1 == 0, "Expected a whole adjustment.");
+            t.adjustment = nAmount;
+        }
+
+        public keep(nIndex, bKeep)
+        {
+            local t = assert(this.Entries[nIndex], "Invalid die.");
+            assert(type(bKeep) == "boolean", "Expected a keep switch.");
+            t.keep = bKeep;
+        }
+
+        public pending()
+        {
+            local tMissing = {};
+            for i,t in ipairs(this.Entries) do
+                if (not t.face) then table.insert(tMissing, i); end
+            end
+            return tMissing;
+        }
+
+        public cancel()
+        {
+            if (this.Closed or this.Delivering) then return; end
+            this.Closed = true;
+            for _,t in ipairs(this.Entries) do
+                t.die.release(this);
+                if (t.temporary) then t.die.setPool(nil); end
+            end
+            this.Entries = {};
+        }
+
+        public complete(fDeliver)
+        {
+            assert(not this.Closed and not this.Delivering and #this.Entries > 0 and #this.pending() == 0, "Roll is incomplete or closed.");
+            local tResult = {values={}, modifier=this.Modifier, total=this.Modifier};
+            for i,t in ipairs(this.Entries) do
+                tResult.values[i] = {name=t.die.getName(), sides=t.die.getSides(), face=t.face, keep=t.keep, adjustment=t.adjustment};
+                if (t.keep) then tResult.total = tResult.total + t.face + t.adjustment; end
+            end
+            this.Delivering = true;
+            local bOK, sError = pcall(fDeliver, tResult);
+            this.Delivering = false;
+            this.cancel();
+            if (not bOK) then error(sError); end
+            return tResult;
+        }
+    }
+}

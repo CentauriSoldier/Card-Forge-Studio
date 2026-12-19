@@ -13,6 +13,72 @@ namespace CFE {
         }
 
         --[[!
+        @fqxn CFE.Fan.getCount
+        @pulsarlua function CFE.Fan.getCount
+        @desc Current number of cards. Gameplay stub. Planned contract.
+        @param Fan oFan Fan to inspect.
+        @ret number nValue Current number of cards.
+        !]]
+        public getCount(oFan) {
+            error("CFE.Fan.getCount is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Fan.getMin
+        @pulsarlua function CFE.Fan.getMin
+        @desc Minimum Cards, or -1 when disabled. Gameplay stub. Planned contract.
+        @param Fan oFan Fan to inspect.
+        @ret number nValue Minimum Cards, or -1 when disabled.
+        !]]
+        public getMin(oFan) {
+            error("CFE.Fan.getMin is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Fan.getMax
+        @pulsarlua function CFE.Fan.getMax
+        @desc Maximum Cards, or -1 when disabled. Gameplay stub. Planned contract.
+        @param Fan oFan Fan to inspect.
+        @ret number nValue Maximum Cards, or -1 when disabled.
+        !]]
+        public getMax(oFan) {
+            error("CFE.Fan.getMax is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Fan.isEmpty
+        @pulsarlua function CFE.Fan.isEmpty
+        @desc True only at zero cards, regardless of Minimum Cards. Gameplay stub. Planned contract.
+        @param Fan oFan Fan to inspect.
+        @ret boolean bResult True only at zero cards, regardless of Minimum Cards.
+        !]]
+        public isEmpty(oFan) {
+            error("CFE.Fan.isEmpty is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Fan.isAtMin
+        @pulsarlua function CFE.Fan.isAtMin
+        @desc True at or below an enabled minimum. Gameplay stub. Planned contract.
+        @param Fan oFan Fan to inspect.
+        @ret boolean bResult True at or below an enabled minimum.
+        !]]
+        public isAtMin(oFan) {
+            error("CFE.Fan.isAtMin is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Fan.isFull
+        @pulsarlua function CFE.Fan.isFull
+        @desc True at or above an enabled maximum. Gameplay stub. Planned contract.
+        @param Fan oFan Fan to inspect.
+        @ret boolean bResult True at or above an enabled maximum.
+        !]]
+        public isFull(oFan) {
+            error("CFE.Fan.isFull is not implemented.", 2);
+        }
+
+        --[[!
         @fqxn CFE.Fan.create
         @pulsarlua function CFE.Fan.create
         @desc Create a spread of cards. Gameplay stub. Planned contract.

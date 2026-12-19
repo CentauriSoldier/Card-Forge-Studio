@@ -7,6 +7,7 @@ namespace CardForgeEngine
 {
     final class GameRoom
     {
+        private final oFloor = null;
         private tRoom = {};
         private tTable = {};
         private tMaterials = {};
@@ -133,6 +134,7 @@ namespace CardForgeEngine
                 "Room grid must have at most 100 spaces along each axis.");
             this.tRoom, this.tTable = tRoom, tTable;
             this.tMaterials = GameRoom.materials(tOptions.Materials);
+            this.oFloor = CardForgeEngine.Floor(64000/25.4);
         }
 
         --[[!
@@ -150,6 +152,21 @@ namespace CardForgeEngine
                 MaxZ = tTable.Z + tTable.Depth / 2 - tTable.RailWidth,
                 Y = tTable.Height,
             };
+        }
+
+        --[[!
+        @fqxn CardForgeEngine.GameRoom.getPlaySurface
+        @desc Build the development table in Architect units around the seating polygon.
+        !]]
+        public getPlaySurface(tPlan)
+        {
+            local nSpan = math.max(tPlan.maxX-tPlan.minX,tPlan.maxY-tPlan.minY);
+            local tFloor = this.oFloor.getGeometry(tPlan);
+            tFloor.Texture = this.tMaterials.Floor.Texture;
+            return {Outline=tPlan.outline, Thickness=nSpan*.021, Floor=tFloor,
+                Material={Name="Cherry",Color="#B65C38",Texture=this.tMaterials.WoodTop.Texture,
+                    Roughness=.54,Emission=0},
+                Light={Height=nSpan*.68,Intensity=1}};
         }
 
         --[[!

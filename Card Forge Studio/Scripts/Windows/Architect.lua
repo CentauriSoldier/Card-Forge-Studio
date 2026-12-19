@@ -12,6 +12,108 @@ local Canvas = require("Windows.Architect.Canvas");
 local WindowState = require("Windows.WindowState");
 local ObjectMenu = require("Windows.Architect.ObjectMenu");
 local Architect = {};
+
+--[[!
+@fqxn CFS.Windows.Architect.sideNotebook
+@desc Wrap compact native page selectors in their creation order. Only the content changes on selection.
+!]]
+local function sideNotebook(oParent)
+    local oTabs = wx.wxPanel(oParent,wx.wxID_ANY);
+    local oBody = wx.wxBoxSizer(wx.wxVERTICAL);
+    local oRow = wx.wxWrapSizer(wx.wxHORIZONTAL,0);
+    local tPages,tButtons = {},{};
+    local nActive = -1;
+    oBody:Add(oRow,0,wx.wxEXPAND);
+    oTabs:SetSizer(oBody);
+
+    function oTabs:GetPageCount() return #tPages; end
+    function oTabs:GetPageText(i) return tButtons[i+1]:GetLabel(); end
+    function oTabs:GetPage(i) return tPages[i+1]; end
+    function oTabs:GetSelection() return nActive; end
+    function oTabs:SetPageToolTip(i,sText)
+        tButtons[i+1]:SetToolTip(sText);
+    end
+    function oTabs:SetSelection(i)
+        local nOld = nActive;
+        if (not tPages[i+1]) then return nOld; end
+        tButtons[i+1]:SetValue(true);
+        if (i ~= nOld) then
+            if (nOld >= 0) then
+                tButtons[nOld+1]:SetValue(false);
+                tPages[nOld+1]:Hide();
+            end
+            nActive = i;
+            tPages[i+1]:Show(true);
+            self:Layout();
+        end
+        return nOld;
+    end
+    function oTabs:AddPage(d,sText,bSelect)
+        local i = #tPages;
+        local w,h = self:GetTextExtent(sText);
+        local o = wx.wxToggleButton(self,wx.wxID_ANY,sText,wx.wxDefaultPosition,
+            wx.wxSize(w+14,math.max(20,h+5)),wx.wxBU_EXACTFIT);
+        tButtons[i+1],tPages[i+1] = o,d;
+        oRow:Add(o,0,wx.wxALL,0);
+        d:Hide();
+        oBody:Add(d,1,wx.wxEXPAND);
+        o:Connect(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED,function() self:SetSelection(i); end);
+        o:Connect(wx.wxEVT_KEY_DOWN,function(e)
+            local k = e:GetKeyCode();
+            local j;
+            if (k == wx.WXK_LEFT or k == wx.WXK_UP) then j = (i-1)%#tPages;
+            elseif (k == wx.WXK_RIGHT or k == wx.WXK_DOWN) then j = (i+1)%#tPages;
+            elseif (k == wx.WXK_HOME) then j = 0;
+            elseif (k == wx.WXK_END) then j = #tPages-1;
+            else e:Skip(); return; end
+            self:SetSelection(j);
+            tButtons[j+1]:SetFocus();
+        end);
+        if (bSelect or i == 0) then self:SetSelection(i); end
+    end
+    oTabs:Connect(wx.wxEVT_CHAR_HOOK,function(e)
+        local k = e:GetKeyCode();
+        if ((e:ControlDown() or e:MetaDown()) and #tPages > 0 and
+            (k == wx.WXK_TAB or k == wx.WXK_PAGEUP or k == wx.WXK_PAGEDOWN)) then
+            local j = (nActive + ((k == wx.WXK_PAGEUP or e:ShiftDown()) and -1 or 1))%#tPages;
+            oTabs:SetSelection(j);
+            tButtons[j+1]:SetFocus();
+        else e:Skip(); end
+    end);
+    return oTabs,tButtons;
+end
+
+--[[!
+@fqxn CFS.Windows.Architect.paneSettings
+@desc Restore dividers after native layout. Measure the right pane from the right edge.
+!]]
+local function paneSettings(oOuter,oSplit,oLeft)
+    local function read(sKey,nDefault)
+        local n = tonumber(INIFile.GetValue(FS.AppCFG,"Architect",sKey));
+        return n and n > 0 and math.tointeger(n) or nDefault;
+    end
+    local function restore()
+        local w = oOuter:GetClientSizeWH();
+        local x = math.max(470, w-math.max(185,read("RightWidth",285)));
+        oOuter:SetSashPosition(x);
+        oOuter:UpdateSize();
+        local nWidth = oSplit:GetClientSizeWH();
+        oSplit:SetSashPosition(math.max(230,math.min(nWidth-235,read("LeftWidth",275))));
+        oSplit:UpdateSize();
+        local _,h = oLeft:GetClientSizeWH();
+        oLeft:SetSashPosition(math.max(258,math.min(h-263,read("ObjectsHeight",305))));
+        oLeft:UpdateSize();
+    end
+    local function save()
+        local w = oOuter:GetClientSizeWH();
+        local tValues = {RightWidth=w-oOuter:GetSashPosition(),LeftWidth=oSplit:GetSashPosition(),
+            ObjectsHeight=oLeft:GetSashPosition()};
+        for sKey,n in pairs(tValues) do
+            if (n > 0) then INIFile.SetValue(FS.AppCFG,"Architect",sKey,tostring(n)); end
+        end
+    end
+    return {restore=restore,save=save};
+end
 WindowState.register("Architect", {savePosition = true, saveSize = true, saveVisible = false});
 
 --[[!
@@ -36,6 +138,7 @@ local function loadSession(dParent, sGame, pArchitect)
     local function loadGame()
         local tLayout = Layout.open(pArchitect);
         tLayout.session = require("Architect.Session").open(progress);
+        tLayout.session.rules = tLayout.rules;
         tLayout.events.publish(tLayout.phases, tLayout.session.update);
         require("Architect.EngineScripts").prepare(FS.Game.Scripts);
         dProgress:Update(100, "Ready");
@@ -82,15 +185,36 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oView:Append(wx.wxID_ZOOM_OUT, "Zoom &Out\tCtrl+-");
     oView:Append(wx.wxID_ZOOM_FIT, "&Fit Area\tCtrl+0");
     oMenuBar:Append(oFile, "&File");
-    local oObjectMenu = wx.wxMenu();
-    local nDelete = wx.wxNewId();
-    local oDeleteItem = oObjectMenu:Append(nDelete, "&Delete Object...");
-    oObjectMenu:AppendSeparator();
-    local oOrderItem = oObjectMenu:Append(wx.wxID_ANY, "Event &Order...");
-    oMenuBar:Append(oObjectMenu, "&Edit");
     oMenuBar:Append(oView, "&View");
     local oHelp = wx.wxMenu();
     local oGuide = oHelp:Append(wx.wxID_ANY, "Architect &Guide");
+    local oAPI = oHelp:Append(wx.wxID_ANY, "&API");
+    dFrame:Connect(oAPI:GetId(), wx.wxEVT_COMMAND_MENU_SELECTED, function()
+        local bOK, sError = pcall(function()
+            local pPage = APP_PATH.."/Scripts/Architect/Help/API.html";
+            assert(wx.wxFileExists(pPage), "Architect API reference is unavailable: "..pPage);
+            local oFile = wx.wxFileName(pPage);
+            local sURL = wx.wxFileSystem.FileNameToURL(oFile);
+            oFile:delete();
+            assert(wx.wxLaunchDefaultBrowser(sURL), "Could not open the documentation browser.");
+        end);
+        if (not bOK) then require("Errors").report(sError); end
+    end);
+    if (DEV_MODE) then
+        oHelp:AppendSeparator();
+        local oRebuild = oHelp:Append(wx.wxID_ANY, "&Rebuild API Docs");
+        dFrame:Connect(oRebuild:GetId(), wx.wxEVT_COMMAND_MENU_SELECTED, function()
+            local bOK, sError = pcall(function()
+                require("Architect.APIDocs").rebuild(tLayout.session.env.CFE);
+            end);
+            if (bOK) then
+                wx.wxMessageBox("Architect API docs rebuilt. Refresh any open API page to see the changes.",
+                    "Architect API", wx.wxOK + wx.wxICON_INFORMATION, dFrame);
+            else
+                require("Errors").report(sError);
+            end
+        end);
+    end
     oMenuBar:Append(oHelp, "&Help");
     dFrame:SetMenuBar(oMenuBar);
     dFrame:CreateStatusBar();
@@ -108,7 +232,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         ["Architect/Zone"] = "Add a play area inside the selected zone. For example, make a space\non the Shared Table for a draw deck and its discard pile.",
         ["Architect/DMZ"] = "Mark part of the selected zone as off limits. Players cannot select,\ntarget or drop cards in the marked area, even if another object overlaps it.",
         ["Architect/Deck"] = "Add a deck to the selected zone. Choose a starting recipe in Properties\nto fill it, then choose which cards players can put back.",
-        ["Architect/Discard"] = "Add a discard pile. It starts empty. In Properties, choose where discards\ncan come from and which cards the pile accepts.",
+        ["Architect/Discard"] = "Add a Card Spot. Choose Play, Reserved or Discard in Properties.",
         ["Architect/Fan"] = "Spread cards face up so players can choose from them.\nUse a fan for a temporary offer, such as three cards to pick from.",
         ["Architect/Hand"] = "Give a player a place to keep cards between turns. By default, only\nthe owner can see the cards. Add it to a profile to give each player their own hand.",
         ["Architect/Clock"] = "Set the clock and calendar for the whole game. Preview the display\nand write code for events such as the start of a new day.",
@@ -117,8 +241,8 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         ["Architect/Counter"] = "Number counter (unavailable)\nTrack a changing value, such as a score or remaining health.",
         ["Architect/Coin"] = "Coin (unavailable)\nFlip for heads or tails to decide between two outcomes.",
         EditCode = "Engine Scripts opens game-wide rules, shared definitions and custom Lua files.\nTo edit an object's events, double-click it on the canvas.",
-        ["Architect/PlayGlobal"] = "Preview the whole table. See all seats together or switch between\nplayers to compare what each one can see.",
-        ["Architect/Play"] = "Preview the game from one player's seat. Check what that player\ncan see in their own area and on the Shared Table.",
+        ["Architect/PlayGlobal"] = "Global Test. Open the saved project in the Engine and switch between seats.",
+        ["Architect/Play"] = "Single Seat Test. Open the saved project in the Engine from one fixed seat.",
         Save = "Save the entire layout for "..sGame.." (Ctrl+S).\nThis includes the Shared Table, every profile, recipes, phases and event code.",
         ExportAll = "Export game (unavailable)\nThis tool is reserved for packaging the game for players.",
         Options = "Open Architect options to adjust the design grid, snapping and zoom.",
@@ -160,7 +284,8 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     tButtons.Zone = tool("Architect/Zone", "Add a zone inside the selected zone");
     tButtons.DMZ = tool("Architect/DMZ", "Add a DMZ to block part of the selected zone during play");
     tButtons.Deck = tool("Architect/Deck", "Add a deck inside the selected zone");
-    tButtons.Discard = tool("Architect/Discard", "Add an empty discard inside the selected zone");
+    tButtons.Discard = tool("Architect/Discard", "Add a Card Spot inside the selected zone");
+    tButtons.PlayArea = tool("Architect/PlayArea","Add a resizable Play Area for multiple cards");
     tButtons.Fan = tool("Architect/Fan", "Add a Fan inside the selected zone");
     tButtons.Hand = tool("Architect/Hand", "Add a Hand inside the selected zone");
     divider();
@@ -175,6 +300,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     end
     tool("Architect/Counter", "Number counter"):Enable(false);
     divider();
+    tButtons.DicePool = tool("Architect/DicePool", "Add a Dice Pool. Select the pool to add dice, set shared colors and choose when dice return.");
     for _, nSides in ipairs({4, 6, 8, 10, 12, 16, 20, 24, 100}) do
         tToolHelp["Architect/D"..nSides] = "Add a die with "..nSides.." sides to the selected zone.\nChoose its colors in Properties. Use View > Roll Dice to try it out.";
         tButtons["D"..nSides] = tool("Architect/D"..nSides, "Add a "..nSides.."-sided die. Use View > Roll Dice to throw it.");
@@ -182,11 +308,14 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     tool("Architect/Coin", "Flip a coin"):Enable(false);
     divider();
     local oSource = tool("EditCode", "Engine Scripts");
+    local oOrderItem = tool("Architect/EventOrder","Event Order - choose which objects respond first");
+    local oRulesItem = tool("Architect/CardRules","Card Rules and Abilities - manage game-wide definitions and mappings");
+    local oCards = tool("Architect/CardEditor","Card Editor - browse cards and edit behavior");
     divider();
     local oTableView = tool("Architect/TableView", "Table View\nChange the player count to see how seats fit around the Shared Table.\nClick a seat to look closer without starting a game.");
     divider();
-    local oGlobal = tool("Architect/PlayGlobal", "Global preview - view all seats or switch players");
-    local oPlayer = tool("Architect/Play", "Player preview - stay in one seat");
+    local oGlobal = tool("Architect/PlayGlobal", "Global Test - view all seats or switch players");
+    local oPlayer = tool("Architect/Play", "Single Seat Test - stay in one seat");
     divider();
     local oSave = tool("Save", "Save layout for "..sGame.." (Ctrl+S)");
     local oExport = tool("ExportAll", "Export game (unavailable)");
@@ -284,7 +413,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Opens a disposable preview from the current unsaved profiles.
     !]]
     local function play(oEvent)
-        require("Windows.Architect.Play").show(dFrame, tLayout, oEvent:GetId() == oGlobal:GetId());
+        require("Windows.Architect.Play").show(dFrame, pArchitect, oEvent:GetId() == oGlobal:GetId(), sGame);
     end
     oTableView:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
         require("Windows.Architect.Play").tableView(dFrame, tLayout);
@@ -297,10 +426,13 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
 
     local oOuter = wx.wxSplitterWindow(dPanel, wx.wxID_ANY);
     local oSplit = wx.wxSplitterWindow(oOuter, wx.wxID_ANY);
-    local oTabs = wxaui.wxAuiNotebook(oOuter, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize,
-        wxaui.wxAUI_NB_TOP + wxaui.wxAUI_NB_TAB_MOVE + wxaui.wxAUI_NB_SCROLL_BUTTONS);
-    oTabs:SetArtProvider(wxaui.wxAuiDefaultTabArt());
+    local tPile = {recipes={},filterIDs={},luma=require("wxLuma.init")()};
+    local oTabs;
+    oTabs,tPile.tabs = sideNotebook(oOuter);
 
+    function tPile.duplicate(d,oRow,sHint)
+        return tool("Architect/Duplicate","Duplicate - "..sHint,false,oRow,d);
+    end
     local dProfiles = wx.wxPanel(oTabs, wx.wxID_ANY);
     local oProfilePane = wx.wxBoxSizer(wx.wxVERTICAL);
     local oProfile = wx.wxListBox(dProfiles, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize,
@@ -339,6 +471,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local oRename = tool("Rename", "Rename player profile", false, oProfileBar, dProfiles);
     local oRemoveProfile = tool("Delete", "Delete player profile", false, oProfileBar, dProfiles);
     local oEditProfile = tool("Architect/EditRecipe", "Edit player limits", false, oProfileBar, dProfiles);
+    tPile.copyProfile = tPile.duplicate(dProfiles,oProfileBar,"Copy this profile, its settings, placements and scripts.");
     oProfilePane:Add(oProfileBar, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT + wx.wxBOTTOM, 5);
     oProfilePane:Add(wx.wxStaticLine(dProfiles, wx.wxID_ANY), 0, wx.wxEXPAND + wx.wxALL, 5);
     oProfilePane:Add(wx.wxStaticText(dProfiles, wx.wxID_ANY, "Players using this profile"), 0, wx.wxALL, 6);
@@ -356,6 +489,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local oTotals = wx.wxStaticText(dProfiles, wx.wxID_ANY, "");
     oProfilePane:Add(wx.wxStaticLine(dProfiles, wx.wxID_ANY), 0, wx.wxEXPAND + wx.wxALL, 5);
     oProfilePane:Add(oTotals, 0, wx.wxALL, 7);
+    oProfilePane:Add(wx.wxStaticText(dProfiles,wx.wxID_ANY,"Turn"),0,wx.wxLEFT,6);
+    tPile.assignment = wx.wxChoice(dProfiles,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(140,-1),{});
+    tPile.assignment:SetToolTip("Choose a sequence from Turns. All phases uses library order after Setup.");
+    oProfilePane:Add(tPile.assignment,0,wx.wxEXPAND+wx.wxALL,6);
     dProfiles:SetSizer(oProfilePane);
     oTabs:AddPage(dProfiles, "Profiles", true);
     oTabs:SetPageToolTip(0, "Choose the Shared Table for things everyone uses, like a common draw pile.\n"
@@ -367,7 +504,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local oSide = wx.wxBoxSizer(wx.wxVERTICAL);
     local oList = wx.wxListBox(dDecks, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, {}, wx.wxLB_HSCROLL);
     oList:SetToolTip("Double-click to edit a recipe. Select a deck placement and use Assign to link it.");
-    local tPile = {};
+
     tPile.list = wx.wxListBox(dDecks,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,{},wx.wxLB_HSCROLL);
     tPile.list:SetToolTip("Select a placement to edit it in its own area.");
     local oSideRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
@@ -375,7 +512,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local oRenameDeck = tool("Rename", "Rename recipe", false, oSideRow, dDecks);
     local oRemoveDeck = tool("Delete", "Delete recipe", false, oSideRow, dDecks);
     local oEditRecipe = tool("Architect/EditRecipe", "Edit recipe", false, oSideRow, dDecks);
-    tPile.create = tool("Architect/Discard", "New acceptance recipe for decks or discards",false,oSideRow,dDecks);
+    tPile.copyDeck = tPile.duplicate(dDecks,oSideRow,"Make a separate recipe with the same cards and settings.");
     oSideRow:AddStretchSpacer();
     local oAssign = tool("Architect/Assign", "Assign recipe to selected deck", false, oSideRow, dDecks);
     oSide:Add(wx.wxStaticText(dDecks,wx.wxID_ANY,"Recipes"),0,wx.wxLEFT+wx.wxTOP,5);
@@ -388,7 +525,26 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oTabs:SetPageToolTip(1, "A recipe lists the cards a deck starts with. A placement is the actual pile\n"
         .."on the table. You can use one recipe for several separate decks.\n"
         .."Double-click a recipe to edit it, or select a placement to find it on the table.\n"
-        .."An acceptance recipe controls which cards can go into a deck or discard pile.");
+        .."Use Card Filters to choose which cards may enter a pile during play.");
+    do
+        local d = wx.wxPanel(oTabs,wx.wxID_ANY);
+        local oBody,oBar = wx.wxBoxSizer(wx.wxVERTICAL),wx.wxBoxSizer(wx.wxHORIZONTAL);
+        tPile.library = wx.wxListBox(d,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,{},wx.wxLB_HSCROLL);
+        tPile.library:SetToolTip("Double-click a filter to edit it for every pile that uses it.");
+        tPile.create = tool("New","New card filter",false,oBar,d);
+        tPile.rename = tool("Rename","Rename card filter",false,oBar,d);
+        tPile.delete = tool("Delete","Delete unused card filter",false,oBar,d);
+        tPile.modify = tool("Architect/EditRecipe","Edit card filter",false,oBar,d);
+        tPile.copyFilter = tPile.duplicate(d,oBar,"Copy the rules into a separate card filter.");
+        oBar:AddStretchSpacer();
+        tPile.assign = tool("Architect/Assign","Assign to the selected deck or card spot",false,oBar,d);
+        oBody:Add(wx.wxStaticText(d,wx.wxID_ANY,"Which cards can go here?"),0,wx.wxALL,5);
+        oBody:Add(tPile.library,1,wx.wxEXPAND+wx.wxALL,5);
+        oBody:Add(oBar,0,wx.wxEXPAND+wx.wxALL,5);
+        d:SetSizer(oBody);
+        oTabs:AddPage(d,"Card Filters",false);
+        oTabs:SetPageToolTip(2,"Choose which cards can enter a deck or card spot. Use Accept From in Properties to limit where they come from.");
+    end
     local dPhases = wx.wxPanel(oTabs, wx.wxID_ANY);
     local oPhasePane, oPhaseBar = wx.wxBoxSizer(wx.wxVERTICAL), wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oPhases = wx.wxListBox(dPhases, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, {}, wx.wxLB_HSCROLL);
@@ -396,35 +552,49 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local oRenamePhase = tool("Rename", "Rename phase", false, oPhaseBar, dPhases);
     local oRemovePhase = tool("Delete", "Delete phase", false, oPhaseBar, dPhases);
     local oEditPhase = tool("Architect/EditRecipe", "Edit phase code and notes", false, oPhaseBar, dPhases);
+    tPile.copyPhase = tPile.duplicate(dPhases,oPhaseBar,"Copy the phase notes and code. Setup stays unique.");
     oPhasePane:Add(oPhases, 1, wx.wxEXPAND + wx.wxALL, 5);
     oPhasePane:Add(oPhaseBar, 0, wx.wxEXPAND + wx.wxALL, 5);
     dPhases:SetSizer(oPhasePane);
     oTabs:AddPage(dPhases, "Phases", false);
-    oTabs:SetPageToolTip(2, "Phases tell players what happens when. Setup runs once before the first turn.\n"
-        .."The other phases repeat each turn in the order shown, like Draw, Play and Discard.\n"
+    oTabs:SetPageToolTip(3, "Phases tell players what happens when. Setup runs once before the first turn.\n"
+        .."Build sequences on Turns and choose a turn for each profile.\n"
         .."Double-click a phase to add notes or write code that runs when it starts or ends.");
+    local tRounds;
     local oLeft = wx.wxSplitterWindow(oSplit, wx.wxID_ANY);
     local dObjects = wx.wxPanel(oLeft, wx.wxID_ANY);
     local dProperties = wx.wxScrolledWindow(oLeft, wx.wxID_ANY);
     dProperties:SetScrollRate(0, 8);
     local oObjects, oProperties = wx.wxBoxSizer(wx.wxVERTICAL), wx.wxBoxSizer(wx.wxVERTICAL);
-    local oTree = wx.wxTreeCtrl(dObjects, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxTR_HAS_BUTTONS + wx.wxTR_LINES_AT_ROOT + wx.wxTR_SINGLE);
+    tPile.tree = tPile.luma.Controls.tree(dObjects,{DragDrop=true});
+    local oTree = tPile.tree.TreeControl;
     local oHeading = wx.wxStaticText(dObjects, wx.wxID_ANY, "Objects", wx.wxDefaultPosition, wx.wxDefaultSize, wx.wxST_NO_AUTORESIZE);
     oObjects:Add(oHeading, 0, wx.wxEXPAND + wx.wxALL, 9);
-    oObjects:Add(oTree, 1, wx.wxEXPAND);
+    oObjects:Add(tPile.tree.Control, 1, wx.wxEXPAND);
     dObjects:SetSizer(oObjects);
     local oNameRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oName = wx.wxTextCtrl(dProperties, wx.wxID_ANY, "");
     oNameRow:Add(wx.wxStaticText(dProperties, wx.wxID_ANY, "Name"), 0, wx.wxALIGN_CENTER_VERTICAL + wx.wxRIGHT, 6);
     oNameRow:Add(oName, 1, wx.wxEXPAND);
-    oTree:SetToolTip("Right-click to pin or lock. Unlock here. Double-click to rename. Drag unpinned placements onto zones.");
+    oTree:SetToolTip("Right-click to pin or lock. Unlock here. Double-click to rename. Drop on the middle of a zone to move inside. Drop at a row edge to insert above or below.");
     local oDescription = wx.wxStaticText(dProperties, wx.wxID_ANY, "");
     oProperties:Add(oNameRow, 0, wx.wxEXPAND + wx.wxALL, 5);
+    tPile.caption = wx.wxTextCtrl(dProperties,wx.wxID_ANY,"");
+    tPile.caption:SetToolTip("Text shown on the table. Leave blank for no label. Name stays in Architect.");
+    tPile.captionRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    tPile.captionRow:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Display Text"),0,wx.wxALIGN_CENTER_VERTICAL+wx.wxRIGHT,6);
+    tPile.captionRow:Add(tPile.caption,1,wx.wxEXPAND);
+    oProperties:Add(tPile.captionRow,0,wx.wxEXPAND+wx.wxALL,5);
     oProperties:Add(oDescription, 0, wx.wxLEFT + wx.wxBOTTOM, 5);
     local tFields, tItems, tZones = {}, {}, {};
     local bLoading, bClosed = false, false;
     local tCanvas;
     local tActions = {};
+    tPile.style = wx.wxButton(dProperties,wx.wxID_ANY,"Layout and Appearance...");
+    oProperties:Add(tPile.style,0,wx.wxEXPAND+wx.wxALL,5);
+    tPile.access = wx.wxButton(dProperties,wx.wxID_ANY,"Access and Targeting...");
+    tPile.access:SetToolTip("Choose who can see, draw, place or select cards here. Targeting defines what specific cards and abilities can do.");
+    oProperties:Add(tPile.access,0,wx.wxEXPAND+wx.wxALL,5);
     local tWindow = {};
     for nIndex, sName in ipairs({"X", "Y", "Width", "Height"}) do
         local oRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
@@ -434,6 +604,15 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         oRow:Add(oField, 0, wx.wxALIGN_CENTER_VERTICAL);
         oProperties:Add(oRow, 0, wx.wxEXPAND + wx.wxALL, 4);
     end
+    tPile.inherit = wx.wxCheckBox(dProperties, wx.wxID_ANY, "Inherit Pool Settings");
+    tPile.inherit:SetToolTip("Use the pool's material and colors. Clear this box to edit or restore the die's own appearance.");
+    oProperties:Add(tPile.inherit, 0, wx.wxALL, 4);
+    tPile.poolRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    tPile.delay = wx.wxSpinCtrl(dProperties, wx.wxID_ANY, "", wx.wxDefaultPosition, wx.wxSize(90, -1), wx.wxSP_ARROW_KEYS, -1, 1000000, 5);
+    tPile.delay:SetToolTip("Seconds after a completed roll. Use -1 for manual return only, or 0 for immediate return.");
+    tPile.poolRow:Add(wx.wxStaticText(dProperties, wx.wxID_ANY, "Return after (sec)"), 1, wx.wxALIGN_CENTER_VERTICAL);
+    tPile.poolRow:Add(tPile.delay, 0, wx.wxALIGN_CENTER_VERTICAL);
+    oProperties:Add(tPile.poolRow, 0, wx.wxEXPAND + wx.wxALL, 4);
     local oFinish = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oMaterial = wx.wxChoice(dProperties, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxSize(110, -1), DieMaterial.names);
     oMaterial:SetToolTip("Die finish. Body and marking colors are preserved.");
@@ -467,16 +646,34 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local oActions = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local oNew = tool("New", "Create and assign a recipe", false, oActions, dProperties);
     local oEdit = tool("Architect/EditRecipe", "Edit recipe for every linked placement", false, oActions, dProperties);
+    tPile.roleRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
+    tPile.role = wx.wxChoice(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,{"Play","Reserved","Discard"});
+    tPile.role:SetToolTip("Play holds one card. Reserved blocks manual placement. Discard stacks cards.");
+    tPile.roleRow:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Card Spot"),0,wx.wxALIGN_CENTER_VERTICAL+wx.wxRIGHT,6);
+    tPile.roleRow:Add(tPile.role,1);
+    oRecipe:Add(tPile.roleRow,0,wx.wxEXPAND+wx.wxBOTTOM,6);
     tPile.start = wx.wxBoxSizer(wx.wxVERTICAL);
     tPile.start:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Starting recipe"),0,wx.wxBOTTOM,3);
     tPile.start:Add(oChoice,0,wx.wxEXPAND);
     tPile.start:Add(oActions,0,wx.wxEXPAND);
+    tPile.finish = wx.wxChoice(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxDefaultSize,{"Matte","Satin","Gloss"});
+    tPile.strength = wx.wxSpinCtrl(dProperties,wx.wxID_ANY,"55",wx.wxDefaultPosition,wx.wxSize(78,-1),
+        wx.wxSP_ARROW_KEYS,0,100,55);
+    tPile.finish:SetToolTip("The finish stays on cards drawn from this deck. Gloss gives a sharper reflection.");
+    tPile.strength:SetToolTip("Reflection strength for Satin and Gloss. Zero removes the highlight.");
+    tPile.finishRow = wx.wxFlexGridSizer(2,2,4,8);
+    tPile.finishRow:AddGrowableCol(1,1);
+    tPile.finishRow:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Card Finish"),0,wx.wxALIGN_CENTER_VERTICAL);
+    tPile.finishRow:Add(tPile.finish,1,wx.wxEXPAND);
+    tPile.finishRow:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Gloss Strength (%)"),0,wx.wxALIGN_CENTER_VERTICAL);
+    tPile.finishRow:Add(tPile.strength,1,wx.wxEXPAND);
+    tPile.start:Add(tPile.finishRow,0,wx.wxEXPAND+wx.wxTOP,5);
     oRecipe:Add(tPile.start,0,wx.wxEXPAND+wx.wxBOTTOM,6);
     tPile.choice = wx.wxChoice(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(180,-1),{});
     tPile.actions = wx.wxBoxSizer(wx.wxHORIZONTAL);
-    tPile.new = tool("New","Create and assign an acceptance recipe",false,tPile.actions,dProperties);
-    tPile.edit = tool("Architect/EditRecipe","Edit acceptance recipe for all linked placements",false,tPile.actions,dProperties);
-    oRecipe:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Acceptance recipe"),0,wx.wxBOTTOM,3);
+    tPile.new = tool("New","Create and assign a card filter",false,tPile.actions,dProperties);
+    tPile.edit = tool("Architect/EditRecipe","Edit the card filter for all linked piles",false,tPile.actions,dProperties);
+    oRecipe:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Card Filter"),0,wx.wxBOTTOM,3);
     oRecipe:Add(tPile.choice,0,wx.wxEXPAND);
     oRecipe:Add(tPile.actions,0,wx.wxEXPAND+wx.wxBOTTOM,6);
     local oPair = wx.wxBoxSizer(wx.wxHORIZONTAL);
@@ -486,15 +683,56 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oPair:Add(oFace,1);
     oRecipe:Add(oPair,0,wx.wxEXPAND + wx.wxBOTTOM,6);
     local tSources = {};
-    local oSourceTitle = wx.wxStaticText(dProperties,wx.wxID_ANY,"Accept cards from");
+    local oSourceTitle = wx.wxStaticText(dProperties,wx.wxID_ANY,"Accept From");
     local oSources = wx.wxCheckListBox(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(175,76),{});
     local oSourceHint = wx.wxStaticText(dProperties,wx.wxID_ANY,"");
-    oSources:SetToolTip("Check allowed sources. Profile hands apply to every player with that profile. None checked allows any source. An unassigned discard uses the last checked deck for size.");
+    oSources:SetToolTip("Where can cards come from? Check the hands and piles to allow. Profile hands apply to every player with that profile. None checked allows any source. Without Match Size, a card spot uses the last checked deck for size.");
     oRecipe:Add(oSourceTitle,0,wx.wxBOTTOM,3);
     oRecipe:Add(oSources,0,wx.wxEXPAND);
     oRecipe:Add(oSourceHint,0,wx.wxTOP+wx.wxBOTTOM,3);
-    tPile.choice:SetToolTip("A card must match an accepted line and come from an allowed source.");
+    tPile.choice:SetToolTip("Which cards can go here? Choose Any card or a filter. The card must also come from an allowed pile.");
     oProperties:Add(oRecipe, 0, wx.wxALL + wx.wxEXPAND, 5);
+    tPile.limits = wx.wxBoxSizer(wx.wxVERTICAL);
+    tPile.anchor = wx.wxBoxSizer(wx.wxVERTICAL);
+    do
+        --[[!
+        @fqxn CFS.Windows.Architect.pileField
+        @desc Align pile controls with the other numeric properties.
+        !]]
+        local function pileField(oGroup,sLabel,oControl,sHelp)
+            local oRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
+            oRow:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,sLabel),1,wx.wxALIGN_CENTER_VERTICAL);
+            oControl:SetToolTip(sHelp);
+            oRow:Add(oControl,0);
+            oGroup:Add(oRow,0,wx.wxEXPAND+wx.wxBOTTOM,4);
+            return oControl;
+        end
+        for i,s in ipairs({"Minimum Cards","Maximum Cards"}) do
+            tPile[i] = pileField(tPile.limits,s,wx.wxSpinCtrl(dProperties,wx.wxID_ANY,"",wx.wxDefaultPosition,
+                wx.wxSize(110,-1),wx.wxSP_ARROW_KEYS,-1,1000000,1-i),
+                (i == 1 and "OnEmpty fires when the count falls to or below this value." or
+                "OnFull fires when the count rises to or above this value.").." Use -1 to disable. Cards can still move.");
+        end
+        tPile.deck = wx.wxChoice(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(180,-1),{});
+        tPile.deck:SetToolTip("Choose a deck in this zone for layout only. This does not change accepted sources.");
+        tPile.anchor:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Linked deck"),0,wx.wxBOTTOM,3);
+        tPile.anchor:Add(tPile.deck,0,wx.wxEXPAND);
+        tPile.match = wx.wxCheckBox(dProperties,wx.wxID_ANY,"Match Size");
+        tPile.match:SetToolTip("Use the linked deck's dimensions instead of the usual source-based size.");
+        tPile.anchor:Add(tPile.match,0,wx.wxTOP+wx.wxBOTTOM,5);
+        tPile.side = pileField(tPile.anchor,"Snap to",wx.wxChoice(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,
+            wx.wxSize(110,-1),{"None","Left","Right","Above","Below"}),"Follow the selected edge of the deck. Choose None to move freely.");
+        tPile.gap = pileField(tPile.anchor,"Gap",wx.wxSpinCtrl(dProperties,wx.wxID_ANY,"0",wx.wxDefaultPosition,
+            wx.wxSize(110,-1),wx.wxSP_ARROW_KEYS,0,1000000,0),"Space between edges in board units. Zero makes them touch.");
+    end
+    oProperties:Insert(oProperties:GetItemCount()-1,tPile.limits,0,wx.wxEXPAND+wx.wxALL,5);
+    oProperties:Insert(oProperties:GetItemCount()-1,tPile.anchor,0,wx.wxEXPAND+wx.wxALL,5);
+    tPile.send = wx.wxBoxSizer(wx.wxVERTICAL);
+    tPile.destinations = wx.wxListBox(dProperties,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(175,72),{},wx.wxLB_HSCROLL);
+    tPile.destinations:SetToolTip("Where can cards go? Edit Accept From on the receiving pile to change this list. Card filters and player permissions still apply.");
+    tPile.send:Add(wx.wxStaticText(dProperties,wx.wxID_ANY,"Send To"),0,wx.wxBOTTOM,3);
+    tPile.send:Add(tPile.destinations,0,wx.wxEXPAND);
+    oProperties:Add(tPile.send,0,wx.wxEXPAND+wx.wxALL,5);
     dProperties:SetSizer(oProperties);
     oLeft:SetMinimumPaneSize(258);
     oLeft:SplitHorizontally(dObjects, dProperties, 305);
@@ -512,9 +750,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Maps each tree item to its own CoG object independent of label spelling.
     !]]
     local function addZone(oZone, oParent)
-        local oItem = oParent and oTree:AppendItem(oParent, treeLabel(oZone)) or oTree:AddRoot(treeLabel(oZone));
+        local oItem = tostring(tLayout.ids[oZone]);
         tItems[oZone] = oItem;
-        tZones[oItem:GetValue()] = oZone;
+        tZones[oItem] = oZone;
+        tPile.tree.addNode(oParent,{Id=oItem,Text=treeLabel(oZone)});
         for _, oChild in ipairs(oZone.getChildZones()) do
             addZone(oChild, oItem);
         end
@@ -588,9 +827,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         if (oSelected ~= oRoot) then
             tMax = {tRoot[3] - t[3], tRoot[4] - t[4], tRoot[3] - t[1], tRoot[4] - t[2]};
         end
+        local bSnap = tLayout.kinds[oSelected] == "Discard" and select(3,oSelected.getLink()) ~= "None";
         for nIndex, oField in ipairs(tFields) do
             if (nIndex ~= nEditing) then
-                oField:Enable(not oSelected.isPinned() and (nIndex < 3 or not (tLayout.display[oSelected] or tLayout.dice[oSelected])));
+                oField:Enable(not bSnap and not oSelected.isPinned() and (nIndex < 3 or not (tLayout.display[oSelected] and tLayout.kinds[oSelected]~="PlayArea" or tLayout.dice[oSelected])));
                 oField:SetRange(tMin[nIndex], tMax[nIndex]);
                 oField:SetValue(t[nIndex]);
             end
@@ -604,12 +844,12 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Displays the selected number's effective ink without assigning an override.
     !]]
     local function showNumberColor()
-        local oDie = tLayout.dice[oSelected];
+        local oDie = tLayout.kinds[oSelected] == "DicePool" and oSelected.getStyle() or tLayout.dice[oSelected];
         if (not oDie) then return; end
         local sColor = oDie.getMarkOverrides()[oNumber:GetValue()];
         local _, sDefault = oDie.getColors();
         oInk:SetColour(wx.wxColour(sColor or sDefault));
-        oDefault:Enable(sColor ~= nil);
+        oDefault:Enable(sColor ~= nil and not (oDie.getPool() and oDie.inherits()));
     end
 
     --[[!
@@ -617,7 +857,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Reflects the independent source restrictions on either placement.
     !]]
     local function sourceState(v)
-        oSourceHint:SetLabel(next(v.sources) and "Only checked sources" or "None checked = any source");
+        oSourceHint:SetLabel(next(v.sources) and "Only checked hands and piles" or "None checked = anywhere");
     end
 
     --[[!
@@ -625,8 +865,8 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Starting recipes apply only to decks. Both placements accept incoming filters.
     !]]
     function tPile.canAssign()
-        local o = tLayout.decks[oList:GetSelection()+1];
-        return o ~= nil and tLayout.display[oSelected] ~= nil and (o.kind == "Acceptance" or not oSelected.isDiscard());
+        local o = tLayout.decks[tPile.recipes[oList:GetSelection()+1]];
+        return o ~= nil and tLayout.kinds[oSelected] == "Deck";
     end
 
     --[[!
@@ -658,14 +898,60 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         oSelected = oZone;
         local bEdit = not oRoll:IsChecked();
         local bDelete = bEdit and tLayout.canDelete(oZone);
-        oDeleteItem:Enable(bDelete);
+        tPile.canDelete = bDelete;
         local bCanAdd = bEdit and tLayout.container(oZone);
-        for _, oButton in pairs(tButtons) do oButton:Enable(bCanAdd); end
+        for sTool, oButton in pairs(tButtons) do
+            oButton:Enable(bCanAdd or (bEdit and tLayout.kinds[oZone] == "DicePool" and sTool:match("^D%d+$") ~= nil));
+        end
         bLoading = true;
-        oTree:SelectItem(tItems[oZone]);
+        tPile.tree.setValue(tItems[oZone]);
         oName:ChangeValue(oZone.getName());
+        tPile.captionRow:ShowItems(oZone ~= tLayout.root);
+        tPile.caption:Enable(bEdit);
+        tPile.caption:ChangeValue(tLayout.captions[oZone] or "");
         local bDeck = tLayout.display[oZone] ~= nil;
         oRecipe:ShowItems(bDeck);
+        local sKind = tLayout.kinds[oZone];
+        tPile.style:Show(sKind=="Zone" or sKind=="Discard" or sKind=="PlayArea");
+        tPile.style:Enable(bEdit);
+        tPile.access:Show(sKind~="DMZ" and not tLayout.dice[oZone]);
+        tPile.access:Enable(bEdit);
+        tPile.access:SetLabel((sKind=="Hand" or sKind=="Fan") and "Access, Targeting and Spread..." or "Access and Targeting...");
+        local bLimits = sKind == "Deck" or sKind == "Hand" or sKind == "Fan";
+        tPile.send:ShowItems(bLimits or bDeck);
+        if (bLimits or bDeck) then
+            tPile.destinations:Clear();
+            local tNames = tLayout.destinations(oZone);
+            for _,s in ipairs(tNames) do tPile.destinations:Append(s); end
+            if (#tNames == 0) then tPile.destinations:Append("No matching piles"); end
+        end
+        tPile.limits:ShowItems(bLimits);
+        tPile.anchor:ShowItems(sKind == "Discard");
+        if (bLimits) then
+            tPile[1]:SetValue(oZone.getMin());
+            tPile[2]:SetValue(oZone.getMax());
+        elseif (sKind == "Discard") then
+            local oDeck,bMatch,sSide,nGap = oZone.getLink();
+            tPile.deck:Clear();
+            tPile.deck:Append("None");
+            tPile.targets = {};
+            local nSelected = 0;
+            for _,o in ipairs(oZone.getParentZone().getChildZones()) do
+                if (tLayout.kinds[o] == "Deck") then
+                    tPile.targets[#tPile.targets+1] = o;
+                    tPile.deck:Append(o.getName().." (#"..tLayout.ids[o]..")");
+                    if (o == oDeck) then nSelected = #tPile.targets; end
+                end
+            end
+            tPile.deck:SetSelection(nSelected);
+            tPile.match:SetValue(bMatch);
+            tPile.side:SetStringSelection(sSide);
+            tPile.gap:SetValue(nGap);
+            tPile.match:Enable(nSelected > 0);
+            tPile.side:Enable(nSelected > 0);
+            tPile.gap:Enable(sSide ~= "None");
+        end
+        tPile.assign:Enable(bDeck and #tPile.filterIDs > 0);
         oTabs:Enable(not oRoll:IsChecked());
         oAssign:Enable(tPile.canAssign());
         if (bDeck) then
@@ -679,7 +965,13 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
             end
             sourceState(v);
             oFace:SetSelection(v.up and 1 or 0);
-            oRecipe:Show(tPile.start,not v.discard,true);
+            local surface = oZone.getSurface();
+            tPile.finish:SetStringSelection(surface.CardFinish or "Matte");
+            tPile.strength:SetValue(surface.GlossStrength or 55);
+            tPile.strength:Enable(tPile.finish:GetSelection()>0);
+            oRecipe:Show(tPile.roleRow,v.discard,true);
+            if (v.discard) then tPile.role:SetStringSelection(oZone.getPurpose()); end
+            oRecipe:Show(tPile.start,sKind=="Deck",true);
             oChoice:Clear();
             tPile.choice:Clear();
             oChoice:Append("Unassigned");
@@ -703,10 +995,17 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
             oEdit:Enable(nStart > 0);
         end
         oDescription:SetLabel(oZone.getDescription());
-        local oDie = tLayout.dice[oZone];
+        local bPool = sKind == "DicePool";
+        local oDie = bPool and oZone.getStyle() or tLayout.dice[oZone];
+        tPile.poolRow:ShowItems(bPool);
+        if (bPool) then tPile.delay:SetValue(oZone.getDelay()); end
+        tPile.inherit:Show(not not (oDie and oDie.getPool()));
+        if (oDie) then tPile.inherit:SetValue(oDie.inherits()); end
         oFinish:ShowItems(not not oDie);
         oColors:ShowItems(not not oDie);
         oNumberRow:ShowItems(not not oDie);
+        local bOwn = not (oDie and oDie.getPool() and oDie.inherits());
+        for _,oControl in ipairs({oMaterial,tColors[1],tColors[2],oInk}) do oControl:Enable(bOwn); end
         if (oDie) then
             oNumber:SetRange(1, oDie.getSides());
             oNumber:SetValue(oDie.getFace());
@@ -723,11 +1022,49 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     end
 
     --[[!
+    @fqxn CFS.Windows.Architect.editThresholds
+    @desc Change only the event thresholds, leaving selection and capacity alone.
+    !]]
+    function tPile.editThresholds()
+        if (bLoading or bClosed or not tPile[1]:IsShown()) then return; end
+        local nMin,nMax = tPile[1]:GetValue(),tPile[2]:GetValue();
+        if (nMax ~= -1 and nMin > nMax) then
+            selectZone(oSelected);
+            wx.wxMessageBox("Minimum Cards cannot exceed Maximum Cards. Use -1 to disable either threshold.","Card thresholds",wx.wxOK,dFrame);
+            return;
+        end
+        oSelected.setThresholds(nMin,nMax);
+        update();
+    end
+
+    --[[!
+    @fqxn CFS.Windows.Architect.editLink
+    @desc Apply discard layout choices together. Revert controls on a rejected change.
+    !]]
+    function tPile.editLink(oEvent)
+        if (bLoading or bClosed or tLayout.kinds[oSelected] ~= "Discard") then return; end
+        local oDeck = tPile.targets[tPile.deck:GetSelection()];
+        local ok,s = tLayout.linkDiscard(oSelected,oDeck,tPile.match:IsChecked(),
+            tPile.side:GetStringSelection(),tPile.gap:GetValue());
+        if (ok and oEvent:GetId() == tPile.gap:GetId()) then update(); properties(); return; end
+        selectZone(oSelected);
+        if (not ok) then wx.wxMessageBox(s,"Cannot link discard",wx.wxOK,dFrame); end
+    end
+    for _,o in ipairs({tPile[1],tPile[2],tPile.gap}) do
+        local f = o == tPile.gap and tPile.editLink or tPile.editThresholds;
+        o:Connect(wx.wxEVT_COMMAND_SPINCTRL_UPDATED,f);
+        o:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED,f);
+    end
+    tPile.deck:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,tPile.editLink);
+    tPile.match:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED,tPile.editLink);
+    tPile.side:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,tPile.editLink);
+
+    --[[!
     @fqxn CFS.Windows.Architect.editDieColors
     @desc Applies the selected die's body and pip or number colors to its preview.
     !]]
     local function editDieColors()
-        local oDie = tLayout.dice[oSelected];
+        local oDie = tLayout.kinds[oSelected] == "DicePool" and oSelected.getStyle() or tLayout.dice[oSelected];
         if (bLoading or not oDie) then return; end
         oDie.setColors(tColors[1]:GetColour():GetAsString(wx.wxC2S_HTML_SYNTAX),
             tColors[2]:GetColour():GetAsString(wx.wxC2S_HTML_SYNTAX));
@@ -739,7 +1076,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Changes or clears the selected die number's override and refreshes the table.
     !]]
     local function editNumberColor(oEvent)
-        local oDie = tLayout.dice[oSelected];
+        local oDie = tLayout.kinds[oSelected] == "DicePool" and oSelected.getStyle() or tLayout.dice[oSelected];
         if (bLoading or not oDie) then return; end
         local sColor;
         if (oEvent:GetId() == oInk:GetId()) then
@@ -762,12 +1099,25 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Refreshes the selected die immediately after a finish change.
     !]]
     local function editDieMaterial()
-        local oDie = tLayout.dice[oSelected];
+        local oDie = tLayout.kinds[oSelected] == "DicePool" and oSelected.getStyle() or tLayout.dice[oSelected];
         if (bLoading or not oDie) then return; end
         oDie.setMaterial(oMaterial:GetStringSelection());
         update();
     end
     oMaterial:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, editDieMaterial);
+    function tPile.poolChange()
+        if (bLoading or bClosed) then return; end
+        if (tLayout.kinds[oSelected] == "DicePool") then
+            oSelected.setDelay(tPile.delay:GetValue());
+        elseif (tLayout.dice[oSelected]) then
+            tLayout.dice[oSelected].setInherit(tPile.inherit:GetValue());
+            selectZone(oSelected);
+        end
+        update();
+    end
+    tPile.inherit:Connect(wx.wxEVT_COMMAND_CHECKBOX_CLICKED, tPile.poolChange);
+    tPile.delay:Connect(wx.wxEVT_COMMAND_SPINCTRL_UPDATED, tPile.poolChange);
+    tPile.delay:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED, tPile.poolChange);
 
     for sKind, oButton in pairs(tButtons) do
         --[[!
@@ -779,7 +1129,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
             local oZone, sReason = tLayout.add(oSelected, sKind);
             if (not oZone) then wx.wxMessageBox(sReason,"Cannot fit object",wx.wxOK,dFrame); return; end
             addZone(oZone, oParent);
-            oTree:Expand(oParent);
+            tPile.tree.setExpanded(oParent,true);
             selectZone(oZone);
         end
         tActions[sKind] = addObject;
@@ -810,10 +1160,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local function rollMode()
         local bRolling = oRoll:IsChecked();
         tCanvas.rollMode(bRolling);
-        oTree:Enable(not bRolling);
+        tPile.tree.setEnabled(not bRolling);
         dProperties:Enable(not bRolling);
         selectZone(oSelected);
-        if (bRolling) then rollStatus("Drag and release a die to roll. Uncheck View > Roll Dice to resume editing."); end
+        if (bRolling) then rollStatus("Drag one die, click a pool or right-click for roll and return options. Uncheck View > Roll Dice to edit."); end
     end
     dFrame:Connect(nRoll, wx.wxEVT_COMMAND_MENU_SELECTED, rollMode);
 
@@ -830,9 +1180,16 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     end
     oSplit:SetMinimumPaneSize(230);
     oSplit:SplitVertically(oLeft, tCanvas.panel, 275);
+    tPile.turns = require("Windows.Architect.Turns").create(oTabs,tLayout,tPile.assignment,function() return tLayout; end,update,tPile.duplicate);
+    tRounds = require("Windows.Architect.Round").create(oTabs, tLayout, update);
     oOuter:SetMinimumPaneSize(185);
     oOuter:SetSashGravity(1);
     oOuter:SplitVertically(oSplit, oTabs, -285);
+    tPile.panes = paneSettings(oOuter,oSplit,oLeft);
+    oOuter:Connect(wx.wxEVT_COMMAND_SPLITTER_SASH_POS_CHANGING,function(e)
+        if (e:GetSashPosition() < 470) then e:SetSashPosition(470); end
+        e:Skip();
+    end);
     oBody:Add(oOuter, 1, wx.wxEXPAND);
     dPanel:SetSizer(oBody);
 
@@ -840,10 +1197,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @fqxn CFS.Windows.Architect.treeSelection
     @desc Resolves a user selection to its zone.
     !]]
-    local function treeSelection(oEvent)
-        if (not bLoading and oEvent:GetItem():IsOk()) then selectZone(tZones[oEvent:GetItem():GetValue()]); end
+    local function treeSelection(_,tEvent)
+        if (not bLoading and not bClosed and tEvent.Value) then selectZone(tZones[tEvent.Value]); end
     end
-    oTree:Connect(wx.wxEVT_COMMAND_TREE_SEL_CHANGED, treeSelection);
+    tPile.tree.on("selectionChanged",treeSelection);
 
     --[[!
     @fqxn CFS.Windows.Architect.rename
@@ -854,7 +1211,8 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         local s = oName:GetValue():match("^%s*(.-)%s*$");
         if (s ~= "" and s ~= oSelected.getName()) then
             oSelected.setName(s);
-            oTree:SetItemText(tItems[oSelected], treeLabel(oSelected));
+            if (tLayout.dice[oSelected]) then tLayout.dice[oSelected].setName(s); end
+            tPile.tree.setNodeText(tItems[oSelected],treeLabel(oSelected));
             update();
         end
     end
@@ -872,14 +1230,21 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @fqxn CFS.Windows.Architect.beginName
     @desc Activating an object selects its editable name in Properties.
     !]]
-    local function beginName(oEvent)
-        selectZone(tZones[oEvent:GetItem():GetValue()]);
+    local function beginName(_,tEvent)
+        if (not tZones[tEvent.Id]) then return; end
+        selectZone(tZones[tEvent.Id]);
         oName:SetFocus();
         oName:SelectAll();
     end
     oName:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED, rename);
+    tPile.caption:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED,function()
+        if (bLoading or bClosed or not oSelected) then return; end
+        local s = tPile.caption:GetValue():match("^%s*(.-)%s*$");
+        tLayout.captions[oSelected] = s ~= "" and s or nil;
+        update();
+    end);
     oName:Connect(wx.wxEVT_KILL_FOCUS, finishName);
-    oTree:Connect(wx.wxEVT_COMMAND_TREE_ITEM_ACTIVATED, beginName);
+    tPile.tree.on("itemActivated",beginName);
 
     --[[!
     @fqxn CFS.Windows.Architect.rebuild
@@ -887,7 +1252,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     !]]
     local function rebuild(oZone)
         bLoading = true;
-        oTree:DeleteAllItems();
+        for _,sId in ipairs(tPile.tree.getChildren()) do tPile.tree.removeNode(sId); end
         tItems, tZones = {}, {};
         addZone(oRoot);
         oTree:ExpandAll();
@@ -895,34 +1260,21 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         selectZone(oZone);
     end
 
-    local oMoving;
-    --[[!
-    @fqxn CFS.Windows.Architect.beginMove
-    @desc Allows dragging user placements, leaving the table and its required zones anchored.
-    !]]
-    local function beginMove(oEvent)
-        oMoving = tZones[oEvent:GetItem():GetValue()];
-        if (tLayout.kinds[oMoving] and not oMoving.isPinned()) then oEvent:Allow(); else oMoving = nil; end
-    end
-
     --[[!
     @fqxn CFS.Windows.Architect.endMove
-    @desc Drops a subtree into a zone and synchronizes both views after a valid move.
+    @desc Commit wxLuma's move or restore its original position without another notification.
     !]]
-    local function endMove(oEvent)
-        local oZone = oMoving;
-        oMoving = nil;
-        if (not oZone or not oEvent:GetItem():IsOk()) then return; end
-        local oParent = tZones[oEvent:GetItem():GetValue()];
-        local bOK, sError = pcall(tLayout.move, oZone, oParent);
+    local function endMove(oControl,tEvent)
+        local oZone = tZones[tEvent.Id];
+        local bOK,sError = pcall(tLayout.move,oZone,tZones[tEvent.Parent],tEvent.Index);
         if (not bOK) then
-            dFrame:SetStatusText(tostring(sError):gsub("^.-:%d+: ", "").."");
+            oControl.moveNode(tEvent.Id,tEvent.OldParent,tEvent.OldIndex,false);
+            dFrame:SetStatusText((tostring(sError):gsub("^.-:%d+: ", "")));
             return;
         end
-        rebuild(oZone);
+        selectZone(oZone);
     end
-    oTree:Connect(wx.wxEVT_COMMAND_TREE_BEGIN_DRAG, beginMove);
-    oTree:Connect(wx.wxEVT_COMMAND_TREE_END_DRAG, endMove);
+    tPile.tree.on("itemMoved",endMove);
 
     --[[!
     @fqxn CFS.Windows.Architect.focusName
@@ -938,7 +1290,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Confirms leaf deletion and warns about any discard restrictions that would be lifted.
     !]]
     local function deleteObject()
-        if (bClosed or bLoading or oMoving or oRoll:IsChecked() or tCanvas.panel:HasCapture()) then return; end
+        if (bClosed or bLoading or oTree:HasCapture() or oRoll:IsChecked() or tCanvas.panel:HasCapture()) then return; end
         local oTarget = oSelected;
         local bAllowed, sWarning = tLayout.canDelete(oTarget);
         if (not bAllowed) then dFrame:SetStatusText(sWarning); return; end
@@ -975,7 +1327,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     !]]
     function tActions.pin()
         oSelected.setPinned(not oSelected.isPinned());
-        oTree:SetItemText(tItems[oSelected], treeLabel(oSelected));
+        tPile.tree.setNodeText(tItems[oSelected],treeLabel(oSelected));
         properties();
     end
 
@@ -985,7 +1337,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     !]]
     function tActions.lock()
         oSelected.setLocked(not oSelected.isLocked());
-        oTree:SetItemText(tItems[oSelected], treeLabel(oSelected));
+        tPile.tree.setNodeText(tItems[oSelected],treeLabel(oSelected));
         update();
     end
 
@@ -998,7 +1350,23 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         if (oSelected and require("Windows.Architect.Events").edit(dFrame, tLayout, oSelected)) then update(); end
     end
 
-    dFrame:Connect(oOrderItem:GetId(), wx.wxEVT_COMMAND_MENU_SELECTED, function()
+    tPile.style:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+        if (require("Windows.Architect.CardEditor").style(dFrame,oSelected,tLayout.kinds[oSelected],tLayout.decks)) then update(); end
+    end);
+    tPile.access:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,tActions.access);
+    oCards:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+        local ok,changed = pcall(function() return require("Windows.Architect.CardEditor").show(dFrame,tLayout); end);
+        if (not ok) then require("Errors").report(changed);
+        elseif (changed) then update(); end
+    end);
+    oRulesItem:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
+        local bOK, vChanged = pcall(function()
+            return require("Windows.Architect.Rules").show(dFrame, tLayout);
+        end);
+        if (not bOK) then require("Errors").report(vChanged);
+        elseif (vChanged) then update(); end
+    end);
+    oOrderItem:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, function()
         if (require("Windows.Architect.Events").order(dFrame, tLayout)) then update(); end
     end);
 
@@ -1007,28 +1375,26 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Selects the clicked object before opening the shared popup.
     !]]
     local function context(dOwner, oZone, bCode)
-        if (not oZone or not tItems[oZone] or oRoll:IsChecked() or oMoving) then return; end
+        if (not oZone or not tItems[oZone] or oRoll:IsChecked() or oTree:HasCapture()) then return; end
         if (dOwner ~= oTree and oZone.isLocked()) then return; end
         selectZone(oZone);
         if (bCode) then tActions.code(); return; end
-        ObjectMenu.show(dOwner, tActions, tButtons.Zone:IsEnabled(), oDeleteItem:IsEnabled(), oZone, dOwner == oTree, not tLayout.dice[oZone] and tLayout.kinds[oZone] ~= "DMZ");
+        ObjectMenu.show(dOwner, tActions, tButtons.Zone:IsEnabled(), tPile.canDelete, oZone, dOwner == oTree);
     end
 
     --[[!
     @fqxn CFS.Windows.Architect.treeContext
     @desc Resolves a tree item to its current placement.
     !]]
-    local function treeContext(oEvent)
-        local oItem = oEvent:GetItem();
-        if (oItem:IsOk()) then context(oTree, tZones[oItem:GetValue()]); end
+    local function treeContext(_,tEvent)
+        if (tEvent.Id) then context(oTree,tZones[tEvent.Id]); end
     end
 
     tActions.rename, tActions.remove = focusName, deleteObject;
     tLayout.context = context;
-    oTree:Connect(wx.wxEVT_COMMAND_TREE_ITEM_RIGHT_CLICK, treeContext);
+    tPile.tree.on("itemRightClick",treeContext);
     oTree:Connect(wx.wxEVT_KEY_DOWN, objectKey);
     tCanvas.panel:Connect(wx.wxEVT_KEY_DOWN, objectKey);
-    dFrame:Connect(nDelete, wx.wxEVT_COMMAND_MENU_SELECTED, deleteObject);
 
     --[[!
     @fqxn CFS.Windows.Architect.showLimits
@@ -1039,6 +1405,8 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         oHeading:SetLabel((sHeading:gsub("&", "&&")));
         oHeading:SetToolTip(sHeading);
         oRemoveProfile:Enable(not tLayout.shared and oProfile:GetCount() > 2);
+        tPile.copyProfile:Enable(not tLayout.shared);
+        tPile.turns.assignment();
         oRename:Enable(not tLayout.shared);
         oEditProfile:Enable(not tLayout.shared);
         oRoleMin:Enable(not tLayout.shared);
@@ -1112,22 +1480,24 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Creates or renames a profile with a unique display name.
     !]]
     local function profileName(oEvent)
-        local bRename = oEvent:GetId() ~= oAddProfile:GetId();
+        local bCopy = oEvent:GetId() == tPile.copyProfile:GetId();
+        local bRename = not bCopy and oEvent:GetId() ~= oAddProfile:GetId();
         if (bRename and tLayout.shared) then return; end
-        local sName = wx.wxGetTextFromUser("Player profile name", bRename and "Rename Player Profile" or "New Player Profile",
-            bRename and tLayout.profile.getName() or "", dFrame);
+        local sName = wx.wxGetTextFromUser("Player profile name", bCopy and "Duplicate Profile" or bRename and "Rename Player Profile" or "New Player Profile",
+            bCopy and tLayout.profile.getName().." Copy" or bRename and tLayout.profile.getName() or "", dFrame);
         if (sName == "") then return; end
         local bOK, vResult;
         if (bRename) then
             bOK, vResult = pcall(tLayout.renameProfile, nCurrent, sName);
         else
-            bOK, vResult = pcall(tLayout.addProfile, sName);
+            bOK, vResult = pcall(tLayout.addProfile, sName, nil, false, bCopy and tLayout);
         end
         if (not bOK) then
             wx.wxMessageBox(tostring(vResult), "Player Profile", wx.wxOK + wx.wxICON_WARNING, dFrame);
             return;
         end
         fListProfiles(bRename and nCurrent or vResult);
+        tRounds.profiles();
         if (bRename) then showLimits(); update(); else switchProfile(); end
     end
 
@@ -1152,6 +1522,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         end
         local nRow = oProfile:GetSelection();
         fListProfiles();
+        tRounds.profiles();
         oProfile:SetSelection(math.min(nRow, oProfile:GetCount()-1));
         switchProfile();
     end
@@ -1171,10 +1542,11 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     local function phaseSelection()
         local oPhase = tLayout.phases[oPhases:GetSelection()+1];
         local bRegular = oPhase and not oPhase.isSetup();
+        tPile.copyPhase:Enable(not not bRegular);
         oRenamePhase:Enable(not not bRegular);
         oRemovePhase:Enable(not not bRegular);
         oEditPhase:Enable(oPhase ~= nil);
-        oPhases:SetToolTip(bRegular and "Runs each turn. Double-click to edit code and notes." or
+        oPhases:SetToolTip(bRegular and "Use in one or more turns. Double-click to edit code and notes." or
             "Setup is required and runs once before the first turn, even when empty. Double-click to edit code and notes.");
     end
 
@@ -1186,7 +1558,18 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         local nID, i = oEvent:GetId(), oPhases:GetSelection()+1;
         local oPhase = tLayout.phases[i];
         local bOK, sReason = true, nil;
-        if (nID == oAddPhase:GetId() or nID == oRenamePhase:GetId()) then
+        if (nID == tPile.copyPhase:GetId()) then
+            if (oPhase.isSetup()) then return; end
+            local sName = wx.wxGetTextFromUser("Phase name","Duplicate Phase",oPhase.getName().." Copy",dFrame);
+            if (sName == "") then return; end
+            bOK,sReason = pcall(tLayout.phaseName,sName);
+            if (bOK) then
+                i = #tLayout.phases;
+                local oCopy = tLayout.phases[i];
+                oCopy.setNotes(oPhase.getNotes());
+                tLayout.events.handlers(oCopy,tLayout.events.handlers(oPhase));
+            end
+        elseif (nID == oAddPhase:GetId() or nID == oRenamePhase:GetId()) then
             local bNew = nID == oAddPhase:GetId();
             local sName = wx.wxGetTextFromUser("Phase name", bNew and "New Phase" or "Rename Phase",
                 bNew and "" or oPhase.getName(), dFrame);
@@ -1199,7 +1582,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
             end
         elseif (nID == oRemovePhase:GetId()) then
             if (oPhase.isSetup() or not confirmRemoval("Delete phase "..oPhase.getName().." and all its phase-specific code?")) then return; end
-            tLayout.removePhase(i);
+            bOK,sReason = pcall(tLayout.removePhase,i);
             i = math.min(i, #tLayout.phases);
         else
             if (not require("Windows.Architect.Events").phase(dFrame, tLayout, i)) then return; end
@@ -1209,6 +1592,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         oPhases:Clear();
         for _, o in ipairs(tLayout.phases) do oPhases:Append(o.getName()); end
         oPhases:SetSelection(i-1);
+        tPile.turns.refresh();
         phaseSelection();
         update();
     end
@@ -1218,7 +1602,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     phaseSelection();
     oPhases:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, phaseSelection);
     oPhases:Connect(wx.wxEVT_COMMAND_LISTBOX_DOUBLECLICKED, phaseAction);
-    for _, oButton in ipairs({oAddPhase, oRenamePhase, oRemovePhase, oEditPhase}) do
+    for _, oButton in ipairs({oAddPhase, oRenamePhase, oRemovePhase, oEditPhase, tPile.copyPhase}) do
         oButton:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, phaseAction);
     end
     oRemoveProfile:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, deleteProfile);
@@ -1244,6 +1628,7 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     oProfile:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED, switchProfile);
     oAddProfile:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, profileName);
     oRename:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, profileName);
+    tPile.copyProfile:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,profileName);
     oProfile:Connect(wx.wxEVT_COMMAND_LISTBOX_DOUBLECLICKED, profileName);
 
     --[[!
@@ -1270,7 +1655,10 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Shows every recipe in the current game, including those with no placement.
     !]]
     local function refreshList(n)
+        local nDeck,nFilter = oList:GetSelection(),tPile.library:GetSelection();
         oList:Clear();
+        tPile.library:Clear();
+        tPile.recipes,tPile.filterIDs = {},{};
         local tCatalog = tLayout.session.catalog;
         for i, t in ipairs(tLayout.decks) do
             local count = 0;
@@ -1281,10 +1669,21 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
                 count = count+n;
             end
             tDeckCounts[i] = count;
-            oList:Append(t.name.."  -  "..t.kind.." ("..count..")");
+            if (t.kind == "Acceptance") then
+                if (n == i) then nFilter = #tPile.filterIDs; end
+                tPile.filterIDs[#tPile.filterIDs+1] = i;
+                tPile.library:Append(t.name.."  ("..#t.rules.." rules)");
+            else
+                if (n == i) then nDeck = #tPile.recipes; end
+                tPile.recipes[#tPile.recipes+1] = i;
+                oList:Append(t.name.."  -  "..t.kind.." ("..count..")");
+            end
         end
-        local bAvailable = #tLayout.decks > 0;
-        if (bAvailable) then oList:SetSelection((n or 1)-1); end
+        local bAvailable = #tPile.recipes > 0;
+        if (bAvailable) then oList:SetSelection(math.max(0,math.min(nDeck,#tPile.recipes-1))); end
+        if (#tPile.filterIDs > 0) then tPile.library:SetSelection(math.max(0,math.min(nFilter,#tPile.filterIDs-1))); end
+        for _,o in ipairs({tPile.rename,tPile.delete,tPile.modify,tPile.copyFilter}) do o:Enable(#tPile.filterIDs > 0); end
+        tPile.copyDeck:Enable(bAvailable);
         oEditRecipe:Enable(bAvailable);
         oRenameDeck:Enable(bAvailable);
         oRemoveDeck:Enable(bAvailable);
@@ -1305,14 +1704,9 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     !]]
     local function sideAssign()
         if (not tPile.canAssign()) then return; end
-        local i = oList:GetSelection()+1;
-        if (tLayout.decks[i].kind == "Acceptance") then
-            oSelected.setAcceptance(tLayout.decks[i]);
-            selectZone(oSelected);
-        else
-            for nRow,nIndex in ipairs(tPile.starts) do
-                if (i == nIndex) then oChoice:SetSelection(nRow); assign(); return; end
-            end
+        local i = tPile.recipes[oList:GetSelection()+1];
+        for nRow,nIndex in ipairs(tPile.starts) do
+            if (i == nIndex) then oChoice:SetSelection(nRow); assign(); return; end
         end
     end
 
@@ -1354,8 +1748,11 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         local nID = oEvent:GetId();
         local i;
         if (nID == oList:GetId() or nID == oEditRecipe:GetId()) then
-            i = oList:GetSelection()+1;
-            if (i == 0) then return; end
+            i = tPile.recipes[oList:GetSelection()+1];
+            if (not i) then return; end
+        elseif (nID == tPile.library:GetId() or nID == tPile.modify:GetId()) then
+            i = tPile.filterIDs[tPile.library:GetSelection()+1];
+            if (not i) then return; end
         elseif (nID == oEdit:GetId()) then
             i = tLayout.links[oSelected];
         elseif (nID == tPile.edit:GetId()) then
@@ -1375,15 +1772,23 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     @desc Renames a shared recipe or removes an unassigned one without disturbing placements.
     !]]
     local function changeRecipe(oEvent)
-        local i = oList:GetSelection()+1;
+        local nID = oEvent:GetId();
+        local bFilter = nID == tPile.copyFilter:GetId() or nID == tPile.rename:GetId() or nID == tPile.delete:GetId();
+        local bCopy = nID == tPile.copyFilter:GetId() or nID == tPile.copyDeck:GetId();
+        local i;
+        if (bFilter) then i = tPile.filterIDs[tPile.library:GetSelection()+1];
+        else i = tPile.recipes[oList:GetSelection()+1]; end
         local oRecipe = tLayout.decks[i];
         if (not oRecipe) then return; end
-        if (oEvent:GetId() == oRenameDeck:GetId()) then
-            local sName = wx.wxGetTextFromUser("Recipe name", "Rename Recipe", oRecipe.name, dFrame):match("^%s*(.-)%s*$");
-            if (sName == "" or sName == oRecipe.name) then return; end
+        local sKind = bFilter and "Card Filter" or "Recipe";
+        if (bCopy or nID == oRenameDeck:GetId() or nID == tPile.rename:GetId()) then
+            local sTitle = (bCopy and "Duplicate " or "Rename ")..sKind;
+            local sName = wx.wxGetTextFromUser(sKind.." name",sTitle,oRecipe.name..(bCopy and " Copy" or ""),dFrame):match("^%s*(.-)%s*$");
+            if (sName == "" or (not bCopy and sName == oRecipe.name)) then return; end
+            if (bCopy) then i = #tLayout.decks+1; end
             for j, oOther in ipairs(tLayout.decks) do
                 if (i ~= j and sName:lower() == oOther.name:lower()) then
-                    wx.wxMessageBox("Enter a unique name.", "Rename Recipe", wx.wxOK + wx.wxICON_WARNING, dFrame);
+                    wx.wxMessageBox("Enter a unique name.", sTitle, wx.wxOK + wx.wxICON_WARNING, dFrame);
                     return;
                 end
             end
@@ -1395,14 +1800,26 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
                 tLayout.decks[i] = CFS.Architect.DeckRecipe(tDraft);
             end
         else
-            if (not confirmRemoval("Delete recipe "..oRecipe.name.."?")) then return; end
+            if (not confirmRemoval("Delete "..sKind.." "..oRecipe.name.."?")) then return; end
             local bOK, sReason = pcall(tLayout.removeRecipe, i);
-            if (not bOK) then wx.wxMessageBox(tostring(sReason), "Delete Recipe", wx.wxOK + wx.wxICON_WARNING, dFrame); return; end
-            i = math.min(i, #tLayout.decks);
+            if (not bOK) then wx.wxMessageBox(tostring(sReason), "Delete "..sKind, wx.wxOK + wx.wxICON_WARNING, dFrame); return; end
+            i = nil;
         end
         refreshList(i);
         selectZone(oSelected);
     end
+    for _,o in ipairs({tPile.copyDeck,tPile.copyFilter,tPile.rename,tPile.delete}) do
+        o:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,changeRecipe);
+    end
+    tPile.library:Connect(wx.wxEVT_COMMAND_LISTBOX_DOUBLECLICKED,builder);
+    tPile.modify:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,builder);
+    tPile.assign:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,function()
+        local o = tLayout.decks[tPile.filterIDs[tPile.library:GetSelection()+1]];
+        if (o and tLayout.display[oSelected]) then
+            oSelected.setAcceptance(o);
+            selectZone(oSelected);
+        end
+    end);
     oRenameDeck:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, changeRecipe);
     oRemoveDeck:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, changeRecipe);
     oList:Connect(wx.wxEVT_COMMAND_LISTBOX_SELECTED,sideSelection);
@@ -1413,6 +1830,23 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     tPile.edit:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,builder);
     tPile.create:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED,builder);
     tPile.choice:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,tPile.acceptance);
+    tPile.role:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,function()
+        if (bLoading or bClosed or tLayout.kinds[oSelected]~="Discard") then return; end
+        oSelected.setPurpose(tPile.role:GetStringSelection());
+        update();
+    end);
+    function tPile.editFinish()
+        if (bLoading or bClosed or tLayout.kinds[oSelected]~="Deck") then return; end
+        local surface = oSelected.getSurface();
+        surface.CardFinish = tPile.finish:GetStringSelection();
+        surface.GlossStrength = tPile.strength:GetValue();
+        oSelected.setSurface(surface);
+        tPile.strength:Enable(surface.CardFinish~="Matte");
+        update();
+    end
+    tPile.finish:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,tPile.editFinish);
+    tPile.strength:Connect(wx.wxEVT_COMMAND_SPINCTRL_UPDATED,tPile.editFinish);
+    tPile.strength:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED,tPile.editFinish);
     oFace:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED,display);
     oChoice:Connect(wx.wxEVT_COMMAND_CHOICE_SELECTED, assign);
     oNew:Connect(wx.wxEVT_COMMAND_BUTTON_CLICKED, builder);
@@ -1429,7 +1863,8 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
             local nValue = oField:GetValue();
             if (nValue < oField:GetMin() or nValue > oField:GetMax()) then return; end
             t[nIndex] = nValue;
-            oSelected.setBounds(table.unpack(t));
+            local ok,s = tLayout.applyBounds({[oSelected]=t});
+            if (not ok) then properties(); dFrame:SetStatusText(s); return; end
             properties(nIndex);
         end
         oField:Connect(wx.wxEVT_COMMAND_SPINCTRL_UPDATED, editField);
@@ -1503,6 +1938,9 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
         tLayout.preview.close();
         tCanvas.rollMode(false);
         dSettings:Destroy();
+        if (not dFrame:IsIconized()) then tPile.panes.save(); end
+        tPile.tree.destroy();
+        tPile.luma.Theme.destroy();
         oState.close();
         fClosed();
         oEvent:Skip();
@@ -1568,13 +2006,16 @@ function Architect.create(dParent, sGame, pArchitect, fClosed)
     refreshList();
     selectZone(oRoot);
     show();
+    dFrame:Layout();
+    dPanel:Layout();
+    tPile.panes.restore();
     if (#tLayout.warnings > 0) then
         wx.wxMessageBox(table.concat(tLayout.warnings,"\n"),"Original sizes retained",wx.wxOK,dFrame);
     end
-    tWindow = {heading = oHeading, phases = oPhases, newPhase = oAddPhase, renamePhase = oRenamePhase, deletePhase = oRemovePhase,
+    tWindow = {pile=tPile, turns=tPile.turns, heading = oHeading, phases = oPhases, newPhase = oAddPhase, renamePhase = oRenamePhase, deletePhase = oRemovePhase,
         editPhase = oEditPhase, deleteProfile = oRemoveProfile, editProfile = oEditProfile, renameDeck = oRenameDeck,
         clock = oClock, source = oSource, tableView = oTableView, globalPlay = oGlobal, playerPlay = oPlayer, export = oExport,
-        deleteDeck = oRemoveDeck, editDeck = oEditRecipe, newDeck = oCreate, profiles = oProfile, newProfile = oAddProfile, renameProfile = oRename, totals = oTotals, profileMin = oRoleMin, profileMax = oRoleMax, deleteObject = oDeleteItem, frame = dFrame, tabs = oTabs, recipes = oList, assign = oAssign, placements = tPile.list, acceptance = tPile.choice, newAcceptance = tPile.new, editAcceptance = tPile.edit, sources = oSources, sourceTitle = oSourceTitle, face = oFace, name = oName, recipe = oChoice, objects = tButtons, roll = oRoll, colors = tColors, number = oNumber, ink = oInk, defaultInk = oDefault, material = oMaterial, options = oOptions, settings = dSettings, categories = oCategories, grid = oGrid, snap = oSnap, spacing = oSpacing, zoomRate = oRate, tree = oTree, fields = tFields, canvas = tCanvas.panel, layout = tLayout,
+        deleteDeck = oRemoveDeck, editDeck = oEditRecipe, newDeck = oCreate, profiles = oProfile, newProfile = oAddProfile, renameProfile = oRename, totals = oTotals, profileMin = oRoleMin, profileMax = oRoleMax, cardEditor = oCards, order = oOrderItem, rules = oRulesItem, frame = dFrame, tabs = oTabs, recipes = oList, assign = oAssign, placements = tPile.list, acceptance = tPile.choice, newAcceptance = tPile.new, editAcceptance = tPile.edit, sources = oSources, sourceTitle = oSourceTitle, face = oFace, purpose = tPile.role, access = tPile.access, cardFinish = tPile.finish, glossStrength = tPile.strength, name = oName, recipe = oChoice, objects = tButtons, roll = oRoll, colors = tColors, number = oNumber, ink = oInk, defaultInk = oDefault, material = oMaterial, options = oOptions, settings = dSettings, categories = oCategories, grid = oGrid, snap = oSnap, spacing = oSpacing, zoomRate = oRate, tree = oTree, fields = tFields, canvas = tCanvas.panel, layout = tLayout,
         show = show, close = close, save = save, selectZone = selectZone};
     oModal = wx.wxWindowDisabler(dFrame);
     return tWindow;

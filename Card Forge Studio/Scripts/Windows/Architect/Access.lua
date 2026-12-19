@@ -23,6 +23,33 @@ function Access.create(dParent, oZone, tNames, bShared)
     oBody:Add(oBook, 1, wx.wxEXPAND + wx.wxALL, 10);
     local tControls, tSeats, tRuleFields = {}, {}, {};
     local bLoading, nRule = true, 0;
+    local hints = {
+        Preset="Start with a group of permissions. Edit a field below to switch to Custom. Targeting rules stay unchanged.",
+        Scope="One per player creates separate copies. Alliance shares a copy with a team. Game shares one copy across the game.",
+        Owner="Whose object is this? Permissions set to Owner use this choice.",
+        Controller="Who directs this object? Choose Owner to follow ownership, or assign control separately.",
+        View="Who can see cards here when they are face up?",
+        Peek="Who may look at face-down cards privately without turning them over?",
+        Draw="Who may take cards from here? This does not grant permission to see the next card.",
+        Place="Who may put cards here? Accept From and Card Filter still check the source and the card.",
+        Select="Who may choose a card here? Selection alone does not reveal a hidden face.",
+        Source="Choose whether this permission belongs to one named card, a card type or an ability.",
+        Name="Enter the name of the card, card type or ability that receives this permission.",
+        Action="Choose the action this source may perform on a matching target in this area.",
+        Target="Limit this rule to a target type. Leave blank to allow any type.",
+        Basis="Use ownership or control when checking the relationship to the target.",
+        Relation="Choose whose targets qualify. Any removes the relationship restriction.",
+        Choice="Let the player choose an eligible target or have the game choose at random.",
+        Consent="Require permission before applying this action to the target.",
+        Shape="Arrange cards in a straight line or a curve.",
+        Facing="Choose which side of incoming cards faces up. Access still controls who sees the face.",
+        Lifetime="Choose whether this spread stays in play or is temporary.",
+        Spacing="Distance between cards as a percentage of card width. Lower values overlap more.",
+        Capacity="Maximum cards in this spread. Zero means unlimited.",
+        Minimum="Fewest cards a player must select in one selection.",
+        Maximum="Most cards a player may select at once. Capacity controls how many cards the spread holds."
+    };
+    local labels = {};
 
     --[[!
     @fqxn CFS.Windows.Architect.Access.page
@@ -43,7 +70,8 @@ function Access.create(dParent, oZone, tNames, bShared)
     local function row(oPanel, oSizer, sLabel)
         local oRow = wx.wxBoxSizer(wx.wxHORIZONTAL);
         oSizer:Add(oRow, 0, wx.wxEXPAND + wx.wxLEFT + wx.wxRIGHT + wx.wxTOP, 8);
-        oRow:Add(wx.wxStaticText(oPanel, wx.wxID_ANY, sLabel, wx.wxDefaultPosition, wx.wxSize(152,-1)), 0, wx.wxALIGN_CENTER_VERTICAL);
+        labels[oRow] = wx.wxStaticText(oPanel, wx.wxID_ANY, sLabel, wx.wxDefaultPosition, wx.wxSize(152,-1));
+        oRow:Add(labels[oRow], 0, wx.wxALIGN_CENTER_VERTICAL);
         return oRow;
     end
 
@@ -54,6 +82,8 @@ function Access.create(dParent, oZone, tNames, bShared)
     local function choice(oPanel, oRow, sKey, tValues)
         local o = wx.wxChoice(oPanel, wx.wxID_ANY, wx.wxDefaultPosition, wx.wxDefaultSize, tValues);
         o:SetName(sKey);
+        o:SetToolTip(hints[sKey]);
+        labels[oRow]:SetToolTip(hints[sKey]);
         oRow:Add(o, 1, wx.wxALIGN_CENTER_VERTICAL);
         tControls[sKey] = o;
         return o;
@@ -204,6 +234,8 @@ function Access.create(dParent, oZone, tNames, bShared)
             local oRow = row(dFan,oFan,({"Spacing (%)","Capacity (0 unlimited)","Minimum selected","Maximum selected"})[i]);
             local o = wx.wxSpinCtrl(dFan,wx.wxID_ANY,tostring(tSpread[s]),wx.wxDefaultPosition,wx.wxDefaultSize,
                 wx.wxSP_ARROW_KEYS,i == 1 and 1 or 0,i == 1 and 150 or 999,tSpread[s]);
+            o:SetToolTip(hints[s]);
+            labels[oRow]:SetToolTip(hints[s]);
             oRow:Add(o,1);
             tControls[s] = o;
         end
@@ -212,6 +244,9 @@ function Access.create(dParent, oZone, tNames, bShared)
     local dRules, oRules = page("Targeting");
     local oBar = row(dRules,oRules,"Scoped grant");
     local oList = wx.wxChoice(dRules,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(160,-1),{});
+    local grant = "A special permission for a named card, card type or ability. Leave empty for ordinary player actions.";
+    oList:SetToolTip(grant);
+    labels[oBar]:SetToolTip(grant);
     oBar:Add(oList,1,wx.wxALIGN_CENTER_VERTICAL);
 
     --[[!
@@ -267,6 +302,10 @@ function Access.create(dParent, oZone, tNames, bShared)
             o = wx.wxTextCtrl(dRules,wx.wxID_ANY,"");
             oRow:Add(o,1);
             o:Connect(wx.wxEVT_COMMAND_TEXT_UPDATED,describe);
+        end
+        if (not t[3]) then
+            o:SetToolTip(hints[s]);
+            labels[oRow]:SetToolTip(hints[s]);
         end
         tRuleFields[s] = o;
     end

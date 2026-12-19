@@ -33,6 +33,36 @@ local function main()
         oLeft:beginFrame(32,32,0,0,0); oLeft:draw(uProgram,uRGB,tTransform,{1,1,1,1});
         sPixels = oLeft:readPixels(32,32);
         assert(sPixels:byte(nOffset)==0 and sPixels:byte(nOffset+1)==255 and sPixels:byte(nOffset+2)==0);
+        -- Two instances fill opposite halves. Switching contexts must not
+        -- change which framebuffer the batch targets.
+        local uBatch = oLeft:createProgram([[#version 330 core
+layout(location=0) in vec3 aPosition;
+layout(location=1) in vec2 aUV;
+out vec2 vUV;
+void main() {
+    vUV=aUV;
+    gl_Position=vec4(aPosition.x+float(gl_InstanceID)-.5,aPosition.y*2.,0.,1.);
+}
+]],_OpenGL.FragmentShader);
+        oLeft:beginFrame(32,32,0,0,0);
+        oRight:beginFrame(32,32,0,0,0);
+        local function batch(oTarget,n)
+            oTarget:drawBatch(uBatch,uRGB,tTransform,{1,1,1,1},nil,n);
+        end
+        assert(not pcall(batch,oRight,2));
+        for _,n in ipairs({0,-1,1.5,1048577}) do assert(not pcall(batch,oLeft,n)); end
+        batch(oLeft,2);
+        assert(oLeft:readPixels(32,32)==sPixels,"Batch differs from single draw.");
+        local tNear = _OpenGL.transform(16,16,32,32,0,0,32,32);
+        tNear[15] = -.5;
+        for _,bDepth in ipairs({true,false}) do
+            oLeft:beginFrame(32,32,0,0,0,bDepth);
+            oLeft:draw(uProgram,uRGB,tNear,{1,1,1,1});
+            oLeft:draw(uProgram,uRGB,tTransform,{0,0,0,1});
+            assert(oLeft:readPixels(32,32):byte(nOffset+1)==(bDepth and 255 or 0));
+        end
+        oLeft:release(uBatch);
+        assert(not pcall(batch,oLeft,2));
         oLeft:present();
         assert(not pcall(function() oLeft:readPixels(33,32); end));
         oLeft:close(); oLeft:close();

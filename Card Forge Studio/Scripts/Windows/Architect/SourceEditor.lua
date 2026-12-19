@@ -13,9 +13,10 @@ local SourceEditor = {};
 @pulsarlua function SourceEditor.completion
 @desc Read documentation for published symbols once per editor window.
 @param table tEnv Gameplay globals for this session.
+@param table tRules Optional rule definitions for the editor.
 @ret table tSource Completion entries and their documentation.
 !]]
-function SourceEditor.completion(tEnv)
+function SourceEditor.completion(tEnv, tRules)
     local tPaths = {_Scripts.."/Globals/UserEnv.lua"};
     for sClass in pairs(tEnv.CFE) do
         tPaths[#tPaths+1] = _Scripts.."/Architect/API/"..sClass..".lxc";
@@ -47,6 +48,7 @@ function SourceEditor.completion(tEnv)
             tItems[#tItems+1] = {name=sName, kind=tDoc.kind};
         end
     end
+    if (tRules) then require("Architect.Rules").complete({items=tItems, docs=tVisible}, tRules); end
     table.sort(tItems, function(tLeft, tRight) return tLeft.name < tRight.name; end);
     return {items=tItems, docs=tVisible};
 end
@@ -108,7 +110,7 @@ function SourceEditor.create(dParent, tSession, fClosed)
     local EditorSettings = require("Windows.EditorSettings");
     local WindowState = require("Windows.WindowState");
     local tLibrary = require("Architect.EngineScripts").prepare(FS.Game.Scripts);
-    local tSource = SourceEditor.completion(tSession.env);
+    local tSource = SourceEditor.completion(tSession.env, require("Architect.Rules").decode(tSession.rules.saved));
     local tFiles = {};
     for _, tGroup in ipairs(tLibrary.groups) do
         for _, tFile in ipairs(tGroup) do tFiles[#tFiles+1] = tFile; end

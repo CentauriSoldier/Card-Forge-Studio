@@ -164,6 +164,19 @@ function DicePhysics.launch(s)
 end
 
 --[[!
+@fqxn CFS.Architect.DicePhysics.toss
+@desc Use the same hand and release model for a preview group or a single reroll.
+!]]
+function DicePhysics.toss(s)
+    s.quiet, s.slideTime, s.height = 0, 0, s.size*0.6;
+    DicePhysics.pickup(s);
+    DicePhysics.hold(s,0.3+math.random());
+    local a = math.random()*2*math.pi;
+    s.vx, s.vy = 640*math.cos(a), 640*math.sin(a);
+    DicePhysics.launch(s);
+end
+
+--[[!
 @fqxn CFS.Architect.DicePhysics.result
 @desc Reads a stationary solid. The D4 vertex points opposite the supporting face normal.
 !]]

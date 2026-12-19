@@ -196,6 +196,114 @@ In single-player, wait for **Start**. In multiplayer, show ready and pending pla
 
 The host or server owns time and fires gameplay callbacks once. Clients display synchronized time. Reconnecting clients receive current clock and timer state without replaying past gameplay events.
 
+## Local tests from Architect
+
+The active Engine is bundled in Studio. Architect starts its Windows launcher with `--architect "<saved Architect.lua>" <profile-counts> <viewer> "<game title>"`. Counts are comma-separated in saved profile order, including zeros. Viewer zero opens Global Test. A positive, one-based seat opens Single Seat Test. A project launch enters development mode directly. A normal start still opens the library.
+
+GameLoader.open reads saved bytes through Architect.Storage.decode. GameLoader.build constructs the same LXC Session and Placement trees that a future package adapter should produce from equivalent data. The table exists once. Each seat has its own tree. A placement with Game scope appears only at the first seat for that profile. Architect.TableLayout supplies footprints and orientation. The OpenGL page offers camera movement and placement inspection. DeckLoader reads saved card rows for referenced sets and uses Architect's recipe builder to create a separate CoG deck at each assigned placement. Each card has an independent mesh. Draw an aligned pile as one solid using the upper card's geometry and the full stack height, with 0.30 mm per card. CardArtwork caches textures for the session. One Studio preview worker per requested set reuses a temporary copy for fronts and backs. Opening test setup starts one idle Studio worker. It initializes Studio before copying any game data. Cancel signals it to stop. Once the Engine launches, Architect can prepare the first shared back while the Engine initializes, provided the saved face-down recipe uses a single set and a shared back. The Engine verifies the set, canvas and process before using this worker. The requested row and face must match to reuse its prepared image. Architect monitors the worker and cleans its temporary folder after exit. Direct launches use on-demand workers. The cut mask uses a bulk grayscale read and preserves existing image alpha. A set with shared backs uses its PNG back row (zero selects row one). Individual backs and fronts use the card row. Set, effective row and face identify a texture. Resolve the card canvas from the set, then Studio preferences, then white. Keep the surrounding preview background separate. Use the saved set print profile to mask and crop bleed from both faces and shape the paper edges. Unprofiled sets retain the full image. Lighting still affects the printed colors. Architect's row-only builder requests remain uncut front previews. After presenting the table, local development tests can prepare up to two upcoming hand faces per eligible shared deck. Use the same seat, destination, visibility and capacity checks as drawing. All seats does no look-ahead. Rebuild the pending list on a draw or seat change. Prioritize visible requests over pending speculation and request the hand before the newly exposed deck. On shutdown, signal the workers to stop, allow an active render to finish and remove private folders after process exit. Preloading changes neither the deck nor the faces visible to a viewer. Never send an unauthorized client future draws. Game setup, gameplay callbacks and turns remain pending.
+
+In local tests the seat selector also identifies the acting player. All seats is read-only and hides private hands. Single Seat Test fixes the acting player. A primary click picks the nearest solid in the rendered camera view. Session.draw checks membership in the shared tree, the Draw audience, the top card and exactly one eligible player-owned hand before transferring the same CoG card and mesh. Hand Place access and spread capacity apply. Card thresholds and selection limits do not cap draws. Everyone, explicit seats and profile audiences are supported. Unresolved relationships do not grant access. Only the active owner with View access sees face-up hand art, even if another seat has cached the texture. This is local presentation privacy. Multiplayer still requires server validation and withholding private data from unauthorized clients.
+
+The development window opens full screen with a vertical camera. Fit table uses the player-count outline, and Home uses the current seat. The shared center and the spaces between play areas are part of one cherry wood surface. An authored Display Text label is optional. The table and placements use X and Z for the board plane, with Y increasing upward. TableRenderer supplies perspective, a warm overhead light, material highlights and approximate contact shadows through the existing OpenGL quad bridge. The table opts into depth testing. Other plugin users retain painter order by default. F11 toggles full screen. Escape and Exit Test close the simulation. Scripts/Tests/TableRenderer.lua checks the frame buffer with Studio Lua and the Engine directory, including black world pixels at zero intensity.
+
+### Optional event effects (planned)
+
+Allow Architect to associate an optional visual effect with an event. Events
+with no effect assigned still run normally. Keep the effect separate from the
+gameplay result so presentation can be disabled without changing the rules.
+
+### Gameplay API and player restrictions (planned)
+
+Architect rules govern ordinary player actions. For every gameplay restriction,
+the API should let game scripts inspect the configured rule and ask whether a
+proposed action would pass, including the reason for a denial. For example, a
+script can read a destination's Card Filter, Accept From list and capacity,
+then check a move without changing game state.
+
+Scripted actions follow the configured rules by default. An authorized game
+script can explicitly override individual restrictions or bypass all gameplay
+restrictions for one action. Overrides leave the saved rules and subsequent
+player actions unchanged.
+
+The server authorizes and executes overrides. A client cannot grant itself an
+override. Object integrity, server authority and the isolation of personal
+files remain mandatory, including during a full gameplay override.
+
+### Development test setup
+
+ArchitectTest.lua is a development-only file beside Architect.lua. Studio reads
+its data without executing it. It stores player counts by profile and the last
+Single Seat choice. Copy it with the source project. Exclude it from every
+exported game package. The Engine receives resolved counts and a viewer at
+launch and does not need this file.
+
+### Playing cards
+
+Card Spots reuse the incoming pile settings. Purpose distinguishes Play (one card),
+Reserved (no manual placement) and Discard (stack). An ordinary zone groups
+objects. It does not bypass a spot's filter. Resolve each destination inside its
+own seat tree. Spots intersecting a DMZ reject interaction.
+
+Hand-to-spot moves apply the destination facing. Moving between Play spots keeps
+the current facing, 45-degree orientation and original finish. Selection requires
+Select in on the source, placement requires Place into on the destination, and
+flipping also requires View. F flips and Q/E rotate the hovered card. Space
+plus drag and middle drag remain camera controls. The desktop session changes
+state once and animates the result. Rejected moves return to their source.
+
+### Local discard
+
+Drag a card from the selected seat's hand onto a Discard. Check the hand's Select
+permission, destination Place permission, source references and acceptance filter
+before transferring the same card. The pile starts empty and determines facing.
+Shared discards default to public viewing and no placement. The Public discard
+preset enables placement by everyone. A profile discard defaults to owner placement.
+
+An accepted drop animates into the pile while the remaining hand closes up.
+An invalid drop returns the card to its slot. Switching seats clears the motion
+without undoing an accepted move. The renderer shows the previous top during landing.
+
+### Card finishes and inspection
+
+Deck placements supply Matte, Satin or Gloss and a strength from 0 to 100 percent.
+Cards keep their originating deck's finish when drawn. The table requests four
+samples per pixel with a single-sample fallback. The coating reacts to the room
+light and camera angle. The enlarged preview uses the original printed artwork.
+The client remembers the preferred side locally, defaulting to Left. Switch
+temporarily when the pointer enters the preferred rectangle and return once
+the pointer clears it by a small margin. Leaving the card ends the preview.
+
+Each frame picks the nearest visible card under the pointer, respecting cut corners.
+Only an exposed table front with View permission qualifies for the side preview.
+The selected player's hand fans out in camera space. Its placement defines ownership
+and permissions without drawing a tray. A successful draw animates from the projected
+deck into the fan over half a second. Hover lifts and straightens the card at 109%
+size. Resting slots keep overlapping cards selectable. Private faces require the
+owner's seat and View permission. Cached artwork grants no access. Seat changes
+clear previous animations and previews even if the pointer stays still.
+
+### Desktop and headset play
+
+Keep one Engine per operating-system user across normal and Architect launches. Studio can run independently. Reserve primary clicks and drags for play and right-click for context actions. Hold W, A, S or D on the focused canvas to pan up, left, down or right. Normalize diagonal speed and stop when focus leaves the canvas. Mouse panning uses the middle button or Space and a primary drag. Shift and middle drag control tilt.
+
+Develop optional VR alongside desktop features. A common world uses the same physical scale and placement identities for both. Keep the desktop launch independent of any headset runtime. Plan OpenXR views per eye, tracked hands or controller poses, seated recentering and accessible reach. Map mouse and tracked input to the same select, grip, draw, move, release and cancel actions. The server validates gameplay requests from either input path. Respect private faces in both eyes. Test occlusion, text size, comfort and frame timing on hardware before claiming headset support.
+
+### Audio design
+
+Provide a local master volume and separate volume and mute controls for personal music, game music, room ambience and concurrent effects. Keep personal tracks, playback state and the selected folder on the listener's device. Let players opt in by choosing a music folder. The Engine media player may scan that folder, index supported tracks locally and play them until access is revoked. Provide the same local media controls on desktop and in VR. Let the listener choose whether personal music ducks or replaces game music. The player belongs exclusively to the Engine client. Expose no personal file access through Architect, game packages, scripts or the gameplay API. Never share local paths, file handles, playlists or track metadata with those systems or the server. Game audio references can resolve only approved game assets. Games cannot bypass local mute.
+
+Architect should support optional game music, ambient loops and sound cues on built-in and custom events, including card draws, plays, destruction and dice. A blank assignment is silent. Resolve each occurrence once, with a script replacement or explicit silence taking precedence over an object override and then the event default. Leave the saved binding untouched. Use game asset identifiers and validate references in Architect. Emit gameplay cues to authorized listeners only after action approval. Position physical sounds at their world origin relative to the local listener. Keep media controls independent of gameplay. The mixer, event authoring and gameplay API remain planned.
+
+### Next steps for physical game objects
+
+- Give every physical LXC instance a transform and lit geometry. Keep logical zones and blocked space invisible by default. Preserve local bounds for layout and interaction.
+- Extend depth handling to moving cards, cast shadows, reflected surroundings and multiple lights. Let Architect configure rooms, finishes and emissive details. Without light or emission the world must be black. Interface controls remain readable.
+- Extend exposed deck artwork to individually movable cards. Respect private information even while turning a card. Support event-driven animations such as lifting a card, spinning it and removing it after the effect finishes. Verify readability in motion across monitor sizes.
+
+Run Scripts/Tests/GameLoader.lua with the Engine directory, optionally followed by a saved project file and the count list. Appending --smoke to the development launch renders a frame and closes the test without writing the welcome-page check file.
+
+Packaging remains undecided. Preserve the existing CFA integration and the earlier encrypted-container proposal as design research. Local launches do not depend on either. Future formats should supply equivalent game data without adding separate gameplay paths.
+
 ## From the Games list to a playable table
 
 **Proposed next milestone.** Open a small local table from the Games list,
@@ -916,3 +1024,16 @@ folders were independent pinned copies, IDs were arbitrary nonempty strings or
 index one was top have been superseded by the current contracts. Plugin files,
 plugin documentation, junction targets and runtime code were not changed by this
 consolidation.
+
+
+## Multi-card play surfaces
+
+A Play Area holds ordered groups of card instances. Placement checks the seat, source, area filter, occupancy and available space before committing a move. A drop on an exposed card requests stacking. Matching uses the set and row. Custom can check separate filters for incoming and target cards. Explicit card settings override area defaults, and a registered decision function receives the incoming and target instances. An error rejects the stack. The local session uses the same renderer hit tests for exposed cards and visible artwork. Hidden guides retain their hit geometry.
+
+The host can register a decision with CFE.PlayArea.setStackRule. General game-script dispatch, including BeforeStack and OnStack, remains a separate Engine task. The local loader reads layout data without executing authored scripts.
+
+## Local test log and chat
+
+Log opens a session-only sidebar with the latest 500 entries. Enter from the table opens chat for the current seat. Enter sends and Escape returns focus to the table. All seats is read-only. Messages identify the seat and profile, with a separate color per seat. Chat, Game and Errors filters affect presentation only. No messages are transmitted or written to disk.
+
+Public action summaries omit card identities. Rejections, chat drafts and caught errors belong to the viewing seat. Only development sessions include diagnostic details. Future network delivery must enforce visibility and sender identity on the server before sending any entry to a client.

@@ -1,0 +1,171 @@
+--[[!
+@fqxn CardForgeEngine.Session
+@desc One table with an independent placement tree per seat and a single shared area.
+!]]
+namespace CardForgeEngine
+{
+    class Session
+    {
+        private final tSeats = null;
+        private final tShared = null;
+        private final nViewer = null;
+        private final sTitle = null;
+        private final bDevelopment = null;
+
+        public Session(tSeats, tShared, nViewer, sTitle, bDevelopment)
+        {
+            assert(#tSeats > 0 and #tSeats <= 99, "Choose 1 to 99 seats.");
+            assert(nViewer == 0 or tSeats[nViewer], "Unknown seat.");
+            this.tSeats = tSeats;
+            this.tShared = tShared;
+            this.nViewer = nViewer;
+            this.sTitle = sTitle;
+            this.bDevelopment = bDevelopment;
+        }
+
+        public getTitle() { return this.sTitle; }
+        public isDevelopment() { return this.bDevelopment; }
+        public getViewer() { return this.nViewer; }
+        public getSeatCount() { return #this.tSeats; }
+        public getArea(nSeat)
+        {
+            return nSeat == 0 and this.tShared or assert(this.tSeats[nSeat], "Unknown seat.");
+        }
+
+        private destination(nSeat,oSource)
+        {
+            if (nSeat==0) then return false,"Select a seat to draw."; end
+            local seat = this.tSeats[nSeat];
+            if (not seat or (this.nViewer~=0 and this.nViewer~=nSeat)) then
+                return false,"This seat cannot act.";
+            end
+            local function contains(root)
+                for _,child in ipairs(root.getChildZones()) do
+                    if (child==oSource or contains(child)) then return true; end
+                end
+                return false;
+            end
+            if (not contains(this.tShared.root) or oSource.getKind()~="Deck") then
+                return false,"Choose a shared deck.";
+            end
+            if (not oSource.allows("Draw",nSeat,seat.name)) then
+                return false,"This seat cannot draw from that deck.";
+            end
+            if (not oSource.getTopCard()) then return false,"Deck is empty."; end
+            local hands = {};
+            local function collect(root)
+                for _,child in ipairs(root.getChildZones()) do
+                    if (child.acceptsDraw(nSeat,seat.name)) then table.insert(hands,child); end
+                    collect(child);
+                end
+            end
+            collect(seat.root);
+            if (#hands==0) then return false,"No available hand for this seat."; end
+            if (#hands>1) then return false,"More than one hand can receive this card."; end
+            return hands[1];
+        }
+
+        private handFace(hand,nSeat)
+        {
+            return hand.getSpread().Facing~="Down" and hand.allows("View",nSeat,this.tSeats[nSeat].name)
+                and "front" or "back";
+        }
+
+        public preload(nSeat,request)
+        {
+            if (not this.bDevelopment or nSeat==0) then return; end
+            local function visit(root)
+                for _,child in ipairs(root.getChildZones()) do
+                    if (child.getKind()=="Deck") then
+                        local hand = this.destination(nSeat,child);
+                        if (hand) then
+                            local spread = hand.getSpread();
+                            local face = this.handFace(hand,nSeat);
+                            local capacity = spread.Capacity or 0;
+                            local count = capacity>0 and math.min(2,capacity-#hand.getHandCards()) or 2;
+                            for i=0,count-1 do
+                                local card = child.getTopCard(i);
+                                if (card) then request(card,card.keys[face],face); end
+                            end
+                        end
+                    end
+                    visit(child);
+                end
+            end
+            visit(this.tShared.root);
+        }
+
+        public draw(nSeat,oSource)
+        {
+            local hand,reason = this.destination(nSeat,oSource);
+            if (not hand) then return false,reason; end
+            local card,face = oSource.getTopCard(),this.handFace(hand,nSeat);
+            hand.drawFrom(oSource);
+            return true,"Drew one card. Deck remaining: "..oSource.getDeck().getCardCount(),card,face;
+        }
+
+        private spot(o)
+        {
+            if (this.tShared.spots[o]) then return not this.tShared.blocked[o]; end
+            for _,area in ipairs(this.tSeats) do
+                if (area.spots[o]) then return not area.blocked[o]; end
+            end
+            return false;
+        }
+
+        private canSelect(nSeat,source,card)
+        {
+            local seat = this.tSeats[nSeat];
+            if (not seat or not card or (this.nViewer~=0 and this.nViewer~=nSeat)) then return false; end
+            local function owns(root)
+                for _,child in ipairs(root.getChildZones()) do
+                    if ((child==source and child.getKind()=="Hand") or owns(child)) then return true; end
+                end
+                return false;
+            end
+            local played = this.spot(source) and source.getPurpose()=="Play" and source.containsCard(card);
+            return (played or owns(seat.root)) and source.allows("Select",nSeat,seat.name);
+        }
+
+        public place(nSeat,source,card,dest,target)
+        {
+            if (not this.canSelect(nSeat,source,card)) then return false,"Cannot select this card."; end
+            if (not this.spot(dest) or source==dest and dest.getKind()~="PlayArea") then return false,"Drop on an available card spot."; end
+            local profile = this.tSeats[nSeat].name;
+            if (not dest.allows("Place",nSeat,profile)) then return false,"This seat cannot place cards here."; end
+            return dest.receiveCard(source,card,profile,target);
+        }
+
+        public discard(nSeat,source,card,dest)
+        {
+            if (not this.spot(dest) or dest.getPurpose()~="Discard") then return false,"Choose a discard pile."; end
+            return this.place(nSeat,source,card,dest);
+        }
+
+        public turnCard(nSeat,source,card,action)
+        {
+            if (not this.spot(source) or not this.canSelect(nSeat,source,card)) then
+                return false,"Cannot turn this card.";
+            end
+            if (action=="Flip") then
+                if (not source.allows("View",nSeat,this.tSeats[nSeat].name)) then return false,"No view access."; end
+                card.instance.flip();
+                return true,"Card flipped.";
+            end
+            if (action~="Left" and action~="Right") then return false,"Unknown rotation."; end
+            local old = card.rotation;
+            card.rotation = ((old or 0)+(action=="Left" and -1 or 1))%8;
+            if (source.getKind()=="PlayArea" and not source.reflow()) then
+                card.rotation = old;
+                return false,"No room to rotate.";
+            end
+            return true,"Card rotated.";
+        }
+
+        public plan(nHome)
+        {
+            assert(this.nViewer == 0 or this.nViewer == nHome, "Single seat test has a fixed viewpoint.");
+            return require("Architect.TableLayout").build(this.tSeats,this.tShared,nHome);
+        }
+    }
+}

@@ -21,6 +21,8 @@ local tGroups = {
         {"OnGameWin","Handle a win for the whole game. Use OnPlayerWin for an individual player."},
         {"OnGameLoss","Handle a loss for the whole game. One player losing need not end the match."},
         {"OnGameDraw","Handle a tied game. For taking cards from a pile, use the deck's OnDraw."},
+        {"OnRoundStart","Runs once before the first turn in the round. Set the turn sequence on the Rounds tab."},
+        {"OnRoundEnd","Runs once after the last scheduled turn in the round finishes."},
         {"OnTurnStart","Runs at the start of every turn, regardless of whose turn it is."},
         {"OnTurnEnd","Runs at the end of every turn."},
         {"OnPhaseStart","Phase start. "..sPhase},

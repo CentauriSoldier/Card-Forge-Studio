@@ -1,0 +1,101 @@
+--[[!
+@fqxn CFE.Roll
+@pulsarlua class Roll
+@desc A temporary roll request with or without a dice pool. The server validates the request and owns the result.
+!]]
+namespace CFE {
+    final class Roll {
+        --[[!
+        @fqxn CFE.Roll.Roll
+        @desc Creates the API for this match.
+        !]]
+        public Roll() {
+        }
+
+        --[[!
+        @fqxn CFE.Roll.create
+        @pulsarlua function CFE.Roll.create
+        @desc Describe a roll. Missing dice are temporary. Gameplay stub. Planned contract.
+        @param number nCount Number of dice.
+        @param number nSides Faces per die.
+        @param number nModifier Signed whole bonus or penalty.
+        @ret Roll oRoll Pending request.
+        !]]
+        public create(nCount, nSides, nModifier) {
+            error("CFE.Roll.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Roll.request
+        @pulsarlua function CFE.Roll.request
+        @desc Ask the server to reserve and throw dice. Invalid landings wait for a reroll. Gameplay stub. Planned contract.
+        @param Roll oRoll Active roll.
+        @param Player oPlayer Requesting player.
+        @param DicePool|nil oPool Optional supply of dice.
+        @ret void none No return value.
+        !]]
+        public request(oRoll, oPlayer, oPool) {
+            error("CFE.Roll.request is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Roll.reroll
+        @pulsarlua function CFE.Roll.reroll
+        @desc Throw only the specified dice again before completion. Gameplay stub. Planned contract.
+        @param Roll oRoll Active roll.
+        @param table tIndices One-based die indices.
+        @ret void none No return value.
+        !]]
+        public reroll(oRoll, tIndices) {
+            error("CFE.Roll.reroll is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Roll.keep
+        @pulsarlua function CFE.Roll.keep
+        @desc Include or exclude one result before completion. Gameplay stub. Planned contract.
+        @param Roll oRoll Active roll.
+        @param number nIndex One-based die index.
+        @param boolean bKeep Include this die in the total.
+        @ret void none No return value.
+        !]]
+        public keep(oRoll, nIndex, bKeep) {
+            error("CFE.Roll.keep is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Roll.adjust
+        @pulsarlua function CFE.Roll.adjust
+        @desc Apply a signed adjustment to a single result before completion. Gameplay stub. Planned contract.
+        @param Roll oRoll Active roll.
+        @param number nIndex One-based die index.
+        @param number nAmount Adjustment to the rolled value.
+        @ret void none No return value.
+        !]]
+        public adjust(oRoll, nIndex, nAmount) {
+            error("CFE.Roll.adjust is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Roll.getResult
+        @pulsarlua function CFE.Roll.getResult
+        @desc Read individual faces, kept values, adjustments, modifier and total, independent of temporary dice. Gameplay stub. Planned contract.
+        @param Roll oRoll Active roll.
+        @ret table|nil tResult Final snapshot, or nil until completion.
+        !]]
+        public getResult(oRoll) {
+            error("CFE.Roll.getResult is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Roll.cancel
+        @pulsarlua function CFE.Roll.cancel
+        @desc Release reservations and temporary dice without completing the roll. Gameplay stub. Planned contract.
+        @param Roll oRoll Active roll.
+        @ret void none No return value.
+        !]]
+        public cancel(oRoll) {
+            error("CFE.Roll.cancel is not implemented.", 2);
+        }
+    }
+}

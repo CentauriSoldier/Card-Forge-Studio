@@ -1,0 +1,374 @@
+--[[!
+@fqxn CardForgeEngine.Placement
+@desc A session-local instance of an authored rectangle. Children use parent-local units.
+!]]
+namespace CardForgeEngine
+{
+    class Placement
+    {
+        private final tDefinition = null;
+        private final tChildren = null;
+        private final nSeat = null;
+        private final tPile = null;
+
+        public Placement(tDefinition, nSeat, nIndex)
+        {
+            this.tDefinition = tDefinition;
+            this.tChildren = {};
+            this.nSeat = nSeat;
+            this.tPile = {hand={},index=nIndex};
+        }
+
+        public setDeck(oDeck,tCards)
+        {
+            assert(this.getKind()=="Deck" and not this.tPile.deck,"Invalid starting deck.");
+            this.tPile.deck,this.tPile.cards = oDeck,tCards;
+        }
+
+        public setDiscard(oDeck,oFilter,sPurpose)
+        {
+            assert(this.getKind()=="Discard" and not this.tPile.deck,"Invalid discard.");
+            this.tPile.deck,this.tPile.cards,this.tPile.filter = oDeck,{},oFilter;
+            this.tPile.purpose = sPurpose;
+        }
+
+        public getIndex() { return this.tPile.index; }
+
+        public getPurpose() { return this.tPile.purpose; }
+
+        public getPresentation()
+        {
+            local t = this.tDefinition.Settings;
+            local a = t and t[#t] and t[#t].Presentation;
+            local copy = {};
+            for k,v in pairs(a and a[1] or {}) do copy[k]=v; end
+            return copy;
+        }
+
+        public setArea(filter,filters)
+        {
+            assert(this.getKind()=="PlayArea" and not this.tPile.groups,"Invalid area.");
+            this.tPile.groups,this.tPile.positions,this.tPile.filters = {},{},filters;
+            this.tPile.purpose,this.tPile.filter = "Play",filter;
+        }
+
+        public setStackRule(rule)
+        {
+            assert(this.tPile.groups and (rule==nil or rawtype(rule)=="function"),"Invalid stack rule.");
+            this.tPile.rule=rule;
+        }
+
+        public getPositions() { return this.tPile.positions; }
+
+        public containsCard(card)
+        {
+            if (not this.tPile.groups) then return this.getTopCard()==card; end
+            for _,v in ipairs(this.tPile.positions) do if (v.card==card) then return true; end end
+            return false;
+        }
+
+        private arrange(groups)
+        {
+            local t = this.tDefinition;
+            return require("Scripts.Services.DeckLoader").arrange(groups,t.Width,t.Height,this.getPresentation().Flow=="Columns");
+        }
+
+        public reflow()
+        {
+            local positions = this.arrange(this.tPile.groups);
+            if (not positions) then return false; end
+            this.tPile.positions=positions;
+            return true;
+        }
+
+        private without(card)
+        {
+            local groups = {};
+            for _,group in ipairs(this.tPile.groups) do
+                local copy = {};
+                for _,slot in ipairs(group) do
+                    if (slot.card~=card) then copy[#copy+1]=slot; end
+                end
+                if (#copy>0) then groups[#groups+1]=copy; end
+            end
+            return groups;
+        }
+
+        public releaseCard(card)
+        {
+            if (not this.tPile.groups) then return this.takeTop(); end
+            local groups = this.without(card);
+            local positions = this.arrange(groups);
+            if (not positions) then
+                -- A narrower stack can change line breaks. Keep the remaining
+                -- legal positions if a new packing would overflow.
+                positions = {};
+                for _,slot in ipairs(this.tPile.positions) do
+                    if (slot.card~=card) then positions[#positions+1]=slot; end
+                end
+            end
+            this.tPile.groups,this.tPile.positions=groups,positions;
+            return card;
+        }
+
+        private insertCard(card,target)
+        {
+            local style = this.getPresentation();
+            local slots = this.tPile.positions;
+            if ((style.Capacity or 0)>0 and #slots>=style.Capacity and not this.containsCard(card)) then
+                return false,"Area is at capacity.";
+            end
+            local groups = this.without(card);
+            local slot = {card=card,x=0,z=0};
+            if (target) then
+                if (target==card or not this.containsCard(target)) then return false,"Missing stack target."; end
+                for k,v in pairs(card.stack or {}) do style[k]=v; end
+                local mode = style.Stack or "Off";
+                local allow = mode=="Any" or mode=="Matching" and card.set==target.set and card.row==target.row;
+                if (mode=="Custom" and (style.Incoming or style.TargetFilter)) then
+                    local filters=this.tPile.filters;
+                    allow=(not style.Incoming or filters[style.Incoming] and filters[style.Incoming].matches(card.source))
+                        and (not style.TargetFilter or filters[style.TargetFilter] and filters[style.TargetFilter].matches(target.source));
+                end
+                if (this.tPile.rule) then
+                    if (this.tPile.checking) then return false,"Stack rule already active."; end
+                    this.tPile.checking=true;
+                    local ok,result = pcall(this.tPile.rule,card.instance,target.instance);
+                    this.tPile.checking=false;
+                    if (not ok) then return false,"Stack rule failed."; end
+                    allow = result==true or rawtype(result)=="table";
+                    if (rawtype(result)=="table") then
+                        local valid,opts = pcall(require("Architect.Rules").presentation,result);
+                        if (not valid) then return false,"Invalid stacking options."; end
+                        for k,v in pairs(opts) do style[k]=v; end
+                    end
+                end
+                if (not allow) then return false,"Cannot stack these cards."; end
+                local dir = style.Direction or "Right";
+                local f = (style.Spacing or 22)/100;
+                local dx = (dir=="Right" and 1 or dir=="Left" and -1 or 0)*card.width*f;
+                local dz = (dir=="Down" and 1 or dir=="Up" and -1 or 0)*card.depth*f;
+                for _,group in ipairs(groups) do
+                    local anchor;
+                    for _,v in ipairs(group) do if (v.card==target) then anchor=v; end end
+                    if (anchor) then
+                        slot.x,slot.z=anchor.x+dx,anchor.z+dz;
+                        for i=1,#group do
+                            local occupied=false;
+                            for _,v in ipairs(group) do
+                                if (math.abs(v.x-slot.x)<.001 and math.abs(v.z-slot.z)<.001) then occupied=true; break; end
+                            end
+                            if (not occupied or dx==0 and dz==0) then break; end
+                            slot.x,slot.z=slot.x+dx,slot.z+dz;
+                        end
+                        table.insert(group,style.Layer=="Behind" and 1 or #group+1,slot);
+                        break;
+                    end
+                end
+            else groups[#groups+1]={slot}; end
+            local positions = this.arrange(groups);
+            if (not positions) then return false,"Not enough space in this area."; end
+            this.tPile.groups,this.tPile.positions=groups,positions;
+            return true;
+        }
+
+        public receiveCard(oHand,card,sProfile,target)
+        {
+            local t = this.tDefinition.Settings;
+            local settings = t and t[1] or {};
+            local purpose = this.getPurpose();
+            if (purpose=="Reserved") then return false,"This spot is reserved."; end
+            if (purpose=="Play" and this.tPile.deck and not this.tPile.deck.isEmpty()) then return false,"This spot is occupied."; end
+            local sources = settings.Sources or {};
+            local allowed = #sources==0;
+            for _,source in ipairs(sources) do
+                if (source.Object==oHand.getIndex() and
+                    ((source.Profile and source.Profile==sProfile) or
+                    (not source.Profile and this.nSeat==oHand.getSeat()))) then allowed=true; end
+            end
+            if (not allowed and oHand~=this) then return false,"This pile does not accept cards from that hand."; end
+            local filter = this.tPile.filter;
+            if (filter and not filter.matches(card.source)) then return false,"Card does not match this pile's filter."; end
+            local played = oHand.getPurpose()=="Play";
+            local hand = played and {oHand.containsCard(card) and card} or oHand.getHandCards();
+            for i,item in ipairs(hand) do
+                if (item==card) then
+                    if (this.tPile.groups) then
+                        local ok,reason=this.insertCard(card,target);
+                        if (not ok) then return false,reason; end
+                    else
+                        local _,added = this.tPile.deck.addCard(card.instance,true);
+                        if (not added) then return false,"Already discarded."; end
+                        this.tPile.cards[card.instance] = card;
+                    end
+                    if (not played or purpose=="Discard") then
+                        card.instance.setFaceUp(settings.Facing~="Down");
+                        card.rotation = 0;
+                    end
+                    if (not played) then oHand.removeHandCard(i);
+                    elseif (oHand~=this) then oHand.releaseCard(card); end
+                    return true,purpose=="Discard" and "Card discarded." or played and "Card moved." or "Card played.";
+                end
+            end
+            return false,"Card is no longer in this hand.";
+        }
+
+        public removeHandCard(i) { table.remove(this.tPile.hand,i); }
+
+        public getDeck() { return this.tPile.deck; }
+
+        public getTopCard(nOffset)
+        {
+            local deck = this.tPile.deck;
+            local index = deck and deck.getCardCount()-(nOffset or 0);
+            if (index and index>0) then return this.tPile.cards[deck.peek(index)]; end
+        }
+
+        public getSpread()
+        {
+            local t = this.tDefinition.Settings;
+            return t and t[1] and t[1].Spread and t[1].Spread[1] or {};
+        }
+
+        public allows(sAction,nSeat,sProfile)
+        {
+            local t = this.tDefinition.Settings;
+            local access = t and t[1] and t[1].Access;
+            local own = this.nSeat==nSeat and nSeat>0;
+            if (not access and this.getKind()=="PlayArea") then
+                return sAction=="View" or (own and (sAction=="Place" or sAction=="Select"));
+            end
+            if (not access and this.getKind()=="Discard") then
+                return sAction=="View" or (own and sAction=="Place");
+            end
+            if (not access) then return own and this.getKind()=="Hand" and sAction~="Draw"; end
+            local policy = access[1];
+            local audiences = policy and policy.Audiences and policy.Audiences[1];
+            local rule = audiences and audiences[sAction];
+            if (rawtype(rule)=="table") then
+                for _,entry in ipairs(rule) do
+                    if (entry.Profile==sProfile) then return true; end
+                end
+                return false;
+            end
+            if (rule=="Everyone") then return true; end
+            if (rule=="Owner") then return own and policy.Owner=="Player"; end
+            if (rule=="Controller") then
+                return own and (policy.Controller=="Player" or
+                    (policy.Controller=="Owner" and policy.Owner=="Player"));
+            end
+            if (rawtype(rule)~="string") then return false; end
+            local match = false;
+            for part in (rule..","):gmatch("(.-),") do
+                local lo,hi = part:match("^%s*(%d+)%s*%-%s*(%d+)%s*$");
+                if (not lo) then lo=part:match("^%s*(%d+)%s*$"); hi=lo; end
+                lo,hi = tonumber(lo),tonumber(hi);
+                if (not lo or lo<1 or hi>99 or lo>hi) then return false; end
+                match = match or (lo<=nSeat and nSeat<=hi);
+            end
+            return match;
+        }
+
+        public getHandCards() { return {table.unpack(this.tPile.hand)}; }
+
+        public acceptsDraw(nSeat,sProfile)
+        {
+            if (this.getKind()~="Hand" or this.nSeat~=nSeat) then return false; end
+            local t = this.tDefinition.Settings;
+            local policy = t and t[1] and t[1].Access and t[1].Access[1];
+            if (policy and (policy.Scope~="Player" or policy.Owner~="Player")) then return false; end
+            local capacity = this.getSpread().Capacity or 0;
+            return (capacity==0 or #this.tPile.hand<capacity) and this.allows("Place",nSeat,sProfile);
+        }
+
+        public takeTop()
+        {
+            local card = assert(this.getTopCard());
+            assert(this.tPile.deck.draw()==card.instance);
+            this.tPile.cards[card.instance] = nil;
+            return card;
+        }
+
+        public drawFrom(oSource)
+        {
+            local card = oSource.takeTop();
+            card.instance.setFaceUp(this.getSpread().Facing~="Down");
+            table.insert(this.tPile.hand,card);
+        }
+
+        public getSeat() { return this.nSeat; }
+        public getName() { return this.tDefinition.Name; }
+        public getKind() { return this.tDefinition.Kind; }
+        public getBounds()
+        {
+            local t = this.tDefinition;
+            return {t.X,t.Y,t.Width,t.Height};
+        }
+
+        private surface()
+        {
+            local t = this.tDefinition.Settings;
+            local a = t and t[#t] and t[#t].Surface;
+            return a and a[1] or {};
+        }
+
+        public getCardFinish()
+        {
+            local s = this.surface();
+            return s.CardFinish or "Matte",s.GlossStrength or 55;
+        }
+
+        public getDisplayText()
+        {
+            local t = this.tDefinition.Settings;
+            local s = t and t[#t] and t[#t].DisplayText;
+            if (rawtype(s) == "string" and s:find("%S")) then return s; end
+            return nil;
+        }
+
+        -- Local coordinates use X and Z on the board and Y for elevation.
+        public getTransform()
+        {
+            local t = this.tDefinition;
+            local bDie = t.Kind:match("^D%d+$");
+            local nHeight = bDie and math.min(t.Width,t.Height) or
+                ((t.Kind=="Deck" or t.Kind=="Discard" or t.Kind=="DicePool") and 8 or 0);
+            local s = this.surface();
+            if (not bDie and nHeight>0) then nHeight = s.Thickness or nHeight; end
+            return {X=t.X+t.Width/2,Y=s.Elevation or 0,Z=t.Y+t.Height/2,Width=t.Width,Depth=t.Height,
+                Height=nHeight,Rotation={0,0,0},Scale={1,1,1}};
+        }
+
+        public getMaterial(bPoolStyle)
+        {
+            local sBody,sMarks = this.getAppearance();
+            local bDie = bPoolStyle or this.tDefinition.Kind:match("^D%d+$");
+            local t = this.tDefinition.Settings;
+            local s = this.surface();
+            local name = (bDie and t and t[1] and t[1].Material) or s.Material or (bDie and "Plain" or "Leather");
+            local rough = ({Metal=.2,Resin=.28,Ceramic=.24,Wood=.54,Rubber=.92})[name];
+            return {Name=name,Color=(bDie and sBody) or s.Color or (bDie and "#198DA1" or "#343233"),
+                Marks=sMarks or "#FFF4DB",Roughness=s.Roughness and s.Roughness/100 or rough or .76,
+                Texture=s.Texture or (name=="Wood" and "Wood" or false),Emission=0};
+        }
+
+        public inherits()
+        {
+            local t = this.tDefinition.Settings;
+            return not t or not t[2] or t[2].Inherit ~= 0;
+        }
+
+        public getAppearance()
+        {
+            local t = this.tDefinition.Settings;
+            return t and t[1] and t[1].Body, t and t[1] and t[1].Marks;
+        }
+
+        public getChildZones() { return {table.unpack(this.tChildren)}; }
+        public addChild(oChild)
+        {
+            assert(oChild.getSeat() == this.nSeat, "Placement belongs to another seat.");
+            table.insert(this.tChildren,oChild);
+        }
+    }
+}

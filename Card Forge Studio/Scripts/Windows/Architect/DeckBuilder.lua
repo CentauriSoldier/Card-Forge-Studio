@@ -14,7 +14,7 @@ function Builder.create(dParent, tLayout, nIndex, tCatalog, oNew, bAcceptance)
     local tSource = tLayout.decks[nIndex];
     bAcceptance = bAcceptance or (tSource and tSource.kind == "Acceptance");
     local tDraft = tSource and tSource.draft() or {name="",kind=bAcceptance and "Acceptance" or "Deck",rules={}};
-    local d = wx.wxDialog(dParent,wx.wxID_ANY,bAcceptance and "Acceptance Recipe" or "Deck Builder",wx.wxDefaultPosition,wx.wxDefaultSize,
+    local d = wx.wxDialog(dParent,wx.wxID_ANY,bAcceptance and "Card Filter" or "Deck Builder",wx.wxDefaultPosition,wx.wxDefaultSize,
         wx.wxDEFAULT_DIALOG_STYLE+wx.wxRESIZE_BORDER);
     local layout = wx.wxBoxSizer(wx.wxHORIZONTAL);
     local viewer = wx.wxPanel(d,wx.wxID_ANY,wx.wxDefaultPosition,wx.wxSize(330,460));
@@ -60,8 +60,8 @@ function Builder.create(dParent, tLayout, nIndex, tCatalog, oNew, bAcceptance)
     local top = row();
     put(top,wx.wxStaticText(d,wx.wxID_ANY,"Name"));
     local name = put(top,wx.wxTextCtrl(d,wx.wxID_ANY,tDraft.name),2);
-    local kind = choice(top,bAcceptance and {"Acceptance"} or Decks.types);
-    kind:SetStringSelection(tDraft.kind);
+    local kind = choice(top,bAcceptance and {"Card Filter"} or Decks.types);
+    kind:SetStringSelection(bAcceptance and "Card Filter" or tDraft.kind);
     local formats = Decks.profiles();
     local profileRow = row();
     put(profileRow,wx.wxStaticText(d,wx.wxID_ANY,"Print profile"));
@@ -369,7 +369,7 @@ function Builder.create(dParent, tLayout, nIndex, tCatalog, oNew, bAcceptance)
     local function resolve(oEvent)
         local bApply = oEvent:GetId() == apply:GetId();
         tDraft.name = name:GetValue():match("^%s*(.-)%s*$");
-        tDraft.kind = kind:GetStringSelection();
+        tDraft.kind = bAcceptance and "Acceptance" or kind:GetStringSelection();
         if (bApply) then
             local bValid = tDraft.name ~= "";
             for i, t in ipairs(tLayout.decks) do

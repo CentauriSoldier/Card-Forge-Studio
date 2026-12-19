@@ -178,7 +178,11 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             local t = oZone.getBounds();
             local oDie = tDice[oZone];
             local tPose = bRolling and oDie and tThrows.state(oDie, nScale);
-            if (tPose) then t[1], t[2] = tPose.x, tPose.y; end
+            if (tPose) then
+                local p = oDie.getPool();
+                local r = p and p.getBounds() or {0,0};
+                t[1], t[2] = tPose.x-r[1], tPose.y-r[2];
+            end
             local bRoot = oZone == oRoot;
             local nTableX = bRoot and 0 or nParentX + t[1];
             local nTableY = bRoot and 0 or nParentY + t[2];
@@ -250,8 +254,15 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             for nIndex, oChild in ipairs(oZone.getChildZones()) do
                 if (tKinds[oChild] == "DMZ") then
                     tBlocked[#tBlocked+1] = {oChild,nTableX,nTableY};
+                elseif (tKinds[oChild] == "DicePool") then
+                    zone(oChild, "#214252", "#7BD4EC", nTableX, nTableY);
+                elseif (tKinds[oChild] == "PlayArea") then
+                    zone(oChild,"#153B37","#7CE5C6",nTableX,nTableY);
                 elseif (tKinds[oChild] == "Discard") then
-                    zone(oChild, "#41334A", "#C89FD3", nTableX, nTableY);
+                    local purpose = oChild.getPurpose();
+                    if (purpose=="Play") then zone(oChild,"#204540","#77DCC1",nTableX,nTableY);
+                    elseif (purpose=="Reserved") then zone(oChild,"#343942","#99A6BA",nTableX,nTableY);
+                    else zone(oChild,"#41334A","#C89FD3",nTableX,nTableY); end
                 elseif (tKinds[oChild] == "Deck") then
                     zone(oChild, "#55412B", "#E0B366", nTableX, nTableY);
                 elseif (bRoot and nIndex == 2 and not (tLayout and tLayout.shared)) then
@@ -266,10 +277,28 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
         -- Exclusions stay visible above overlapping artwork regardless of insertion order.
         for _, t in ipairs(tBlocked) do zone(t[1],"#402F31","#E79B73",t[2],t[3]); end
         if (bRolling) then
+            local function mark(v,x,y,w,h)
+                if (v and v.invalid) then
+                    oDC:SetBrush(wx.wxTRANSPARENT_BRUSH);
+                    oDC:SetPen(wx.wxPen(wx.wxColour("#FFB041"), 3, wx.wxPENSTYLE_SOLID));
+                    oDC:DrawRectangle(x,y,w,h);
+                end
+            end
             for _, tItem in ipairs(tRects) do
                 if (tItem.die) then
                     local x, y, w, h = table.unpack(tItem.bounds);
                     DieView.draw(oDC, tItem.die, x + w/2, y + h/2, math.min(w,h), tItem.pose, tCamera);
+                    mark(tItem.pose,x,y,w,h);
+                else
+                    for d,v in pairs(tThrows.poses()) do
+                        if (v.temporary and v.area == tItem.zone) then
+                            local x = tItem.bounds[1]+math.floor(v.x*nScale);
+                            local y = tItem.bounds[2]+math.floor(v.y*nScale);
+                            local w = math.max(1,math.floor(v.size*nScale));
+                            DieView.draw(oDC,d,x+w/2,y+w/2,w,tThrows.state(d,nScale),tCamera);
+                            mark(v,x,y,w,w);
+                        end
+                    end
                 end
             end
         end
@@ -328,6 +357,14 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
                     return;
                 end
             end
+            for i = #tRects, 1, -1 do
+                local tItem = tRects[i];
+                local x,y,w,h = table.unpack(tItem.bounds);
+                if (tKinds[tItem.zone] == "DicePool" and not tItem.zone.isLocked() and nX >= x and nY >= y and nX < x+w and nY < y+h) then
+                    tThrows.request(tItem.zone,"all");
+                    return;
+                end
+            end
             return;
         end
         -- Only the selected controls take priority. Interior clicks still reach the frontmost child.
@@ -341,7 +378,7 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             if (not tItem.zone.isLocked() and (not bOverlay or (tItem.zone ~= oRoot and not tItem.zone.isPinned() and (bGrip or bEdge))) and
                 nX >= x - 5 and nY >= y - 5 and nX <= x + w + 5 and nY <= y + h + 5) then
                 fSelect(tItem.zone);
-                if (tItem.zone.isPinned()) then return; end
+                if (tItem.zone.isPinned() or (tKinds[tItem.zone] == "Discard" and select(3,tItem.zone.getLink()) ~= "None")) then return; end
                 local nMinW, nMinH = 1, 1;
                 for _, oChild in ipairs(tItem.zone.getChildZones()) do
                     local r = oChild.getBounds();
@@ -443,7 +480,11 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
             nX = math.max(0, math.min(nX + nDX, tRoot[3] - nW));
             nY = math.max(0, math.min(nY + nDY, tRoot[4] - nH));
         end
-        t.zone.setBounds(nX, nY, nW, nH);
+        if (tLayout and tLayout.applyBounds) then
+            if (not tLayout.applyBounds({[t.zone]={nX,nY,nW,nH}})) then return; end
+        else
+            t.zone.setBounds(nX, nY, nW, nH);
+        end
         fChanged();
     end
 
@@ -515,7 +556,23 @@ function Canvas.create(dParent, oRoot, fSelect, fChanged, tKinds, tGrid, tDice, 
     @desc Finds the topmost drawn object at the pointer without starting a drag.
     !]]
     local function context(oEvent)
-        if (bRolling or tDrag or not tLayout or not tLayout.context) then return; end
+        if (bRolling) then
+            if (oEvent:GetEventType() ~= wx.wxEVT_RIGHT_UP or (tLayout and tLayout.viewer and not tLayout.viewer.active)) then return; end
+            local mx,my = oEvent:GetX(),oEvent:GetY();
+            for n = 1,2 do
+                for i = #tRects,1,-1 do
+                    local t = tRects[i];
+                    local x,y,w,h = table.unpack(t.bounds);
+                    if ((n == 1) == (t.die ~= nil) and not t.zone.isLocked() and mx >= x and my >= y and mx < x+w and my < y+h) then
+                        local k = tKinds[t.zone];
+                        if (t.die or not k or k == "Zone" or k == "DicePool") then tThrows.options(t.zone,t.die); end
+                        return;
+                    end
+                end
+            end
+            return;
+        end
+        if (tDrag or not tLayout or not tLayout.context) then return; end
         local nX, nY = oEvent:GetX(), oEvent:GetY();
         for i = #tRects, 1, -1 do
             local x, y, w, h = table.unpack(tRects[i].bounds);

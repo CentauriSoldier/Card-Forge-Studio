@@ -22,6 +22,7 @@ function API.create()
         Event       = CFE.Event(),
         Table       = CFE.Table(),
         Zone        = CFE.Zone(),
+        PlayArea    = CFE.PlayArea(),
         DMZ         = CFE.DMZ(),
         Access      = CFE.Access(),
         Selection   = CFE.Selection(),
@@ -32,6 +33,8 @@ function API.create()
         Fan         = CFE.Fan(),
         Hand        = CFE.Hand(),
         Die         = CFE.Die(),
+        DicePool    = CFE.DicePool(),
+        Roll        = CFE.Roll(),
         Util        = CFE.Util.getInstance(),
     };
 end

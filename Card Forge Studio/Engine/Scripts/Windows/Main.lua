@@ -12,15 +12,57 @@ local Main = {};
 @desc Creates the application shell, icon, page layout and page-resource cleanup.
 @param string pRoot Installation root.
 @param table wxLuma The loaded local widget framework.
+@param any oSession Optional local development session.
 @ret table Window Frame and Welcome page references.
 !]]
-function Main.create(pRoot, wxLuma)
+function Main.create(pRoot, wxLuma, oSession)
     local oFrame = wx.wxFrame(wx.NULL, wx.wxID_ANY, "Card Forge Engine",
         wx.wxDefaultPosition, wx.wxSize(1400, 720), wx.wxDEFAULT_FRAME_STYLE);
     oFrame:SetMinClientSize(wx.wxSize(920, 620));
     local oIcon = wx.wxIcon(pRoot.."/Bin/Windows/Card Forge Engine.ico", wx.wxBITMAP_TYPE_ICO);
     assert(oIcon:IsOk(), "Cannot load the Card Forge Engine icon.");
     oFrame:SetIcon(oIcon);
+
+    if (oSession) then
+        oFrame:SetTitle(oSession.getTitle().." - Card Forge Engine (Development)");
+        local Page = require("Scripts.Pages.Game").create(oFrame,oSession,pRoot);
+        local oSizer = wx.wxBoxSizer(wx.wxVERTICAL);
+        oSizer:Add(Page.Control,1,wx.wxEXPAND);
+        oFrame:SetSizer(oSizer);
+        oFrame:Centre();
+        local function fullscreen(bEnable)
+            oFrame:ShowFullScreen(bEnable);
+            oFrame:Layout();
+            Page.Control:Layout();
+            Page.Canvas:SetFocus();
+            Page.Canvas:Refresh(false);
+        end
+        local function onKey(e)
+            local key = e:GetKeyCode();
+            if (Page.Log.key(key)) then return; end
+            if (key==wx.WXK_ESCAPE) then
+                oFrame:Close();
+            elseif (key==wx.WXK_F11) then
+                local ok,reason=pcall(fullscreen,not oFrame:IsFullScreen());
+                if (not ok) then Page.failure("Fullscreen change failed.",reason); end
+            else
+                e:Skip();
+            end
+        end
+        oFrame:Connect(wx.wxEVT_CHAR_HOOK,onKey);
+        -- Some native canvas messages arrive directly without a frame hook.
+        Page.Canvas:Connect(wx.wxEVT_KEY_DOWN,onKey);
+        fullscreen(true);
+        oFrame:Connect(wx.wxEVT_CLOSE_WINDOW,function(e)
+            if (Page.dispose(function() oFrame:Close(); end) or not e:CanVeto()) then
+                e:Skip();
+            else
+                e:Veto();
+                oFrame:Hide();
+            end
+        end);
+        return {Frame=oFrame,Game=Page};
+    end
 
     local oTestWindow;
     local oMenuBar = wx.wxMenuBar();

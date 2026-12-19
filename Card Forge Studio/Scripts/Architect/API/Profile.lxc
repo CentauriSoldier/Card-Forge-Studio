@@ -6,6 +6,13 @@
 namespace CFE {
     final class Profile {
         --[[!
+        @fqxn CFE.Profile.Count
+        @desc Number of participants in the profile while a variable round slot is being resolved.
+            The round calculator restores the previous value before moving to another slot.
+        !]]
+        public static Count = 0;
+
+        --[[!
         @fqxn CFE.Profile.Profile
         @desc Creates the API for this match.
         !]]

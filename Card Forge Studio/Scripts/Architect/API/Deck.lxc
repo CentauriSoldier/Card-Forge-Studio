@@ -13,6 +13,72 @@ namespace CFE {
         }
 
         --[[!
+        @fqxn CFE.Deck.getCount
+        @pulsarlua function CFE.Deck.getCount
+        @desc Current number of cards. Gameplay stub. Planned contract.
+        @param Deck oDeck Deck to inspect.
+        @ret number nValue Current number of cards.
+        !]]
+        public getCount(oDeck) {
+            error("CFE.Deck.getCount is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Deck.getMin
+        @pulsarlua function CFE.Deck.getMin
+        @desc Minimum Cards, or -1 when disabled. Gameplay stub. Planned contract.
+        @param Deck oDeck Deck to inspect.
+        @ret number nValue Minimum Cards, or -1 when disabled.
+        !]]
+        public getMin(oDeck) {
+            error("CFE.Deck.getMin is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Deck.getMax
+        @pulsarlua function CFE.Deck.getMax
+        @desc Maximum Cards, or -1 when disabled. Gameplay stub. Planned contract.
+        @param Deck oDeck Deck to inspect.
+        @ret number nValue Maximum Cards, or -1 when disabled.
+        !]]
+        public getMax(oDeck) {
+            error("CFE.Deck.getMax is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Deck.isEmpty
+        @pulsarlua function CFE.Deck.isEmpty
+        @desc True only at zero cards, regardless of Minimum Cards. Gameplay stub. Planned contract.
+        @param Deck oDeck Deck to inspect.
+        @ret boolean bResult True only at zero cards, regardless of Minimum Cards.
+        !]]
+        public isEmpty(oDeck) {
+            error("CFE.Deck.isEmpty is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Deck.isAtMin
+        @pulsarlua function CFE.Deck.isAtMin
+        @desc True at or below an enabled minimum. Gameplay stub. Planned contract.
+        @param Deck oDeck Deck to inspect.
+        @ret boolean bResult True at or below an enabled minimum.
+        !]]
+        public isAtMin(oDeck) {
+            error("CFE.Deck.isAtMin is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Deck.isFull
+        @pulsarlua function CFE.Deck.isFull
+        @desc True at or above an enabled maximum. Gameplay stub. Planned contract.
+        @param Deck oDeck Deck to inspect.
+        @ret boolean bResult True at or above an enabled maximum.
+        !]]
+        public isFull(oDeck) {
+            error("CFE.Deck.isFull is not implemented.", 2);
+        }
+
+        --[[!
         @fqxn CFE.Deck.create
         @pulsarlua function CFE.Deck.create
         @desc Create a draw pile from a starting recipe. Gameplay stub. Planned contract.

@@ -1,0 +1,1438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Architect API</title>
+<link rel="stylesheet" href="../../../Docs/Manual%20Editor%20Guide/guide.css">
+<script src="../../../Docs/Manual%20Editor%20Guide/guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to reference</a>
+<div class="shell">
+<aside>
+<div class="brand"><div class="emblem" aria-hidden="true">&#9671;</div><div><strong>CARD FORGE</strong><small>Architect / API</small></div></div>
+<label for="search">Find a class or method</label>
+<input id="search" type="search" placeholder="Try draw or CFE.Time" autocomplete="off" aria-controls="results" data-empty="No matches. Try a class, method or parameter name.">
+<nav aria-label="Gameplay API">
+<a href="#start"><span>00</span>Overview</a>
+<a href="#Access"><span>01</span>Access</a>
+<a href="#Alliance"><span>02</span>Alliance</a>
+<a href="#Card"><span>03</span>Card</a>
+<a href="#CardSet"><span>04</span>CardSet</a>
+<a href="#DMZ"><span>05</span>DMZ</a>
+<a href="#Deck"><span>06</span>Deck</a>
+<a href="#DicePool"><span>07</span>DicePool</a>
+<a href="#Die"><span>08</span>Die</a>
+<a href="#Discard"><span>09</span>Discard</a>
+<a href="#Event"><span>10</span>Event</a>
+<a href="#Fan"><span>11</span>Fan</a>
+<a href="#Game"><span>12</span>Game</a>
+<a href="#Hand"><span>13</span>Hand</a>
+<a href="#Phase"><span>14</span>Phase</a>
+<a href="#Player"><span>15</span>Player</a>
+<a href="#Profile"><span>16</span>Profile</a>
+<a href="#Roll"><span>17</span>Roll</a>
+<a href="#Selection"><span>18</span>Selection</a>
+<a href="#Table"><span>19</span>Table</a>
+<a href="#Time"><span>20</span>Time</a>
+<a href="#Turn"><span>21</span>Turn</a>
+<a href="#Util"><span>22</span>Util</a>
+<a href="#Zone"><span>23</span>Zone</a>
+</nav></aside>
+<main id="main">
+<section id="start" data-topic="Overview">
+<header class="hero"><p class="eyebrow">Card Forge Engine</p><h1>Gameplay API</h1>
+<p class="lead">Choose a class or search for a method. In a script, type <code>CFE.</code> to see the available classes.</p></header>
+<div class="callout warm"><strong>What does Gameplay stub mean?</strong><p>The method describes a planned operation. Calling it raises an error until the Engine implements it.</p></div>
+<h2>23 classes and 143 methods</h2>
+<table><tr><th>Class</th><th>Purpose</th><th>Methods</th></tr>
+<tr><td><a href="#Access">CFE.Access</a></td><td>Permissions relative to the acting player. </td><td>4</td></tr>
+<tr><td><a href="#Alliance">CFE.Alliance</a></td><td>Relationships between participants. </td><td>4</td></tr>
+<tr><td><a href="#Card">CFE.Card</a></td><td>Individual card copies and their effective values. </td><td>8</td></tr>
+<tr><td><a href="#CardSet">CFE.CardSet</a></td><td>Saved card definitions. </td><td>4</td></tr>
+<tr><td><a href="#DMZ">CFE.DMZ</a></td><td>Blocked areas and gaps between zones. </td><td>3</td></tr>
+<tr><td><a href="#Deck">CFE.Deck</a></td><td>Draw piles and starting recipes. </td><td>11</td></tr>
+<tr><td><a href="#DicePool">CFE.DicePool</a></td><td>A home for individual dice with shared appearance and optional timed returns. </td><td>8</td></tr>
+<tr><td><a href="#Die">CFE.Die</a></td><td>Placed and pooled dice. </td><td>6</td></tr>
+<tr><td><a href="#Discard">CFE.Discard</a></td><td>Piles that start empty. </td><td>3</td></tr>
+<tr><td><a href="#Event">CFE.Event</a></td><td>Match event subscriptions and delivery. </td><td>4</td></tr>
+<tr><td><a href="#Fan">CFE.Fan</a></td><td>Card spreads and temporary choices. </td><td>10</td></tr>
+<tr><td><a href="#Game">CFE.Game</a></td><td>Match lifecycle and results. </td><td>3</td></tr>
+<tr><td><a href="#Hand">CFE.Hand</a></td><td>Persistent player card spreads. </td><td>10</td></tr>
+<tr><td><a href="#Phase">CFE.Phase</a></td><td>Setup and recurring turn phases. </td><td>4</td></tr>
+<tr><td><a href="#Player">CFE.Player</a></td><td>Participants in this match. </td><td>6</td></tr>
+<tr><td><a href="#Profile">CFE.Profile</a></td><td>Designer-defined player roles. </td><td>3</td></tr>
+<tr><td><a href="#Roll">CFE.Roll</a></td><td>A temporary roll request with or without a dice pool. The server validates the request and owns the result. </td><td>7</td></tr>
+<tr><td><a href="#Selection">CFE.Selection</a></td><td>Player decisions and existing selections. </td><td>3</td></tr>
+<tr><td><a href="#Table">CFE.Table</a></td><td>The shared playing surface. </td><td>3</td></tr>
+<tr><td><a href="#Time">CFE.Time</a></td><td>Game clock, calendar, interval events and named timers. Planned gameplay API. </td><td>26</td></tr>
+<tr><td><a href="#Turn">CFE.Turn</a></td><td>Player order and turn progression. </td><td>4</td></tr>
+<tr><td><a href="#Util">CFE.Util</a></td><td>Stateless helpers shared across gameplay systems. </td><td>2</td></tr>
+<tr><td><a href="#Zone">CFE.Zone</a></td><td>Placement and contents of play areas. </td><td>7</td></tr>
+</table></section>
+<section id="Access" data-topic="CFE.Access" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Access</h1><p class="lead">Permissions relative to the acting player. </p></header>
+<h2>CFE.Access.canPeek</h2>
+<pre><code>CFE.Access.canPeek(oPlayer, oTarget)</code></pre>
+<p>Check permission to inspect concealed information. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Player performing the action.</li>
+<li>oTarget (object): Object to inspect or target.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bAllowed (boolean): Whether the player may peek.</li>
+</ul>
+<h2>CFE.Access.canPlace</h2>
+<pre><code>CFE.Access.canPlace(oPlayer, oCard, oZone)</code></pre>
+<p>Check placement permission. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Player performing the action.</li>
+<li>oCard (Card): Individual card in this match.</li>
+<li>oZone (Zone): Play area to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bAllowed (boolean): Whether the player may place the card.</li>
+</ul>
+<h2>CFE.Access.canTarget</h2>
+<pre><code>CFE.Access.canTarget(oPlayer, oTarget, oEffect)</code></pre>
+<p>Check target eligibility for an effect. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Player performing the action.</li>
+<li>oTarget (object): Object to inspect or target.</li>
+<li>oEffect (object): Effect requesting the target.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bAllowed (boolean): Whether the effect may target the object.</li>
+</ul>
+<h2>CFE.Access.canView</h2>
+<pre><code>CFE.Access.canView(oPlayer, oTarget)</code></pre>
+<p>Check automatic visibility. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Player performing the action.</li>
+<li>oTarget (object): Object to inspect or target.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bVisible (boolean): Whether the player can see the target.</li>
+</ul>
+</section>
+<section id="Alliance" data-topic="CFE.Alliance" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Alliance</h1><p class="lead">Relationships between participants. </p></header>
+<h2>CFE.Alliance.create</h2>
+<pre><code>CFE.Alliance.create(sName)</code></pre>
+<p>Create an alliance. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sName (string): Name of the requested object.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oAlliance (Alliance): New alliance.</li>
+</ul>
+<h2>CFE.Alliance.getRelation</h2>
+<pre><code>CFE.Alliance.getRelation(oActor, oOther)</code></pre>
+<p>Resolve the relationship from the acting player's perspective. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oActor (Player): Player whose perspective determines the relationship.</li>
+<li>oOther (Player): Player being compared with the actor.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>sRelation (string): Relationship from the actor's perspective.</li>
+</ul>
+<h2>CFE.Alliance.join</h2>
+<pre><code>CFE.Alliance.join(oAlliance, oPlayer)</code></pre>
+<p>Add a player to an alliance. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oAlliance (Alliance): Alliance whose membership changes.</li>
+<li>oPlayer (Player): Participant joining the alliance.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Alliance.leave</h2>
+<pre><code>CFE.Alliance.leave(oAlliance, oPlayer)</code></pre>
+<p>Remove a player from an alliance. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oAlliance (Alliance): Alliance whose membership changes.</li>
+<li>oPlayer (Player): Participant leaving the alliance.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Card" data-topic="CFE.Card" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Card</h1><p class="lead">Individual card copies and their effective values. </p></header>
+<h2>CFE.Card.canMove</h2>
+<pre><code>CFE.Card.canMove(tCards, oDestination, tPosition)</code></pre>
+<p>Check the entire proposed move and report any rejection. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>tCards (table): List of card instances to check together.</li>
+<li>oDestination (object): Receiving area or pile.</li>
+<li>tPosition (table): Optional placement request. Omit to use destination defaults.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bAllowed (boolean): Whether the entire move is legal.</li>
+<li>sReason (string|nil): Reason for rejection, if any.</li>
+</ul>
+<h2>CFE.Card.clearFinal</h2>
+<pre><code>CFE.Card.clearFinal(oCard, sField)</code></pre>
+<p>Remove an override and reveal the processed value. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oCard (Card): Individual card in this match.</li>
+<li>sField (string): Card field name.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Card.create</h2>
+<pre><code>CFE.Card.create(oDefinition)</code></pre>
+<p>Create an independent copy of a card. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDefinition (CardDefinition): Catalog entry to copy.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oCard (Card): Independent card instance.</li>
+</ul>
+<h2>CFE.Card.getBase</h2>
+<pre><code>CFE.Card.getBase(oCard, sField)</code></pre>
+<p>Read this copy's unprocessed value. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oCard (Card): Individual card in this match.</li>
+<li>sField (string): Card field name.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>vBase (any): Unprocessed field value.</li>
+</ul>
+<h2>CFE.Card.getFinal</h2>
+<pre><code>CFE.Card.getFinal(oCard, sField)</code></pre>
+<p>Read the effective value including overrides. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oCard (Card): Individual card in this match.</li>
+<li>sField (string): Card field name.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>vFinal (any): Effective field value.</li>
+</ul>
+<h2>CFE.Card.move</h2>
+<pre><code>CFE.Card.move(tCards, oDestination, tPosition)</code></pre>
+<p>Validate and place the whole selection using destination defaults. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>tCards (table): List of card instances to check together.</li>
+<li>oDestination (object): Receiving area or pile.</li>
+<li>tPosition (table): Optional placement request. Omit to use destination defaults.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bMoved (boolean): Whether the whole selection moved.</li>
+<li>sReason (string|nil): Reason for rejection, if any.</li>
+</ul>
+<h2>CFE.Card.setBase</h2>
+<pre><code>CFE.Card.setBase(oCard, sField, vValue)</code></pre>
+<p>Change a base field and reprocess the copy. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oCard (Card): Individual card in this match.</li>
+<li>sField (string): Card field name.</li>
+<li>vValue (any): Value to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Card.setFinal</h2>
+<pre><code>CFE.Card.setFinal(oCard, sField, vValue)</code></pre>
+<p>Override the processed value for this copy. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oCard (Card): Individual card in this match.</li>
+<li>sField (string): Card field name.</li>
+<li>vValue (any): Value to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="CardSet" data-topic="CFE.CardSet" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.CardSet</h1><p class="lead">Saved card definitions. </p></header>
+<h2>CFE.CardSet.find</h2>
+<pre><code>CFE.CardSet.find(oSet, tCriteria)</code></pre>
+<p>Find definitions matching the supplied fields. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oSet (CardSet): Set containing the definitions.</li>
+<li>tCriteria (table): Field constraints for matching definitions.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tDefinitions (table): Matching definitions.</li>
+</ul>
+<h2>CFE.CardSet.get</h2>
+<pre><code>CFE.CardSet.get(sID)</code></pre>
+<p>Find a set by ID. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sID (string): Identifier to look up.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oSet (CardSet|nil): Matching set, if found.</li>
+</ul>
+<h2>CFE.CardSet.getAll</h2>
+<pre><code>CFE.CardSet.getAll()</code></pre>
+<p>List the available sets. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tSets (table): Available card sets.</li>
+</ul>
+<h2>CFE.CardSet.getCard</h2>
+<pre><code>CFE.CardSet.getCard(oSet, sID)</code></pre>
+<p>Get a card definition in a set. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oSet (CardSet): Set containing the definitions.</li>
+<li>sID (string): Identifier to look up.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oDefinition (CardDefinition|nil): Matching definition, if found.</li>
+</ul>
+</section>
+<section id="DMZ" data-topic="CFE.DMZ" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.DMZ</h1><p class="lead">Blocked areas and gaps between zones. </p></header>
+<h2>CFE.DMZ.contains</h2>
+<pre><code>CFE.DMZ.contains(oArea, nX, nY)</code></pre>
+<p>Check whether a position is inside the blocked area. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oArea (DMZ): Blocked area to test.</li>
+<li>nX (number): Horizontal position in table units.</li>
+<li>nY (number): Vertical position in table units.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bInside (boolean): Whether the point falls inside the area.</li>
+</ul>
+<h2>CFE.DMZ.create</h2>
+<pre><code>CFE.DMZ.create(oZone, tBounds)</code></pre>
+<p>Reserve an area inside a zone. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oZone (Zone): Play area to use.</li>
+<li>tBounds (table): Position and size of the blocked area.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oArea (DMZ): Newly blocked area.</li>
+</ul>
+<h2>CFE.DMZ.getAll</h2>
+<pre><code>CFE.DMZ.getAll(oZone)</code></pre>
+<p>List blocked regions. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oZone (Zone): Play area to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tAreas (table): Blocked regions in this zone.</li>
+</ul>
+</section>
+<section id="Deck" data-topic="CFE.Deck" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Deck</h1><p class="lead">Draw piles and starting recipes. </p></header>
+<h2>CFE.Deck.accepts</h2>
+<pre><code>CFE.Deck.accepts(oDeck, oSource, tCards)</code></pre>
+<p>Check incoming cards against source and acceptance rules. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDeck (Deck): Draw pile to use.</li>
+<li>oSource (object): Container the cards are leaving.</li>
+<li>tCards (table): List of card instances to check together.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bAllowed (boolean): Whether all incoming cards are accepted.</li>
+</ul>
+<h2>CFE.Deck.create</h2>
+<pre><code>CFE.Deck.create(oZone, oRecipe)</code></pre>
+<p>Create a draw pile from a starting recipe. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oZone (Zone): Area that receives the new draw pile.</li>
+<li>oRecipe (DeckRecipe): Recipe for the starting contents.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oDeck (Deck): New draw pile.</li>
+</ul>
+<h2>CFE.Deck.draw</h2>
+<pre><code>CFE.Deck.draw(oDeck, nCount, oDestination)</code></pre>
+<p>Draw into the requested destination. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDeck (Deck): Draw pile to use.</li>
+<li>nCount (number): Number of cards requested.</li>
+<li>oDestination (object): Receiving area or pile.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tCards (table): Drawn card instances.</li>
+</ul>
+<h2>CFE.Deck.getCount</h2>
+<pre><code>CFE.Deck.getCount(oDeck)</code></pre>
+<p>Current number of cards. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDeck (Deck): Deck to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nValue (number): Current number of cards.</li>
+</ul>
+<h2>CFE.Deck.getMax</h2>
+<pre><code>CFE.Deck.getMax(oDeck)</code></pre>
+<p>Maximum Cards, or -1 when disabled. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDeck (Deck): Deck to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nValue (number): Maximum Cards, or -1 when disabled.</li>
+</ul>
+<h2>CFE.Deck.getMin</h2>
+<pre><code>CFE.Deck.getMin(oDeck)</code></pre>
+<p>Minimum Cards, or -1 when disabled. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDeck (Deck): Deck to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nValue (number): Minimum Cards, or -1 when disabled.</li>
+</ul>
+<h2>CFE.Deck.isAtMin</h2>
+<pre><code>CFE.Deck.isAtMin(oDeck)</code></pre>
+<p>True at or below an enabled minimum. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDeck (Deck): Deck to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bResult (boolean): True at or below an enabled minimum.</li>
+</ul>
+<h2>CFE.Deck.isEmpty</h2>
+<pre><code>CFE.Deck.isEmpty(oDeck)</code></pre>
+<p>True only at zero cards, regardless of Minimum Cards. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDeck (Deck): Deck to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bResult (boolean): True only at zero cards, regardless of Minimum Cards.</li>
+</ul>
+<h2>CFE.Deck.isFull</h2>
+<pre><code>CFE.Deck.isFull(oDeck)</code></pre>
+<p>True at or above an enabled maximum. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDeck (Deck): Deck to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bResult (boolean): True at or above an enabled maximum.</li>
+</ul>
+<h2>CFE.Deck.peek</h2>
+<pre><code>CFE.Deck.peek(oDeck, nCount)</code></pre>
+<p>Inspect permitted cards without removing them. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDeck (Deck): Draw pile to use.</li>
+<li>nCount (number): Number of cards requested.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tCards (table): Cards the viewer may inspect.</li>
+</ul>
+<h2>CFE.Deck.shuffle</h2>
+<pre><code>CFE.Deck.shuffle(oDeck)</code></pre>
+<p>Shuffle the pile. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDeck (Deck): Draw pile to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="DicePool" data-topic="CFE.DicePool" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.DicePool</h1><p class="lead">A home for individual dice with shared appearance and optional timed returns. </p></header>
+<h2>CFE.DicePool.add</h2>
+<pre><code>CFE.DicePool.add(oPool, oDie)</code></pre>
+<p>Assign an available die without changing its local appearance. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPool (DicePool): Home pool.</li>
+<li>oDie (Die): Individual die.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.DicePool.create</h2>
+<pre><code>CFE.DicePool.create(oZone, tSettings)</code></pre>
+<p>Request a new pool at startup or during play. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oZone (Zone): Parent zone.</li>
+<li>tSettings (table): Name, bounds, appearance, dice and return delay.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oPool (DicePool): Created pool.</li>
+</ul>
+<h2>CFE.DicePool.delete</h2>
+<pre><code>CFE.DicePool.delete(oPool)</code></pre>
+<p>Remove the pool and detach its dice after pending rolls finish. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPool (DicePool): Home pool.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.DicePool.getDice</h2>
+<pre><code>CFE.DicePool.getDice(oPool)</code></pre>
+<p>List member dice in pool order, including dice out on the table. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPool (DicePool): Home pool.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tDice (table): Member references.</li>
+</ul>
+<h2>CFE.DicePool.remove</h2>
+<pre><code>CFE.DicePool.remove(oPool, oDie)</code></pre>
+<p>End membership and restore the local appearance. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPool (DicePool): Home pool.</li>
+<li>oDie (Die): Individual die.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.DicePool.returnAll</h2>
+<pre><code>CFE.DicePool.returnAll(oPool)</code></pre>
+<p>Bring available dice home without changing their results. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPool (DicePool): Home pool.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.DicePool.setAppearance</h2>
+<pre><code>CFE.DicePool.setAppearance(oPool, tAppearance)</code></pre>
+<p>Update the material, body, marks and per-face colors for inheriting dice. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPool (DicePool): Home pool.</li>
+<li>tAppearance (table): Pool defaults.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.DicePool.setDelay</h2>
+<pre><code>CFE.DicePool.setDelay(oPool, nSeconds)</code></pre>
+<p>Choose when settled dice go home after completion. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPool (DicePool): Home pool.</li>
+<li>nSeconds (number): Whole seconds. Use -1 for manual return and 0 for immediate return.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Die" data-topic="CFE.Die" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Die</h1><p class="lead">Placed and pooled dice. </p></header>
+<h2>CFE.Die.create</h2>
+<pre><code>CFE.Die.create(nSides, tSettings)</code></pre>
+<p>Create a die with the specified sides and appearance. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>nSides (number): Number of faces on each die.</li>
+<li>tSettings (table): Appearance options for this die.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oDie (Die): New die.</li>
+</ul>
+<h2>CFE.Die.getFace</h2>
+<pre><code>CFE.Die.getFace(oDie)</code></pre>
+<p>Read the last settled face. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDie (Die): Die to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nFace (number|nil): Most recent result, if rolled.</li>
+</ul>
+<h2>CFE.Die.getPool</h2>
+<pre><code>CFE.Die.getPool(oDie)</code></pre>
+<p>Read the home pool even while this die is on the table. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDie (Die): Individual die.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oPool (DicePool|nil): Home pool if assigned.</li>
+</ul>
+<h2>CFE.Die.returnToPool</h2>
+<pre><code>CFE.Die.returnToPool(oDie)</code></pre>
+<p>Return a die to its pool. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDie (Die): Die to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Die.roll</h2>
+<pre><code>CFE.Die.roll(oPlayer, nCount, nSides)</code></pre>
+<p>Request a roll and return settled results. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Player performing the action.</li>
+<li>nCount (number): Number of dice to roll.</li>
+<li>nSides (number): Number of faces on each die.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tResults (table): Settled face values.</li>
+</ul>
+<h2>CFE.Die.setInherit</h2>
+<pre><code>CFE.Die.setInherit(oDie, bEnabled)</code></pre>
+<p>Switch between live pool appearance and the saved local settings. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDie (Die): Individual die.</li>
+<li>bEnabled (boolean): Use pool settings when available.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Discard" data-topic="CFE.Discard" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Discard</h1><p class="lead">Piles that start empty. </p></header>
+<h2>CFE.Discard.accepts</h2>
+<pre><code>CFE.Discard.accepts(oDiscard, oSource, tCards)</code></pre>
+<p>Check incoming cards against source and acceptance rules. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDiscard (Discard): Discard pile to inspect.</li>
+<li>oSource (object): Container the cards are leaving.</li>
+<li>tCards (table): List of card instances to check together.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bAllowed (boolean): Whether all incoming cards are accepted.</li>
+</ul>
+<h2>CFE.Discard.create</h2>
+<pre><code>CFE.Discard.create(oZone, oAcceptance)</code></pre>
+<p>Create an empty discard pile. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oZone (Zone): Play area to use.</li>
+<li>oAcceptance (AcceptanceRecipe): Optional filter for incoming cards.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oDiscard (Discard): Empty discard pile.</li>
+</ul>
+<h2>CFE.Discard.getTop</h2>
+<pre><code>CFE.Discard.getTop(oDiscard)</code></pre>
+<p>Read the visible top card. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oDiscard (Discard): Discard pile to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oCard (Card|nil): Top card if visible and present.</li>
+</ul>
+</section>
+<section id="Event" data-topic="CFE.Event" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Event</h1><p class="lead">Match event subscriptions and delivery. </p></header>
+<h2>CFE.Event.emit</h2>
+<pre><code>CFE.Event.emit(sEvent, tData)</code></pre>
+<p>Publish a match event. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sEvent (string): Event name.</li>
+<li>tData (table): Data delivered to subscribers.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Event.off</h2>
+<pre><code>CFE.Event.off(oSubscription)</code></pre>
+<p>Remove an event subscription. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oSubscription (Subscription): Registration returned by on or once.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Event.on</h2>
+<pre><code>CFE.Event.on(sEvent, fHandler)</code></pre>
+<p>Subscribe to a match event. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sEvent (string): Event name.</li>
+<li>fHandler (function): Callback invoked when the event occurs.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oSubscription (Subscription): Handle for removing the listener.</li>
+</ul>
+<h2>CFE.Event.once</h2>
+<pre><code>CFE.Event.once(sEvent, fHandler)</code></pre>
+<p>Subscribe for one occurrence. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sEvent (string): Event name.</li>
+<li>fHandler (function): Callback invoked when the event occurs.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oSubscription (Subscription): Handle for the one-time listener.</li>
+</ul>
+</section>
+<section id="Fan" data-topic="CFE.Fan" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Fan</h1><p class="lead">Card spreads and temporary choices. </p></header>
+<h2>CFE.Fan.close</h2>
+<pre><code>CFE.Fan.close(oFan)</code></pre>
+<p>Close a temporary spread. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oFan (Fan): Card spread to update.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Fan.create</h2>
+<pre><code>CFE.Fan.create(oZone, tSettings)</code></pre>
+<p>Create a spread of cards. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oZone (Zone): Play area to use.</li>
+<li>tSettings (table): Settings for this object.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oFan (Fan): New card spread.</li>
+</ul>
+<h2>CFE.Fan.getCount</h2>
+<pre><code>CFE.Fan.getCount(oFan)</code></pre>
+<p>Current number of cards. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oFan (Fan): Fan to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nValue (number): Current number of cards.</li>
+</ul>
+<h2>CFE.Fan.getMax</h2>
+<pre><code>CFE.Fan.getMax(oFan)</code></pre>
+<p>Maximum Cards, or -1 when disabled. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oFan (Fan): Fan to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nValue (number): Maximum Cards, or -1 when disabled.</li>
+</ul>
+<h2>CFE.Fan.getMin</h2>
+<pre><code>CFE.Fan.getMin(oFan)</code></pre>
+<p>Minimum Cards, or -1 when disabled. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oFan (Fan): Fan to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nValue (number): Minimum Cards, or -1 when disabled.</li>
+</ul>
+<h2>CFE.Fan.isAtMin</h2>
+<pre><code>CFE.Fan.isAtMin(oFan)</code></pre>
+<p>True at or below an enabled minimum. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oFan (Fan): Fan to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bResult (boolean): True at or below an enabled minimum.</li>
+</ul>
+<h2>CFE.Fan.isEmpty</h2>
+<pre><code>CFE.Fan.isEmpty(oFan)</code></pre>
+<p>True only at zero cards, regardless of Minimum Cards. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oFan (Fan): Fan to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bResult (boolean): True only at zero cards, regardless of Minimum Cards.</li>
+</ul>
+<h2>CFE.Fan.isFull</h2>
+<pre><code>CFE.Fan.isFull(oFan)</code></pre>
+<p>True at or above an enabled maximum. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oFan (Fan): Fan to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bResult (boolean): True at or above an enabled maximum.</li>
+</ul>
+<h2>CFE.Fan.reveal</h2>
+<pre><code>CFE.Fan.reveal(oFan, tPlayers)</code></pre>
+<p>Reveal the spread to specified players. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oFan (Fan): Card spread to update.</li>
+<li>tPlayers (table): Players allowed to see the spread.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Fan.setFacing</h2>
+<pre><code>CFE.Fan.setFacing(oFan, bFaceUp)</code></pre>
+<p>Change the spread orientation. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oFan (Fan): Card spread to update.</li>
+<li>bFaceUp (boolean): True for face up, false for face down.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Game" data-topic="CFE.Game" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Game</h1><p class="lead">Match lifecycle and results. </p></header>
+<h2>CFE.Game.finish</h2>
+<pre><code>CFE.Game.finish(tResult)</code></pre>
+<p>End the match with the supplied result. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>tResult (table): Match outcome.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Game.getState</h2>
+<pre><code>CFE.Game.getState()</code></pre>
+<p>Read the current match state. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tState (table): Current match state.</li>
+</ul>
+<h2>CFE.Game.start</h2>
+<pre><code>CFE.Game.start()</code></pre>
+<p>Run Setup once before the first turn. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Hand" data-topic="CFE.Hand" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Hand</h1><p class="lead">Persistent player card spreads. </p></header>
+<h2>CFE.Hand.create</h2>
+<pre><code>CFE.Hand.create(oPlayer, tSettings)</code></pre>
+<p>Create a hand for a player. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Owner of the new hand.</li>
+<li>tSettings (table): Settings for this object.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oHand (Hand): New hand.</li>
+</ul>
+<h2>CFE.Hand.get</h2>
+<pre><code>CFE.Hand.get(oPlayer, sName)</code></pre>
+<p>Find a named hand. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Whose hand to find.</li>
+<li>sName (string): Name of the requested object.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oHand (Hand|nil): Matching hand, if found.</li>
+</ul>
+<h2>CFE.Hand.getCards</h2>
+<pre><code>CFE.Hand.getCards(oHand)</code></pre>
+<p>Read the visible contents of a hand. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oHand (Hand): Hand to inspect or update.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tCards (table): Visible cards in the hand.</li>
+</ul>
+<h2>CFE.Hand.getCount</h2>
+<pre><code>CFE.Hand.getCount(oHand)</code></pre>
+<p>Current number of cards. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oHand (Hand): Hand to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nValue (number): Current number of cards.</li>
+</ul>
+<h2>CFE.Hand.getMax</h2>
+<pre><code>CFE.Hand.getMax(oHand)</code></pre>
+<p>Maximum Cards, or -1 when disabled. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oHand (Hand): Hand to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nValue (number): Maximum Cards, or -1 when disabled.</li>
+</ul>
+<h2>CFE.Hand.getMin</h2>
+<pre><code>CFE.Hand.getMin(oHand)</code></pre>
+<p>Minimum Cards, or -1 when disabled. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oHand (Hand): Hand to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nValue (number): Minimum Cards, or -1 when disabled.</li>
+</ul>
+<h2>CFE.Hand.isAtMin</h2>
+<pre><code>CFE.Hand.isAtMin(oHand)</code></pre>
+<p>True at or below an enabled minimum. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oHand (Hand): Hand to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bResult (boolean): True at or below an enabled minimum.</li>
+</ul>
+<h2>CFE.Hand.isEmpty</h2>
+<pre><code>CFE.Hand.isEmpty(oHand)</code></pre>
+<p>True only at zero cards, regardless of Minimum Cards. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oHand (Hand): Hand to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bResult (boolean): True only at zero cards, regardless of Minimum Cards.</li>
+</ul>
+<h2>CFE.Hand.isFull</h2>
+<pre><code>CFE.Hand.isFull(oHand)</code></pre>
+<p>True at or above an enabled maximum. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oHand (Hand): Hand to inspect.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bResult (boolean): True at or above an enabled maximum.</li>
+</ul>
+<h2>CFE.Hand.setFacing</h2>
+<pre><code>CFE.Hand.setFacing(oHand, bFaceUp)</code></pre>
+<p>Change the facing of the hand. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oHand (Hand): Hand to inspect or update.</li>
+<li>bFaceUp (boolean): True for face up, false for face down.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Phase" data-topic="CFE.Phase" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Phase</h1><p class="lead">Setup and recurring turn phases. </p></header>
+<h2>CFE.Phase.advance</h2>
+<pre><code>CFE.Phase.advance()</code></pre>
+<p>Finish the current phase and enter the next one. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Phase.current</h2>
+<pre><code>CFE.Phase.current()</code></pre>
+<p>Read the current phase. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>oPhase (Phase|nil): Active phase, if any.</li>
+</ul>
+<h2>CFE.Phase.getAll</h2>
+<pre><code>CFE.Phase.getAll()</code></pre>
+<p>List all phase definitions. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tPhases (table): Phase definitions in order.</li>
+</ul>
+<h2>CFE.Phase.skip</h2>
+<pre><code>CFE.Phase.skip(oPhase)</code></pre>
+<p>Skip an optional phase. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPhase (Phase): Optional phase to skip.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Player" data-topic="CFE.Player" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Player</h1><p class="lead">Participants in this match. </p></header>
+<h2>CFE.Player.create</h2>
+<pre><code>CFE.Player.create(oProfile)</code></pre>
+<p>Add a player at setup or during play without restarting the match. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oProfile (Profile): Player profile to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oPlayer (Player): Newly added participant.</li>
+</ul>
+<h2>CFE.Player.current</h2>
+<pre><code>CFE.Player.current()</code></pre>
+<p>Get the current turn player. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>oPlayer (Player|nil): Current turn player, if any.</li>
+</ul>
+<h2>CFE.Player.get</h2>
+<pre><code>CFE.Player.get(sID)</code></pre>
+<p>Find a participant by ID. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sID (string): Identifier to look up.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oPlayer (Player|nil): Matching participant, if found.</li>
+</ul>
+<h2>CFE.Player.getAll</h2>
+<pre><code>CFE.Player.getAll(tFilter)</code></pre>
+<p>List participants matching the supplied criteria. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>tFilter (table): Criteria for including players.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tPlayers (table): Matching participants.</li>
+</ul>
+<h2>CFE.Player.isCurrent</h2>
+<pre><code>CFE.Player.isCurrent(oPlayer)</code></pre>
+<p>Check whether the player is active this turn. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Participant to check.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>bCurrent (boolean): Whether the player is active.</li>
+</ul>
+<h2>CFE.Player.remove</h2>
+<pre><code>CFE.Player.remove(oPlayer)</code></pre>
+<p>Remove a participant. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Participant to remove.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Profile" data-topic="CFE.Profile" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Profile</h1><p class="lead">Designer-defined player roles. </p></header>
+<h2>CFE.Profile.get</h2>
+<pre><code>CFE.Profile.get(sID)</code></pre>
+<p>Find a profile by ID. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sID (string): Identifier to look up.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oProfile (Profile|nil): Matching profile, if found.</li>
+</ul>
+<h2>CFE.Profile.getAll</h2>
+<pre><code>CFE.Profile.getAll()</code></pre>
+<p>List available player profiles. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tProfiles (table): Available profiles.</li>
+</ul>
+<h2>CFE.Profile.getLimits</h2>
+<pre><code>CFE.Profile.getLimits(oProfile)</code></pre>
+<p>Read the minimum and maximum seats for a profile. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oProfile (Profile): Player profile to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nMinimum (number): Minimum seats for this profile.</li>
+<li>nMaximum (number): Maximum seats for this profile.</li>
+</ul>
+</section>
+<section id="Roll" data-topic="CFE.Roll" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Roll</h1><p class="lead">A temporary roll request with or without a dice pool. The server validates the request and owns the result. </p></header>
+<h2>CFE.Roll.adjust</h2>
+<pre><code>CFE.Roll.adjust(oRoll, nIndex, nAmount)</code></pre>
+<p>Apply a signed adjustment to a single result before completion. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oRoll (Roll): Active roll.</li>
+<li>nIndex (number): One-based die index.</li>
+<li>nAmount (number): Adjustment to the rolled value.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Roll.cancel</h2>
+<pre><code>CFE.Roll.cancel(oRoll)</code></pre>
+<p>Release reservations and temporary dice without completing the roll. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oRoll (Roll): Active roll.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Roll.create</h2>
+<pre><code>CFE.Roll.create(nCount, nSides, nModifier)</code></pre>
+<p>Describe a roll. Missing dice are temporary. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>nCount (number): Number of dice.</li>
+<li>nSides (number): Faces per die.</li>
+<li>nModifier (number): Signed whole bonus or penalty.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oRoll (Roll): Pending request.</li>
+</ul>
+<h2>CFE.Roll.getResult</h2>
+<pre><code>CFE.Roll.getResult(oRoll)</code></pre>
+<p>Read individual faces, kept values, adjustments, modifier and total, independent of temporary dice. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oRoll (Roll): Active roll.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tResult (table|nil): Final snapshot, or nil until completion.</li>
+</ul>
+<h2>CFE.Roll.keep</h2>
+<pre><code>CFE.Roll.keep(oRoll, nIndex, bKeep)</code></pre>
+<p>Include or exclude one result before completion. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oRoll (Roll): Active roll.</li>
+<li>nIndex (number): One-based die index.</li>
+<li>bKeep (boolean): Include this die in the total.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Roll.request</h2>
+<pre><code>CFE.Roll.request(oRoll, oPlayer, oPool)</code></pre>
+<p>Ask the server to reserve and throw dice. Invalid landings wait for a reroll. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oRoll (Roll): Active roll.</li>
+<li>oPlayer (Player): Requesting player.</li>
+<li>oPool (DicePool|nil): Optional supply of dice.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Roll.reroll</h2>
+<pre><code>CFE.Roll.reroll(oRoll, tIndices)</code></pre>
+<p>Throw only the specified dice again before completion. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oRoll (Roll): Active roll.</li>
+<li>tIndices (table): One-based die indices.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Selection" data-topic="CFE.Selection" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Selection</h1><p class="lead">Player decisions and existing selections. </p></header>
+<h2>CFE.Selection.choose</h2>
+<pre><code>CFE.Selection.choose(oPlayer, tCriteria, nCount)</code></pre>
+<p>Request a new choice from the legal targets. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Player performing the action.</li>
+<li>tCriteria (table): Rules defining eligible targets.</li>
+<li>nCount (number): Number of choices requested.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tSelection (table): Targets chosen by the player.</li>
+</ul>
+<h2>CFE.Selection.clear</h2>
+<pre><code>CFE.Selection.clear(oPlayer)</code></pre>
+<p>Clear the current selection. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Player performing the action.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Selection.get</h2>
+<pre><code>CFE.Selection.get(oPlayer)</code></pre>
+<p>Read the current selection without prompting. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oPlayer (Player): Player performing the action.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tSelection (table): Existing selection.</li>
+</ul>
+</section>
+<section id="Table" data-topic="CFE.Table" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Table</h1><p class="lead">The shared playing surface. </p></header>
+<h2>CFE.Table.getBounds</h2>
+<pre><code>CFE.Table.getBounds()</code></pre>
+<p>Read the playable surface dimensions. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tBounds (table): Dimensions of the playing surface.</li>
+</ul>
+<h2>CFE.Table.getZoneAt</h2>
+<pre><code>CFE.Table.getZoneAt(nX, nY)</code></pre>
+<p>Find the zone at a table position. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>nX (number): Horizontal position in table units.</li>
+<li>nY (number): Vertical position in table units.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oZone (Zone|nil): Zone at this position, if any.</li>
+</ul>
+<h2>CFE.Table.getZones</h2>
+<pre><code>CFE.Table.getZones()</code></pre>
+<p>List top-level areas on the table. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tZones (table): Top-level zones.</li>
+</ul>
+</section>
+<section id="Time" data-topic="CFE.Time" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Time</h1><p class="lead">Game clock, calendar, interval events and named timers. Planned gameplay API. </p></header>
+<h2>CFE.Time.advance</h2>
+<pre><code>CFE.Time.advance(nAmount, sUnit)</code></pre>
+<p>Advance time through the configured override and event policy. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>nAmount (number): Number of units to advance.</li>
+<li>sUnit (string): Game unit, such as Minute or Day.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.advanceDefault</h2>
+<pre><code>CFE.Time.advanceDefault(nAmount, sUnit)</code></pre>
+<p>Advance with normal rollover and events, bypassing the override. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>nAmount (number): Number of units to advance.</li>
+<li>sUnit (string): Game unit, such as Minute or Day.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.cancelTimer</h2>
+<pre><code>CFE.Time.cancelTimer(sName)</code></pre>
+<p>Cancel a named countdown, stopwatch or alarm. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sName (string): Name of the timer.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.clearAdvanceOverride</h2>
+<pre><code>CFE.Time.clearAdvanceOverride()</code></pre>
+<p>Restore the built-in advance handler. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.getCalendar</h2>
+<pre><code>CFE.Time.getCalendar()</code></pre>
+<p>Read the configured calendar rules. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tCalendar (table): Unit lengths, names and leap rules.</li>
+</ul>
+<h2>CFE.Time.getInterval</h2>
+<pre><code>CFE.Time.getInterval(sUnit)</code></pre>
+<p>Read one current calendar or clock field, including hidden fields. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sUnit (string): Interval name, such as Hour or Year.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nValue (number): Current value of the requested field.</li>
+</ul>
+<h2>CFE.Time.getSpeed</h2>
+<pre><code>CFE.Time.getSpeed()</code></pre>
+<p>Read the game time advanced per real second. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tSpeed (table): Amount and game unit per real second.</li>
+</ul>
+<h2>CFE.Time.getTime</h2>
+<pre><code>CFE.Time.getTime()</code></pre>
+<p>Read the current game date and time. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tTime (table): Snapshot of the current calendar and time fields.</li>
+</ul>
+<h2>CFE.Time.getTimer</h2>
+<pre><code>CFE.Time.getTimer(sName)</code></pre>
+<p>Read a named countdown, stopwatch or alarm. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sName (string): Name of the timer.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tTimer (table): Current state and timing details.</li>
+</ul>
+<h2>CFE.Time.isEnabled</h2>
+<pre><code>CFE.Time.isEnabled()</code></pre>
+<p>Check whether this game uses the clock. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>bEnabled (boolean): Whether the clock is enabled.</li>
+</ul>
+<h2>CFE.Time.isPaused</h2>
+<pre><code>CFE.Time.isPaused()</code></pre>
+<p>Check whether automatic ticks are paused. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>bPaused (boolean): Whether the clock is paused.</li>
+</ul>
+<h2>CFE.Time.isRunning</h2>
+<pre><code>CFE.Time.isRunning()</code></pre>
+<p>Check whether the clock is running. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>bRunning (boolean): Whether the clock is running.</li>
+</ul>
+<h2>CFE.Time.isVisible</h2>
+<pre><code>CFE.Time.isVisible()</code></pre>
+<p>Read clock visibility independently of ticking. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>bVisible (boolean): Whether the clock is displayed.</li>
+</ul>
+<h2>CFE.Time.off</h2>
+<pre><code>CFE.Time.off(nID)</code></pre>
+<p>Remove a registered clock callback. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>nID (number): Registration identifier returned by on.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.on</h2>
+<pre><code>CFE.Time.on(sEvent, fHandler)</code></pre>
+<p>Register a clock callback. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sEvent (string): Clock event name, such as OnTick or OnMonth.</li>
+<li>fHandler (function): Callback receiving tTime and tEvent.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>nID (number): Registration identifier for removal.</li>
+</ul>
+<h2>CFE.Time.pause</h2>
+<pre><code>CFE.Time.pause()</code></pre>
+<p>Suspend automatic ticks while allowing explicit advances. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.reset</h2>
+<pre><code>CFE.Time.reset()</code></pre>
+<p>Restore the starting date and time without replaying interval events. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.resume</h2>
+<pre><code>CFE.Time.resume()</code></pre>
+<p>Continue automatic ticks from the paused time. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.setAdvanceOverride</h2>
+<pre><code>CFE.Time.setAdvanceOverride(fHandler)</code></pre>
+<p>Replace the advance handler. Call advanceDefault from the handler to apply an advance. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>fHandler (function): Receives the amount and unit. Return without advancing to skip.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.setSpeed</h2>
+<pre><code>CFE.Time.setSpeed(nAmount, sUnit)</code></pre>
+<p>Change the tick rate while preserving calendar rules. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>nAmount (number): Game units per real second.</li>
+<li>sUnit (string): Game unit, such as Second or Month.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.setTime</h2>
+<pre><code>CFE.Time.setTime(tTime)</code></pre>
+<p>Set the date and time without firing crossed interval events. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>tTime (table): Date and time in the configured calendar.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.setVisible</h2>
+<pre><code>CFE.Time.setVisible(bVisible)</code></pre>
+<p>Show or hide the clock without changing its running state. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>bVisible (boolean): Show the clock when true.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.start</h2>
+<pre><code>CFE.Time.start()</code></pre>
+<p>Start the game clock at its current time. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.startAlarm</h2>
+<pre><code>CFE.Time.startAlarm(sName, tOptions)</code></pre>
+<p>Schedule a one-time or recurring alarm. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sName (string): Unique timer name.</li>
+<li>tOptions (table): Target time, optional repeat interval, game or real time source, visibility and callback.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.startCountdown</h2>
+<pre><code>CFE.Time.startCountdown(sName, tOptions)</code></pre>
+<p>Start a named countdown. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sName (string): Unique timer name.</li>
+<li>tOptions (table): Duration, game or real time source, visibility and callback.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Time.startStopwatch</h2>
+<pre><code>CFE.Time.startStopwatch(sName, tOptions)</code></pre>
+<p>Start a named stopwatch. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>sName (string): Unique timer name.</li>
+<li>tOptions (table): game or real time source, visibility and callback.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Turn" data-topic="CFE.Turn" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Turn</h1><p class="lead">Player order and turn progression. </p></header>
+<h2>CFE.Turn.endTurn</h2>
+<pre><code>CFE.Turn.endTurn()</code></pre>
+<p>Complete this turn and advance play. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+<h2>CFE.Turn.getActivePlayers</h2>
+<pre><code>CFE.Turn.getActivePlayers()</code></pre>
+<p>List all players active on this turn. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tPlayers (table): Participants active this turn.</li>
+</ul>
+<h2>CFE.Turn.getOrder</h2>
+<pre><code>CFE.Turn.getOrder()</code></pre>
+<p>Read the turn order. Gameplay stub. Planned contract.</p>
+<strong>Returns</strong><ul>
+<li>tPlayers (table): Participants in turn order.</li>
+</ul>
+<h2>CFE.Turn.setOrder</h2>
+<pre><code>CFE.Turn.setOrder(tPlayers)</code></pre>
+<p>Set the turn order. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>tPlayers (table): Players in the desired turn order.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="Util" data-topic="CFE.Util" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Util</h1><p class="lead">Stateless helpers shared across gameplay systems. </p></header>
+<h2>CFE.Util.formatValue</h2>
+<pre><code>CFE.Util.formatValue(vValue)</code></pre>
+<p>Format a gameplay value for display. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>vValue (any): Value to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>sText (string): Formatted value.</li>
+</ul>
+<h2>CFE.Util.getID</h2>
+<pre><code>CFE.Util.getID(oObject)</code></pre>
+<p>Read the gameplay identifier of an object. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oObject (object): Match object to identify.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>sID (string): Gameplay identifier.</li>
+</ul>
+</section>
+<section id="Zone" data-topic="CFE.Zone" hidden>
+<header class="hero"><p class="eyebrow">Gameplay API</p><h1>CFE.Zone</h1><p class="lead">Placement and contents of play areas. </p></header>
+<h2>CFE.Zone.create</h2>
+<pre><code>CFE.Zone.create(oParent, tSettings)</code></pre>
+<p>Add a zone to a parent area. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oParent (object): Table or zone containing the new area.</li>
+<li>tSettings (table): Settings for this object.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oZone (Zone): New zone.</li>
+</ul>
+<h2>CFE.Zone.get</h2>
+<pre><code>CFE.Zone.get(oScope, sName)</code></pre>
+<p>Find a zone by scope and name. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oScope (object): Area or owner to search.</li>
+<li>sName (string): Name of the requested object.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>oZone (Zone|nil): Matching zone, if found.</li>
+</ul>
+<h2>CFE.Zone.getAll</h2>
+<pre><code>CFE.Zone.getAll(oScope)</code></pre>
+<p>List zones in a scope. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oScope (object): Area or owner to search.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tZones (table): Zones within the scope.</li>
+</ul>
+<h2>CFE.Zone.getCards</h2>
+<pre><code>CFE.Zone.getCards(oZone)</code></pre>
+<p>List contents subject to visibility rules. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oZone (Zone): Play area to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tCards (table): Cards visible to the viewer.</li>
+</ul>
+<h2>CFE.Zone.getPlacement</h2>
+<pre><code>CFE.Zone.getPlacement(oZone)</code></pre>
+<p>Read the effective placement settings. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oZone (Zone): Play area to use.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tSettings (table): Effective placement settings.</li>
+</ul>
+<h2>CFE.Zone.resolvePlacement</h2>
+<pre><code>CFE.Zone.resolvePlacement(oZone, oCard, nX, nY)</code></pre>
+<p>Resolve the same legal destination for previews and moves. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oZone (Zone): Play area to use.</li>
+<li>oCard (Card): Individual card in this match.</li>
+<li>nX (number): Horizontal position in table units.</li>
+<li>nY (number): Vertical position in table units.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>tPlacement (table|nil): Legal placement, if available.</li>
+</ul>
+<h2>CFE.Zone.setPlacement</h2>
+<pre><code>CFE.Zone.setPlacement(oZone, tSettings)</code></pre>
+<p>Override the default free, grid, slot or automatic placement settings. Gameplay stub. Planned contract.</p>
+<strong>Parameters</strong><ul>
+<li>oZone (Zone): Play area to use.</li>
+<li>tSettings (table): Placement mode and snapping options.</li>
+</ul>
+<strong>Returns</strong><ul>
+<li>none (void): No return value.</li>
+</ul>
+</section>
+<section id="search-view" hidden><p class="eyebrow">Architect API</p><h1>Search results</h1>
+<p id="status" role="status" aria-live="polite"></p><div id="results"></div></section>
+<footer aria-label="Topic navigation"><a id="previous" href="#start">Previous</a><a id="next" href="#start">Next</a></footer>
+</main></div></body></html>

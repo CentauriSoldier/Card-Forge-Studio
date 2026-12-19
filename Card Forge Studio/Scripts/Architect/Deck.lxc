@@ -6,6 +6,33 @@ namespace CFS.Architect
 {
     final class Deck : CFS.Architect.DeckPlacement
     {
+        private MinCards = 0;
+        private MaxCards = -1;
+
+        --[[!
+        @fqxn CFS.Architect.Deck.getMin
+        @desc Returns the lower event threshold or -1 when disabled.
+        !]]
+        public final getMin() { return this.MinCards; }
+
+        --[[!
+        @fqxn CFS.Architect.Deck.getMax
+        @desc Returns the upper event threshold or -1 when disabled.
+        !]]
+        public final getMax() { return this.MaxCards; }
+
+        --[[!
+        @fqxn CFS.Architect.Deck.setThresholds
+        @desc Sets both event thresholds without restricting card movement.
+        !]]
+        public final setThresholds(nMin, nMax) {
+            assert(type(nMin) == "number" and math.tointeger(nMin) and nMin >= -1 and nMin <= 1000000, "Invalid minimum.");
+            assert(type(nMax) == "number" and math.tointeger(nMax) and nMax >= -1 and nMax <= 1000000, "Invalid maximum.");
+            assert(nMax == -1 or nMin <= nMax, "Minimum Cards exceeds Maximum Cards.");
+            this.MinCards = nMin;
+            this.MaxCards = nMax;
+        }
+
         --[[!
         @fqxn CFS.Architect.Deck.Deck
         @desc Creates a face-down deck with independent incoming card restrictions.

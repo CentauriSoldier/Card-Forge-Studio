@@ -164,12 +164,20 @@ function Decks.encode(oZone, tIds, tLinks, fExternal, tDecks)
     for i, oSource in ipairs(oZone.sourceOrder()) do
         tSources[i] = tIds[oSource] and {Object = tIds[oSource]} or fExternal(oSource);
     end
+    local tLink;
+    if (oZone.isDiscard()) then
+        local oDeck,bMatch,sSide,nGap = oZone.getLink();
+        if (oDeck) then
+            tLink = {Deck=assert(tIds[oDeck], "Missing linked deck."), Match=bMatch and 1 or 0, Side=sSide, Gap=nGap};
+        end
+    end
     return {{
         Recipe = tLinks[oZone] or 0,
         Acceptance = nAcceptance,
+        Purpose = oZone.isDiscard() and oZone.getPurpose()~="Discard" and oZone.getPurpose() or nil,
         Facing = oZone.isFaceUp() and "Up" or "Down",
         Sources = tSources,
-    }};
+    }, tLink};
 end
 
 --[[!
@@ -179,6 +187,7 @@ end
 function Decks.decode(oZone, tSettings, tDecks, tZones, tLinks, tDisplay, fHand)
     local tDeck = assert(tSettings[1], "Missing deck settings.");
     assert(tDeck.Role == nil and math.tointeger(tDeck.Acceptance), "This placement does not use the current Deck and Discard format. Game > Reset Architect clears all Architect data for this game.");
+    if (oZone.isDiscard()) then oZone.setPurpose(tDeck.Purpose or "Discard"); end
     if (tDeck.Acceptance ~= 0) then
         oZone.setAcceptance(assert(tDecks[tDeck.Acceptance], "Missing acceptance recipe."));
     end
@@ -187,6 +196,10 @@ function Decks.decode(oZone, tSettings, tDecks, tZones, tLinks, tDisplay, fHand)
         assert(not oZone.isDiscard(), "Discards start empty.");
         assert(tDecks[tDeck.Recipe] and tDecks[tDeck.Recipe].kind ~= "Acceptance", "Invalid starting recipe.");
         tLinks[oZone] = tDeck.Recipe;
+    end
+    if (oZone.isDiscard() and tSettings[2]) then
+        local t = tSettings[2];
+        oZone.setLink(assert(tZones[t.Deck], "Missing linked deck."), t.Match == 1, t.Side, t.Gap);
     end
     oZone.setDisplay(tDeck.Facing == "Up");
     for _, tSource in ipairs(tDeck.Sources) do

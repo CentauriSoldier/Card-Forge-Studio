@@ -3,7 +3,7 @@
 Reusable OpenGL 3.3 quad rendering bridge. It has no CFE, LuaEx, wxLua or
 wxWidgets dependency. Any compatible Lua 5.4 host can supply a native window
 handle and drive its own event loop. The included Windows x64 build links to
-`lua54.dll`; it was built against the official Lua 5.4.8 headers.
+`lua54.dll`; it was built against the Lua 5.4.9 headers.
 
 Only the Windows backend is implemented and tested. Linux and macOS are not
 implemented. A driver capable of OpenGL 3.3 core is required; there is no silent
@@ -27,8 +27,8 @@ are rejected after release or close. GPU objects remain context-owned until
 
 Operations make their context current and do not restore a previously current
 context. Other rendering systems must make their own context current afterward.
-Draw order is painter order: alpha blending is enabled, depth testing/culling
-are disabled. The bridge draws six vertices forming a centered unit quad.
+The default uses painter order with alpha blending. Depth testing is optional
+per frame. Face culling is disabled. The bridge draws six vertices forming a centered unit quad.
 
 ## API
 
@@ -56,12 +56,24 @@ oRenderer:close();
   RGB optionally takes one alpha byte per pixel; otherwise it is opaque. Rows
   are top-down for the supplied transform/shader. Textures use trilinear mipmaps
   and clamp-to-edge addressing. Keep a texture handle and reuse it every frame.
-- `beginFrame(width, height, r, g, b)` sets the pixel viewport and clears it.
+- `beginFrame(width, height, r, g, b [, depth [, samples]])` sets the viewport and clears
+  color and depth. Pass true for depth testing with equal depths allowed.
+  Samples defaults to 0. Request 4 for multisampling. Check `info().Samples`
+  after beginning the frame for the active count. Unsupported sizes or sample
+  counts on the device fall back to single-sample rendering. The renderer reuses
+  its color and depth buffers until the size or request changes and resolves
+  them before pixel reads or presentation.
+  Discard transparent fragments in custom shaders to avoid writing their depth.
 - `draw(program, texture, matrix, tint [, effect])` draws a quad. Matrix is 16
   column-major numbers; tint/effect are four numbers each. Shader uniforms are
   `uTransform`, `uTexture`, `uTint`, and `uEffect`. Custom programs may omit unused
   uniforms. Default effect modes: 0 textured; 1 soft rectangle; 2 ring (Y is
   normalized radius); 3 radial glow. Tint and blending use straight alpha.
+- `drawBatch(program, texture, matrix, tint, effect, count)` draws 1 to 1,048,576
+  copies of the shared quad in one submission. Pass nil for the default effect.
+  The vertex shader can use `gl_InstanceID` (zero through count minus one) to
+  place each copy. All instances share the supplied uniforms and texture.
+  The batch reuses the context's existing geometry and requires no extra release.
 - `OpenGL.transform(x, y, width, height, angle, flip, viewWidth, viewHeight)`
   creates a matrix with top-left screen coordinates, centered position, Z
   rotation and perspective Y rotation. Angles are radians. Flips beyond 90
@@ -83,7 +95,7 @@ It does not download or install tools. Build into a temporary staging directory:
 
 ```powershell
 ./src/BuildWindows.ps1 -CompilerBin '<llvm-mingw>/bin' `
-    -LuaSource '<lua-5.4.8>/src' -LuaRuntime '<host>/lua54.dll' `
+    -LuaSource '<lua-5.4.9>/src' -LuaRuntime '<host>/lua54.dll' `
     -Stage '<temporary-build-directory>'
 ```
 
@@ -102,6 +114,6 @@ Run from a directory where the host Lua/wxLua DLL dependencies resolve:
 
 The test uses wxLua solely to provide disposable native windows. It checks
 shader errors, texture dimensions/data, RGB and RGBA uploads, alpha blending
-by framebuffer readback, resource isolation across contexts, release guards,
+by framebuffer readback, batch equivalence, count limits, resource isolation across contexts, release guards,
 buffer swap and explicit cleanup. Windows x64 was verified on an NVIDIA
 GeForce RTX 3060 Ti with an OpenGL 3.3 core context. Other GPUs are unverified.

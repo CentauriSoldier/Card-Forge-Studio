@@ -1,0 +1,33 @@
+--[[!
+@fqxn CFE.PlayArea
+@pulsarlua class PlayArea
+@desc Configure player-initiated stacks on a multi-card play surface.
+!]]
+namespace CFE {
+    final class PlayArea {
+        public PlayArea() {}
+
+        --[[!
+        @fqxn CFE.PlayArea.getSettings
+        @pulsarlua function CFE.PlayArea.getSettings
+        @desc Get a copy of the area settings. Missing values use defaults.
+        @param PlayArea oArea Runtime play surface.
+        @ret table tSettings Authored placement defaults.
+        !]]
+        public getSettings(oArea) {
+            assert(oArea.getKind()=="PlayArea","Choose a play area.");
+            return oArea.getPresentation();
+        }
+
+        --[[!
+        @fqxn CFE.PlayArea.setStackRule
+        @pulsarlua function CFE.PlayArea.setStackRule
+        @desc Decide a drop using incoming and target card instances. Return false to reject, true to allow, or a table with Direction, Layer and Spacing. Pass nil to restore authored rules.
+        @param PlayArea oArea Runtime play surface.
+        @param function fRule Optional decision function.
+        !]]
+        public setStackRule(oArea,fRule) {
+            oArea.setStackRule(fRule);
+        }
+    }
+}

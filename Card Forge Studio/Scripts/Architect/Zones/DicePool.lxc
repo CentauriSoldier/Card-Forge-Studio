@@ -1,0 +1,27 @@
+--[[!
+@fqxn CFS.Architect.DicePool
+@desc Home for dice placements. The appearance template never participates in a roll.
+!]]
+namespace CFS.Architect
+{
+    class DicePool : CFS.Architect.Zone
+    {
+        private final Style = null;
+        private Delay = 5;
+
+        public DicePool(sName, sDescription, nX, nY, nWidth, nHeight)
+        {
+            base(sName, sDescription, nX, nY, nWidth, nHeight);
+            this.Style = CFS.Architect.Die(100, sName);
+        }
+
+        public getStyle() { return this.Style; }
+        public getDelay() { return this.Delay; }
+
+        public setDelay(nSeconds)
+        {
+            assert(type(nSeconds) == "number" and nSeconds % 1 == 0 and nSeconds >= -1 and nSeconds <= 1000000, "Invalid return delay.");
+            this.Delay = nSeconds;
+        }
+    }
+}

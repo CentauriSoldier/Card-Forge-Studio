@@ -6,6 +6,41 @@ namespace CFS.Architect
 {
     final class Discard : CFS.Architect.DeckPlacement
     {
+        private final Link = null;
+        private Purpose = "Discard";
+
+        public getPurpose() { return this.Purpose; }
+
+        public setPurpose(sPurpose)
+        {
+            assert(sPurpose=="Play" or sPurpose=="Reserved" or sPurpose=="Discard","Invalid card spot purpose.");
+            this.Purpose = sPurpose;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Discard.getLink
+        @desc Returns the layout deck, size flag, snap side and edge gap.
+        !]]
+        public getLink() {
+            return this.Link.deck, this.Link.match, this.Link.side, this.Link.gap;
+        }
+
+        --[[!
+        @fqxn CFS.Architect.Discard.setLink
+        @desc Associates a sibling deck without granting card access.
+        !]]
+        public setLink(oDeck, bMatch, sSide, nGap) {
+            assert(not oDeck or (class.isa(oDeck, CFS.Architect.Deck) and oDeck.getParentZone() == this.getParentZone()),
+                "Choose a deck in this zone.");
+            assert(type(bMatch) == "boolean" and (sSide == "None" or sSide == "Left" or sSide == "Right" or
+                sSide == "Above" or sSide == "Below"), "Invalid discard link.");
+            assert(type(nGap) == "number" and math.tointeger(nGap) and nGap >= 0 and nGap <= 1000000, "Invalid gap.");
+            this.Link.deck = oDeck or false;
+            this.Link.match = oDeck and bMatch or false;
+            this.Link.side = oDeck and sSide or "None";
+            this.Link.gap = oDeck and nGap or 0;
+        }
+
         --[[!
         @fqxn CFS.Architect.Discard.Discard
         @desc Creates a face-up discard with independent incoming card restrictions.
@@ -13,6 +48,7 @@ namespace CFS.Architect
         public Discard(sName, sDescription, nX, nY, nWidth, nHeight)
         {
             base(sName, sDescription, nX, nY, nWidth, nHeight, true);
+            this.Link = {deck=false, match=false, side="None", gap=0};
         }
     }
 }

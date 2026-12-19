@@ -58,5 +58,27 @@ namespace CFE {
         public returnToPool(oDie) {
             error("CFE.Die.returnToPool is not implemented.", 2);
         }
+        --[[!
+        @fqxn CFE.Die.getPool
+        @pulsarlua function CFE.Die.getPool
+        @desc Read the home pool even while this die is on the table. Gameplay stub. Planned contract.
+        @param Die oDie Individual die.
+        @ret DicePool|nil oPool Home pool if assigned.
+        !]]
+        public getPool(oDie) {
+            error("CFE.Die.getPool is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.Die.setInherit
+        @pulsarlua function CFE.Die.setInherit
+        @desc Switch between live pool appearance and the saved local settings. Gameplay stub. Planned contract.
+        @param Die oDie Individual die.
+        @param boolean bEnabled Use pool settings when available.
+        @ret void none No return value.
+        !]]
+        public setInherit(oDie, bEnabled) {
+            error("CFE.Die.setInherit is not implemented.", 2);
+        }
     }
 }

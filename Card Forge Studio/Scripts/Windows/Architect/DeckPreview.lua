@@ -11,7 +11,22 @@ local tRunning = {};
 @fqxn CFS.Windows.Architect.DeckPreview.builder
 @desc Keeps one hidden Forge worker per selected set and eight recently drawn fronts. Only the latest selection can repaint.
 !]]
-local function builder(fRefresh)
+local function builder(fRefresh,bEditor)
+    -- Keep viewer-sized images across set switches. Each entry holds both sides.
+    local recent,backs = {},{};
+    local function entry(set,row)
+        for i,v in ipairs(recent) do
+            if (v.set==set and v.row==row) then
+                table.remove(recent,i);
+                recent[#recent+1]=v;
+                return v;
+            end
+        end
+        local v={set=set,row=row};
+        recent[#recent+1]=v;
+        if (#recent>50) then table.remove(recent,1); end
+        return v;
+    end
     local tSession, tSelected;
     local bClosed = false;
 
@@ -36,7 +51,7 @@ local function builder(fRefresh)
         if (t.active or not tSelected or not tSelected.pending) then return; end
         local p = t.path.."/next";
         local h = io.open(p,"wb");
-        local bOK = h and h:write(tostring(tSelected.row));
+        local bOK = h and h:write(tostring(tSelected.row)..(tSelected.side=="back" and " back" or ""));
         if (h) then bOK = h:close() and bOK; end
         if (not bOK or not wx.wxRenameFile(p,t.path.."/request",false)) then
             tSelected.pending = false;
@@ -101,10 +116,21 @@ local function builder(fRefresh)
                 local image = wx.wxImage(pImage,wx.wxBITMAP_TYPE_PNG);
                 wx.wxRemoveFile(pImage);
                 if (image:IsOk()) then
-                    v.front = image;
-                    t.cache[v.row] = v;
-                    t.order[#t.order+1] = v.row;
-                    if (#t.order > 8) then t.cache[table.remove(t.order,1)] = nil; end
+                    if (bEditor) then
+                        local w,h=image:GetWidth(),image:GetHeight();
+                        local scale=512/math.max(w,h);
+                        if (scale<1) then
+                            local small=image:Scale(math.max(1,math.floor(w*scale+.5)),math.max(1,math.floor(h*scale+.5)),wx.wxIMAGE_QUALITY_HIGH);
+                            image:delete();
+                            image=small;
+                        end
+                        v[v.side]=image;
+                    else
+                        v.front = image;
+                        t.cache[v.row] = v;
+                        t.order[#t.order+1] = v.row;
+                        if (#t.order > 8) then t.cache[table.remove(t.order,1)] = nil; end
+                    end
                 else
                     image:delete();
                 end
@@ -135,16 +161,52 @@ local function builder(fRefresh)
     @fqxn CFS.Windows.Architect.DeckPreview.builder.selectRow
     @desc Resolves identity within the saved set even when two rows have the same name.
     !]]
-    local function selectRow(tSet,tRow)
+    local function selectRow(tSet,tRow,bBack)
         if (bClosed) then return; end
         if (tSession and tSession.set ~= tSet.id) then stop(); end
         tSelected = nil;
         if (tRow) then
+            if (bEditor) then
+                local i;
+                for n,v in ipairs(tSet.rows) do if (v==tRow) then i=n; break; end end
+                if (not i) then fRefresh(); return; end
+                local card=entry(tSet,i);
+                local side=bBack and "back" or "front";
+                if (bBack) then
+                    if (backs[tSet]==nil) then
+                        local p=FS.Game.GetRoot(ProcSys.GetActiveGame().GetUUID()).."/CardSets/"..tSet.id.."/Info.ini";
+                        local row=tonumber((INIFile.GetValue(p,"Export.PNG","BackRow")));
+                        backs[tSet]=INIFile.GetValue(p,"Export.PNG","Backs")~="individual"
+                            and (row and tSet.rows[row] and row or 1) or false;
+                    end
+                    if (backs[tSet]) then
+                        i=backs[tSet];
+                        for _,v in ipairs(recent) do
+                            if (v.set==tSet and v.back and v.back.back) then card.back=v.back; break; end
+                        end
+                    end
+                end
+                local active=tSession and tSession.active;
+                if (card[side] and card[side][side]) then
+                    tSelected=card[side];
+                elseif (active and active.row==i and active.side==side) then
+                    tSelected=active;
+                else
+                    tSelected={row=i,side=side,pending=true};
+                end
+                card[side]=tSelected;
+                if (not tSelected.pending) then fRefresh(); return; end
+            end
             if (not tSession) then
                 local ok,t = pcall(start,tSet.id);
                 if (ok) then tSession = t; end
             end
             local t = tSession;
+            if (bEditor) then
+                if (tSession) then request(tSession); else tSelected.pending=false; end
+                fRefresh();
+                return;
+            end
             tSelected = {pending=false};
             if (t) then
                 for i,v in ipairs(tSet.rows) do
@@ -173,6 +235,7 @@ local function builder(fRefresh)
     !]]
     local function close()
         bClosed,tSelected,fRefresh = true,nil,nil;
+        recent,backs={},{};
         stop();
     end
     return {selectRow=selectRow,current=current,close=close};
@@ -212,21 +275,31 @@ function Preview.cut(image, p)
     white:delete();
     local pixels = mask:ConvertToImage();
     mask:delete();
-    if (not image:HasAlpha()) then image:InitAlpha(); end
-    for y=0,h-1 do
-        for x=0,w-1 do
-            local n = pixels:GetRed(x,y);
-            if (n < 255) then image:SetAlpha(x,y,math.floor(image:GetAlpha(x,y)*n/255+0.5)); end
+    -- Grayscale RGB mask. Extract one channel in bulk instead of crossing
+    -- the wxLua boundary for every pixel of a print-resolution card.
+    local coverage = pixels:GetData():gsub("(.)..","%1");
+    pixels:delete();
+    if (image:HasAlpha()) then
+        local alpha = image:GetAlpha();
+        if (alpha:find("[^\255]")) then
+            local parts,first = {},1;
+            for i in coverage:gmatch("()[^\255]") do
+                parts[#parts+1] = alpha:sub(first,i-1);
+                parts[#parts+1] = string.char(math.floor(alpha:byte(i)*coverage:byte(i)/255+.5));
+                first = i+1;
+            end
+            parts[#parts+1] = alpha:sub(first);
+            coverage = table.concat(parts);
         end
     end
-    pixels:delete();
+    image:SetAlpha(coverage);
 end
 
 --[[!
 @fqxn CFS.Windows.Architect.DeckPreview.create
 @desc Opens a window-local queue. Only the current job can continue after the window closes.
 !]]
-function Preview.create(tLayout, fRefresh)
+function Preview.create(tLayout, fRefresh, bEditor)
     local tCache, tQueue = {}, {};
     local oEvents = wx.wxEvtHandler();
     local nID = wx.wxNewId();
@@ -292,8 +365,11 @@ function Preview.create(tLayout, fRefresh)
         end
         assert(pCLI,"CLI unavailable.");
         local tCatalog = tLayout.session.catalog;
-        local oDeck, tSources = Decks.build(t.recipe,tCatalog);
-        local tSource = assert(tSources[oDeck.peek()]);
+        local tSource = t.source;
+        if (not tSource) then
+            local oDeck,tSources = Decks.build(t.recipe,tCatalog);
+            tSource = assert(tSources[oDeck.peek()]);
+        end
         local nRow;
         for i, tRow in ipairs(tCatalog[tSource.set].rows) do
             if (tRow == tSource.row) then nRow = i; break; end
@@ -351,25 +427,25 @@ function Preview.create(tLayout, fRefresh)
         start();
     end
 
-    local tBuilder = not tLayout and builder(fRefresh);
+    local tBuilder = not tLayout and builder(fRefresh,bEditor);
 
     --[[!
     @fqxn CFS.Windows.Architect.DeckPreview.paint
     @desc Fits the chosen face inside the placement and reuses the scaled bitmap during moves.
     !]]
-    local function paint(oDC,oZone,x,y,w,h)
-        local t = tBuilder and tBuilder.current() or (tLayout and tCache[tLayout.links[oZone]]);
+    local function paint(oDC,oZone,x,y,w,h,bBack)
+        local t = tBuilder and tBuilder.current() or (tLayout and tCache[oZone and tLayout.links[oZone] or 0]);
         if (not t) then return false; end
-        if (tLayout and not Decks.format(t.recipe)) then return false,"Missing profile"; end
+        if (t.recipe and not Decks.format(t.recipe)) then return false,"Missing profile"; end
         local image = t.front;
-        if (tLayout and not tLayout.display[oZone].up) then image = t.back; end
+        if (bBack or tLayout and oZone and not tLayout.display[oZone].up) then image = t.back; end
         if (not image) then return false, t.pending and "Loading..." or "No preview"; end
         local scale = math.min(w/image:GetWidth(),h/image:GetHeight(),2048/math.max(image:GetWidth(),image:GetHeight()));
         local a,b = math.max(1,math.floor(image:GetWidth()*scale)),math.max(1,math.floor(image:GetHeight()*scale));
         if (t.image ~= image or t.w ~= a or t.h ~= b) then
             if (t.bitmap) then t.bitmap:delete(); end
             local scaled = image:Scale(a,b,wx.wxIMAGE_QUALITY_HIGH);
-            local format = tLayout and Decks.format(t.recipe);
+            local format = t.recipe and Decks.format(t.recipe);
             if (format and format.profile) then Preview.cut(scaled,format.profile); end
             t.bitmap = wx.wxBitmap(scaled);
             scaled:delete();
@@ -391,7 +467,12 @@ function Preview.create(tLayout, fRefresh)
         tBuilder.paint = paint;
         return tBuilder;
     end
-    return {sync=sync,paint=paint,close=close};
+    local function selectRow(set,row)
+        local t = {index=0,source={set=set.id,row=row},pending=true};
+        tQueue,tCache[0] = {t},t;
+        start();
+    end
+    return {sync=sync,paint=paint,close=close,selectRow=selectRow};
 end
 
 return Preview;

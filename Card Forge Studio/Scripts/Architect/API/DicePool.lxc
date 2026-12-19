@@ -1,0 +1,108 @@
+--[[!
+@fqxn CFE.DicePool
+@pulsarlua class DicePool
+@desc A home for individual dice with shared appearance and optional timed returns.
+!]]
+namespace CFE {
+    final class DicePool {
+        --[[!
+        @fqxn CFE.DicePool.DicePool
+        @desc Creates the API for this match.
+        !]]
+        public DicePool() {
+        }
+
+        --[[!
+        @fqxn CFE.DicePool.create
+        @pulsarlua function CFE.DicePool.create
+        @desc Request a new pool at startup or during play. Gameplay stub. Planned contract.
+        @param Zone oZone Parent zone.
+        @param table tSettings Name, bounds, appearance, dice and return delay.
+        @ret DicePool oPool Created pool.
+        !]]
+        public create(oZone, tSettings) {
+            error("CFE.DicePool.create is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.DicePool.getDice
+        @pulsarlua function CFE.DicePool.getDice
+        @desc List member dice in pool order, including dice out on the table. Gameplay stub. Planned contract.
+        @param DicePool oPool Home pool.
+        @ret table tDice Member references.
+        !]]
+        public getDice(oPool) {
+            error("CFE.DicePool.getDice is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.DicePool.add
+        @pulsarlua function CFE.DicePool.add
+        @desc Assign an available die without changing its local appearance. Gameplay stub. Planned contract.
+        @param DicePool oPool Home pool.
+        @param Die oDie Individual die.
+        @ret void none No return value.
+        !]]
+        public add(oPool, oDie) {
+            error("CFE.DicePool.add is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.DicePool.remove
+        @pulsarlua function CFE.DicePool.remove
+        @desc End membership and restore the local appearance. Gameplay stub. Planned contract.
+        @param DicePool oPool Home pool.
+        @param Die oDie Individual die.
+        @ret void none No return value.
+        !]]
+        public remove(oPool, oDie) {
+            error("CFE.DicePool.remove is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.DicePool.setAppearance
+        @pulsarlua function CFE.DicePool.setAppearance
+        @desc Update the material, body, marks and per-face colors for inheriting dice. Gameplay stub. Planned contract.
+        @param DicePool oPool Home pool.
+        @param table tAppearance Pool defaults.
+        @ret void none No return value.
+        !]]
+        public setAppearance(oPool, tAppearance) {
+            error("CFE.DicePool.setAppearance is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.DicePool.setDelay
+        @pulsarlua function CFE.DicePool.setDelay
+        @desc Choose when settled dice go home after completion. Gameplay stub. Planned contract.
+        @param DicePool oPool Home pool.
+        @param number nSeconds Whole seconds. Use -1 for manual return and 0 for immediate return.
+        @ret void none No return value.
+        !]]
+        public setDelay(oPool, nSeconds) {
+            error("CFE.DicePool.setDelay is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.DicePool.returnAll
+        @pulsarlua function CFE.DicePool.returnAll
+        @desc Bring available dice home without changing their results. Gameplay stub. Planned contract.
+        @param DicePool oPool Home pool.
+        @ret void none No return value.
+        !]]
+        public returnAll(oPool) {
+            error("CFE.DicePool.returnAll is not implemented.", 2);
+        }
+
+        --[[!
+        @fqxn CFE.DicePool.delete
+        @pulsarlua function CFE.DicePool.delete
+        @desc Remove the pool and detach its dice after pending rolls finish. Gameplay stub. Planned contract.
+        @param DicePool oPool Home pool.
+        @ret void none No return value.
+        !]]
+        public delete(oPool) {
+            error("CFE.DicePool.delete is not implemented.", 2);
+        }
+    }
+}
